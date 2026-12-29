@@ -491,6 +491,7 @@ it('B13: records cancelled conflict with reference and studio notice when Stripe
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b13_old', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
+    matrixBExpire('cs_b13_old');
     app(CancelInvoice::class)($inv1->fresh(), CancellationKind::Correction, 'Betrag geändert', actor: $admin);
 
     if ($via === 'webhook') {
@@ -526,6 +527,7 @@ it('B14: handles async_payment_failed on earlier session cleanly across open, pa
 
     matrixBExpire('cs_fail_paid');
     app(MarkInstallmentPaid::class)($rPaid->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B14', actor: $admin);
+    matrixBExpire('cs_fail_cancelled');
     app(CancelInvoice::class)($invCancelled->fresh(), CancellationKind::Void, 'Wegfall', actor: $admin);
 
     matrixBWebhook('checkout.session.async_payment_failed', 'cs_fail_open', 50_000, 'pi_f1', 'unpaid');

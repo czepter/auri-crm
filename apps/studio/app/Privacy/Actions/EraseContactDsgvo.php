@@ -330,6 +330,20 @@ class EraseContactDsgvo
 
         $this->purgeStorageObjects($project);
 
+        AutomationRun::query()
+            ->whereHasMorph(
+                'anchorable',
+                [ClientCase::class, Shoot::class, Gallery::class, Task::class, PaymentInstallment::class],
+                fn (Builder $anchor, string $type) => match ($type) {
+                    ClientCase::class => $anchor->whereKey($project->id),
+                    PaymentInstallment::class => $anchor->where(fn (Builder $rate) => $rate
+                        ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $project->id))
+                        ->orWhereHas('invoice', fn (Builder $invoice) => $invoice->where('case_id', $project->id))),
+                    default => $anchor->where('case_id', $project->id),
+                },
+            )
+            ->delete();
+
         $this->purgeQuotes($project);
         $this->purgeUnsignedContracts($project);
         InvoiceDraft::where('case_id', $project->id)->delete();
@@ -339,14 +353,8 @@ class EraseContactDsgvo
         $project->formInstances()->delete();
         Task::where('case_id', $project->id)->delete();
         InternalNote::where('case_id', $project->id)->delete();
-
-        $shootIds = $project->shoots()->pluck('id');
         Shoot::where('case_id', $project->id)->delete();
         Lead::where('case_id', $project->id)->delete();
-
-        AutomationRun::where(fn ($q) => $q->where('anchorable_type', ClientCase::class)->where('anchorable_id', $project->id))
-            ->orWhere(fn ($q) => $q->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $shootIds))
-            ->delete();
 
         $this->projectRenames[$oldName] = '[gelöscht]';
 

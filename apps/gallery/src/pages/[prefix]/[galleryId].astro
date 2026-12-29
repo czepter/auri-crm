@@ -272,7 +272,7 @@ if (isStudioHandoff(rawPreview)) {
 
 const previewToken = rawPreview
 const studioPreview = Astro.cookies.get(studioPreviewCookie)?.value ?? null
-const readPath = `/api/galleries/${ref}${previewToken ? `?preview=${encodeURIComponent(previewToken)}` : ''}`
+const readPath = `/api/galleries/${encodeURIComponent(ref)}${previewToken ? `?preview=${encodeURIComponent(previewToken)}` : ''}`
 const readHeaders: Record<string, string> = {
   Accept: 'application/json',
   ...(studioPreview ? { 'X-Studio-Preview': studioPreview } : {}),

@@ -415,4 +415,41 @@ describe('AURIC-816 Review Fixes UI', () => {
 
     app.unmount()
   })
+
+  it('stacks customer and project links in a vertical wrapper instead of direct table-cell anchor siblings', async () => {
+    const row = makeInvoiceRow({
+      contact: 'Meier & Kowalski',
+      projectId: 'p-1',
+      projectName: 'Hochzeit Meier & Kowalski',
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(Index, {
+        invoices: [row],
+        drafts: [],
+        creditNoteDrafts: [],
+        exportYears: [],
+      }),
+    })
+    app.config.globalProperties.$page = pageState as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+    await settle()
+
+    const nameCell = root.querySelector<HTMLElement>('tbody td[data-slot="table-cell"]')!
+    expect(nameCell).toBeTruthy()
+    // Must not render two direct `> a` children (admin.css forces `[data-slot="table-cell"] > a` to inline-flex).
+    const directAnchors = [...nameCell.children].filter((el) => el.tagName === 'A')
+    expect(directAnchors).toHaveLength(0)
+
+    const links = nameCell.querySelectorAll('a')
+    expect(links).toHaveLength(2)
+    expect(links[0].textContent?.trim()).toBe('Meier & Kowalski')
+    expect(links[1].textContent?.trim()).toBe('Hochzeit Meier & Kowalski')
+    expect(links[0].parentElement?.className).toContain('flex-col')
+
+    app.unmount()
+  })
 })

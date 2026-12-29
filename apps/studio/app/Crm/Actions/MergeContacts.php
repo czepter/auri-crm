@@ -129,6 +129,7 @@ class MergeContacts
             $this->promoteCaseRoles($survivor, $duplicate);
             $this->mergeHearts($survivor, $duplicate);
             $this->mergeGalleryLists($survivor, $duplicate);
+            $this->reconcileThreadParticipantGaps($survivor, $duplicate);
 
             foreach (self::MOVED_UNIQUE as $reference => $scope) {
                 [$table, $column] = explode('.', $reference);
@@ -299,20 +300,112 @@ class MergeContacts
     private function promoteCaseRoles(Contact $survivor, Contact $duplicate): void
     {
         $rank = array_flip(array_column(CaseContactRole::cases(), 'value'));
+        $rankOf = fn (string $role): int => $rank[$role] ?? count($rank);
         $held = DB::table('case_contacts')->where('contact_id', $survivor->id)->get(['id', 'case_id', 'role'])->groupBy('case_id');
 
         DB::table('case_contacts')
             ->where('contact_id', $duplicate->id)
             ->whereIn('case_id', $held->keys())
             ->get(['id', 'case_id', 'role'])
-            ->each(function ($row) use ($held, $rank) {
-                $best = $held[$row->case_id]->sortBy(fn ($kept) => $rank[$kept->role])->first();
+            ->each(function ($row) use ($held, $rankOf) {
+                $best = $held[$row->case_id]->sortBy(fn ($kept) => $rankOf($kept->role))->first();
 
-                if ($rank[$row->role] < $rank[$best->role]) {
+                if ($rankOf($row->role) < $rankOf($best->role)) {
                     DB::table('case_contacts')->where('id', $row->id)->delete();
                     DB::table('case_contacts')->where('id', $best->id)->update(['role' => $row->role]);
                 }
             });
+    }
+
+    /**
+     * Closes open participant gaps when the merge re-attaches a contact to a
+     * case or absorbs an active duplicate participant on the same thread.
+     */
+    private function reconcileThreadParticipantGaps(Contact $survivor, Contact $duplicate): void
+    {
+        $survivorCaseIds = DB::table('case_contacts')->where('contact_id', $survivor->id)->pluck('case_id')->all();
+        $duplicateCaseIds = DB::table('case_contacts')->where('contact_id', $duplicate->id)->pluck('case_id')->all();
+
+        $survivorOpenGaps = DB::table('thread_participant_gaps as g')
+            ->join('thread_participants as p', 'p.id', '=', 'g.thread_participant_id')
+            ->join('threads as t', 't.id', '=', 'p.thread_id')
+            ->where('p.contact_id', $survivor->id)
+            ->whereNull('g.ended_at')
+            ->select(['g.id', 'g.started_at', 'g.after_message_id', 'p.thread_id', 't.case_id'])
+            ->get();
+
+        foreach ($survivorOpenGaps as $gap) {
+            $dupParticipant = DB::table('thread_participants as p')
+                ->where('p.thread_id', $gap->thread_id)
+                ->where('p.contact_id', $duplicate->id)
+                ->whereNotExists(fn ($sub) => $sub
+                    ->from('thread_participant_gaps as dg')
+                    ->whereColumn('dg.thread_participant_id', 'p.id')
+                    ->whereNull('dg.ended_at'))
+                ->first(['p.id', 'p.created_at']);
+
+            if ($dupParticipant !== null) {
+                $firstDupMsgId = DB::table('messages')
+                    ->where('thread_id', $gap->thread_id)
+                    ->where('contact_id', $duplicate->id)
+                    ->min('id');
+                $beforeDupCreated = (int) (DB::table('messages')
+                    ->where('thread_id', $gap->thread_id)
+                    ->where('created_at', '<=', $dupParticipant->created_at)
+                    ->max('id') ?? 0);
+                $untilId = $firstDupMsgId !== null
+                    ? min($beforeDupCreated, (int) $firstDupMsgId - 1)
+                    : $beforeDupCreated;
+
+                if ($untilId <= (int) $gap->after_message_id) {
+                    DB::table('thread_participant_gaps')->where('id', $gap->id)->delete();
+                } else {
+                    $endedAt = $dupParticipant->created_at >= $gap->started_at ? $dupParticipant->created_at : $gap->started_at;
+                    DB::table('thread_participant_gaps')->where('id', $gap->id)->update([
+                        'ended_at' => $endedAt,
+                        'until_message_id' => $untilId,
+                        'updated_at' => now(),
+                    ]);
+                }
+
+                continue;
+            }
+
+            if ($gap->case_id !== null && in_array($gap->case_id, $duplicateCaseIds, true)) {
+                $maxId = (int) (DB::table('messages')->where('thread_id', $gap->thread_id)->max('id') ?? 0);
+                DB::table('thread_participant_gaps')->where('id', $gap->id)->update([
+                    'ended_at' => now(),
+                    'until_message_id' => $maxId,
+                    'updated_at' => now(),
+                ]);
+            }
+        }
+
+        if ($survivorCaseIds === []) {
+            return;
+        }
+
+        $duplicateOpenGaps = DB::table('thread_participant_gaps as g')
+            ->join('thread_participants as p', 'p.id', '=', 'g.thread_participant_id')
+            ->join('threads as t', 't.id', '=', 'p.thread_id')
+            ->where('p.contact_id', $duplicate->id)
+            ->whereNull('g.ended_at')
+            ->whereIn('t.case_id', $survivorCaseIds)
+            ->whereNotExists(fn ($sub) => $sub
+                ->from('thread_participants as sp')
+                ->whereColumn('sp.thread_id', 'p.thread_id')
+                ->where('sp.contact_id', $survivor->id))
+            ->select(['g.id', 'p.thread_id'])
+            ->get();
+
+        foreach ($duplicateOpenGaps as $gap) {
+            $maxId = (int) (DB::table('messages')->where('thread_id', $gap->thread_id)->max('id') ?? 0);
+            DB::table('thread_participant_gaps')->where('id', $gap->id)->update([
+                'ended_at' => now(),
+                'until_message_id' => $maxId,
+                'updated_at' => now(),
+            ]);
+        }
     }
 
     /** @param list<string> $scope */

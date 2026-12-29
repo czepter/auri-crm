@@ -10,12 +10,15 @@ use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
 use App\Notifications\Jobs\SendMailNotification;
 use App\Notifications\Models\InAppNotification;
+use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreateInstallmentCheckoutSession;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Data\PortalPaymentPlanData;
+use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentOverdue;
@@ -620,4 +623,150 @@ it('M-B-5: records late payment from a second session as unapplied conflict with
         ->and($s2->payment_intent_id)->toBe('pi_mb_s2_late')
         ->and($s2->amount)->toBe(50_000)
         ->and(InAppNotification::query()->where('type', StripePaymentConflict::class)->where('notifiable_id', $admin->id)->count())->toBe(1);
+});
+
+// --- N-3a: CancelInvoice & SettlePaymentPlan must respect open and processing Stripe sessions ---
+
+it('N-3a: CancelInvoice expires open Stripe sessions and blocks while an async Stripe payment is processing', function () {
+    [, , , [$r1], [$inv1]] = h1mbSetup([50_000]);
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([h1mbSession('cs_test_cancel_open', 'open', 'unpaid', 50_000)]));
+    app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+
+    // Processing session must block CancelInvoice.
+    h1mbWebhook('checkout.session.completed', 'cs_test_cancel_open', 50_000, 'pi_cancel_proc', 'unpaid');
+
+    expect(fn () => app(CancelInvoice::class)($inv1->fresh(), CancellationKind::Correction, 'Korrektur'))
+        ->toThrow(ValidationException::class, __('payments.manualBlockedByActiveStripe'));
+
+    expect($inv1->fresh()->isCancelled())->toBeFalse();
+
+    // After async failure, a new open session must be expired before CancelInvoice succeeds.
+    h1mbWebhook('checkout.session.async_payment_failed', 'cs_test_cancel_open', 50_000, 'pi_cancel_proc', 'unpaid');
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([h1mbSession('cs_test_cancel_open2', 'open', 'unpaid', 50_000)]));
+    app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+
+    $expireFake = new FakeStripeHttpClient([
+        h1mbSession('cs_test_cancel_open2', 'open', 'unpaid', 50_000),
+        h1mbSession('cs_test_cancel_open2', 'expired', 'unpaid', 50_000),
+    ]);
+    ApiRequestor::setHttpClient($expireFake);
+
+    app(CancelInvoice::class)($inv1->fresh(), CancellationKind::Correction, 'Korrektur');
+
+    expect($inv1->fresh()->isCancelled())->toBeTrue()
+        ->and($expireFake->requests)->toHaveCount(2)
+        ->and($expireFake->requests[1]['url'])->toContain('/v1/checkout/sessions/cs_test_cancel_open2/expire')
+        ->and(StripeCheckoutSession::query()->where('session_id', 'cs_test_cancel_open2')->sole()->expired_at)->not->toBeNull();
+});
+
+it('N-3a: SettlePaymentPlan blocks processing Stripe payments and preserves uninvoiced Stripe session rows so late webhooks raise StripePaymentConflict', function () {
+    Exceptions::fake();
+    $admin = staffMember(StaffRole::Admin);
+    $project = bookedContactProject();
+    $plan = PaymentPlan::factory()->for($project, 'case')->create(['total' => 50_000]);
+    $rate = PaymentInstallment::factory()->for($plan, 'plan')->create(['amount' => 50_000, 'due_on' => '2026-08-25']);
+
+    // Uninvoiced installment with an active Stripe session (e.g. legacy pre-invoice flow).
+    $rate->update(['stripe_checkout_session_id' => 'cs_test_settle_uninv']);
+    StripeCheckoutSession::query()->create([
+        'session_id' => 'cs_test_settle_uninv',
+        'payment_installment_id' => $rate->id,
+        'amount' => 50_000,
+        'processing_at' => now(),
+    ]);
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [], $admin))
+        ->toThrow(ValidationException::class, __('payments.manualBlockedByActiveStripe'));
+
+    expect($plan->fresh()->isSettled())->toBeFalse();
+
+    // Clear processing_at so the session is merely open -> SettlePaymentPlan expires it and cancels (not deletes) the rate.
+    StripeCheckoutSession::query()->where('session_id', 'cs_test_settle_uninv')->update(['processing_at' => null]);
+
+    $expireFake = new FakeStripeHttpClient([
+        h1mbSession('cs_test_settle_uninv', 'open', 'unpaid', 50_000),
+        h1mbSession('cs_test_settle_uninv', 'expired', 'unpaid', 50_000),
+    ]);
+    ApiRequestor::setHttpClient($expireFake);
+
+    app(SettlePaymentPlan::class)($plan->fresh(), [], $admin);
+
+    expect($plan->fresh()->isSettled())->toBeTrue()
+        ->and($rate->fresh())->not->toBeNull()
+        ->and($rate->fresh()->status)->toBe(PaymentInstallmentStatus::Cancelled)
+        ->and(StripeCheckoutSession::query()->where('session_id', 'cs_test_settle_uninv')->sole()->expired_at)->not->toBeNull();
+
+    // A late Stripe payment webhook must NOT throw RuntimeException; it records a conflict and notifies the studio.
+    h1mbWebhook('checkout.session.completed', 'cs_test_settle_uninv', 50_000, 'pi_late_settle', 'paid');
+
+    $settlement = StripeCheckoutSettlement::query()->where('session_id', 'cs_test_settle_uninv')->sole();
+    expect($settlement->applied)->toBeFalse()
+        ->and($settlement->payment_intent_id)->toBe('pi_late_settle')
+        ->and(InAppNotification::query()->where('type', StripePaymentConflict::class)->where('notifiable_id', $admin->id)->count())->toBe(1);
+});
+
+// --- N-3b: Historical / mode-mismatched / disabled-Stripe sessions must not permanently block manual payment ---
+
+it('N-3b: allows manual booking when Stripe is disabled or switched to live mode for expired/test sessions while still blocking fresh open sessions', function () {
+    [, , , [$r1, $r2, $r3]] = h1mbSetup([50_000, 40_000, 30_000]);
+
+    // 1. Fresh (<25h) session with Stripe disabled -> still blocked!
+    StripeCheckoutSession::query()->create([
+        'session_id' => 'cs_live_fresh_disabled',
+        'payment_installment_id' => $r1->id,
+        'amount' => 50_000,
+        'created_at' => now()->subHours(2),
+    ]);
+    StudioSettings::query()->first()->update(['payments_stripe_enabled' => false]);
+    Cache::store('redis')->flush();
+
+    expect(fn () => app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-FRESH'))
+        ->toThrow(ValidationException::class, __('payments.manualBlockedByStripeExpireFailed'));
+
+    // 2. Old (>25h) session with Stripe disabled -> unblocked and marked expired without losing session trace.
+    StripeCheckoutSession::query()->where('session_id', 'cs_live_fresh_disabled')->update(['created_at' => now()->subHours(26)]);
+
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-OLD');
+    expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and(StripeCheckoutSession::query()->where('session_id', 'cs_live_fresh_disabled')->sole()->expired_at)->not->toBeNull();
+
+    // 3. Test session (cs_test_...) after switching studio to live mode (sk_live_...) -> unblocked immediately without failing against live API.
+    StripeCheckoutSession::query()->create([
+        'session_id' => 'cs_test_before_golive',
+        'payment_installment_id' => $r2->id,
+        'amount' => 40_000,
+        'created_at' => now()->subHours(1),
+    ]);
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'live',
+        'payments_stripe_live_publishable_key' => 'pk_live_abc',
+        'payments_stripe_live_secret_key' => 'sk_live_abc',
+    ]);
+    Cache::store('redis')->flush();
+
+    $liveFake = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($liveFake);
+
+    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-GOLIVE');
+    expect($r2->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and($liveFake->requests)->toBeEmpty()
+        ->and(StripeCheckoutSession::query()->where('session_id', 'cs_test_before_golive')->sole()->expired_at)->not->toBeNull();
+
+    // 4. Switched Stripe account returning 404 resource_missing on an old (>25h) live session -> unblocked.
+    StripeCheckoutSession::query()->create([
+        'session_id' => 'cs_live_other_account',
+        'payment_installment_id' => $r3->id,
+        'amount' => 30_000,
+        'created_at' => now()->subHours(30),
+    ]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 404, 'body' => ['error' => ['code' => 'resource_missing', 'message' => 'No such checkout.session', 'type' => 'invalid_request_error']]],
+    ]));
+
+    app(MarkInstallmentPaid::class)($r3->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-NEWACCT');
+    expect($r3->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and(StripeCheckoutSession::query()->where('session_id', 'cs_live_other_account')->sole()->expired_at)->not->toBeNull();
 });

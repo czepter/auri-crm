@@ -9,6 +9,7 @@ use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Stage;
@@ -59,15 +60,13 @@ class ReplyToInquiry
         }
 
         try {
-            [$message, $contactPublicIds] = DB::transaction(function () use (
+            [$locked, $lead, $thread, $message, $recipients, $createdThread] = DB::transaction(function () use (
                 $case,
                 $actor,
                 $subject,
                 $body,
                 $checkExpectedLatestMessage,
                 $expectedLatestMessageId,
-                $decline,
-                $declineReason,
             ) {
                 $locked = ClientCase::query()->lockForUpdate()->findOrFail($case->id);
                 $lead = $locked->lead()->first();
@@ -96,12 +95,14 @@ class ReplyToInquiry
                 }
 
                 $primary = MailRecipient::primaryOf($locked, StaffReplyPosted::class)->orFail('recipient');
+                $createdThread = false;
 
                 if ($thread === null) {
                     $thread = Thread::create([
                         'case_id' => $locked->id,
                         'subject' => $subject,
                     ]);
+                    $createdThread = true;
 
                     $locked->clientContacts()
                         ->whereNull('contacts.dsgvo_erased_at')
@@ -109,6 +110,7 @@ class ReplyToInquiry
                         ->each(fn (Contact $contact) => $thread->participants()->firstOrCreate(['contact_id' => $contact->id]));
                 } else {
                     $hasMailableParticipant = $thread->participants()
+                        ->active()
                         ->whereNotNull('contact_id')
                         ->whereHas('contact', fn ($q) => $q->whereNull('dsgvo_erased_at')->whereNotNull('email'))
                         ->exists();
@@ -136,28 +138,7 @@ class ReplyToInquiry
                     'email_message_id' => MessageIdentifier::for($message),
                 ])->save();
 
-                WorkflowEvent::record(
-                    WorkflowEventType::StudioReplied,
-                    $locked->id,
-                    ['message' => $message->public_id],
-                );
-
-                $this->deliver($message, $locked, $recipients);
-
-                $message->forceFill(['delivery_state' => 'sent'])->save();
-
-                if ($decline) {
-                    $this->advance->markLost(
-                        $lead,
-                        filled($declineReason) ? $declineReason : __('crm.declineDefaultReason'),
-                        $actor,
-                        LeadOutcome::Declined,
-                    );
-                } else {
-                    $this->advanceIfNew($lead, $actor);
-                }
-
-                return [$message, $recipients->pluck('public_id')];
+                return [$locked, $lead, $thread, $message, $recipients, $createdThread];
             });
         } catch (ValidationException $e) {
             if ($tokenKey !== null) {
@@ -175,8 +156,61 @@ class ReplyToInquiry
             throw new InquiryReplyDeliveryException(__('crm.replyDeliveryFailed'), previous: $e);
         }
 
+        // Mail leaves the building outside any DB transaction: an already-sent
+        // message and its deep link cannot be rolled back.
+        [$deliveredPublicIds, $deliveryError] = $this->deliver($message, $locked, $recipients);
+
+        if ($deliveredPublicIds === []) {
+            DB::transaction(function () use ($message, $thread, $createdThread) {
+                $message->delete();
+
+                if ($createdThread) {
+                    $thread->delete();
+                }
+            });
+
+            if ($tokenKey !== null) {
+                Cache::forget($tokenKey);
+            }
+
+            throw new InquiryReplyDeliveryException(__('crm.replyDeliveryFailed'), previous: $deliveryError);
+        }
+
+        DB::transaction(function () use ($locked, $lead, $message, $actor, $decline, $declineReason, $deliveryError) {
+            $message->forceFill([
+                'delivery_state' => $deliveryError === null ? 'sent' : 'failed',
+            ])->save();
+
+            WorkflowEvent::record(
+                WorkflowEventType::StudioReplied,
+                $locked->id,
+                ['message' => $message->public_id],
+            );
+
+            $freshLead = $lead->fresh();
+
+            if ($freshLead === null) {
+                return;
+            }
+
+            if ($decline) {
+                $this->advance->markLost(
+                    $freshLead,
+                    filled($declineReason) ? $declineReason : __('crm.declineDefaultReason'),
+                    $actor,
+                    LeadOutcome::Declined,
+                );
+            } else {
+                $this->advanceIfNew($freshLead, $actor);
+            }
+        });
+
         LiveUpdate::publish();
-        LiveUpdate::publishToContacts($contactPublicIds);
+        LiveUpdate::publishToContacts(collect($deliveredPublicIds));
+
+        if ($deliveryError !== null) {
+            throw new InquiryReplyDeliveryException(__('crm.replyDeliveryFailed'), previous: $deliveryError);
+        }
 
         return $message;
     }
@@ -185,6 +219,7 @@ class ReplyToInquiry
     private function recipients(Thread $thread): Collection
     {
         return $thread->participants()
+            ->active()
             ->whereNotNull('contact_id')
             ->with('contact')
             ->get()
@@ -194,19 +229,39 @@ class ReplyToInquiry
             ->values();
     }
 
-    /** @param  Collection<int, Contact>  $recipients */
-    private function deliver(Message $message, ClientCase $case, Collection $recipients): void
+    /**
+     * @param  Collection<int, Contact>  $recipients
+     * @return array{0: list<string>, 1: ?Throwable}
+     */
+    private function deliver(Message $message, ClientCase $case, Collection $recipients): array
     {
         $secret = StudioSettings::current()->inbound_secret;
         $replyTo = $secret === null ? null : InboundAddress::forThread($message->thread, $secret);
+        $delivered = [];
+        $firstError = null;
 
         foreach ($recipients as $contact) {
-            $link = $case->contacts()->whereKey($contact->id)->exists()
-                ? ($this->issueLink)($contact, $case, DeepLinkTarget::Message)
-                : null;
+            $link = null;
 
-            $this->notifications->sendNow($contact, new StaffReplyPosted($message, $replyTo, $link));
+            try {
+                $link = $case->contacts()->whereKey($contact->id)->exists()
+                    ? ($this->issueLink)($contact, $case, DeepLinkTarget::Message)
+                    : null;
+
+                $this->notifications->sendNow($contact, new StaffReplyPosted($message, $replyTo, $link));
+                $delivered[] = $contact->public_id;
+            } catch (Throwable $e) {
+                if ($link !== null && str_contains($link->url, '#')) {
+                    $rawToken = explode('#', $link->url, 2)[1];
+                    ClientDeepLink::query()->where('token_hash', ClientDeepLink::hash($rawToken))->delete();
+                }
+
+                report($e);
+                $firstError ??= $e;
+            }
         }
+
+        return [$delivered, $firstError];
     }
 
     private function advanceIfNew(Lead $lead, User $actor): void

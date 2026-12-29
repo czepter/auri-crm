@@ -75,7 +75,7 @@ class LeadBookingController extends Controller
 
     public function preview(Request $request, ClientCase $case, ReadBookingPreview $readPreview): JsonResponse
     {
-        $this->authorize('view', $case);
+        $this->authorize('book', $case);
         abort_if($case->isBooked(), 404);
 
         $booking = $readPreview($case);

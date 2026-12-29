@@ -11,6 +11,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -70,9 +71,15 @@ class SettlePaymentPlan
                     throw ValidationException::withMessages(['plan' => __('payments.settleAlreadySettled')]);
                 }
 
-                $installments = $plan->installments()->with('invoice.creditNotes')->orderBy('sort_order')->get();
+                $installments = $plan->installments()->with(['invoice.creditNotes', 'stripeCheckoutSessions', 'stripeCheckoutSettlements'])->orderBy('sort_order')->get();
                 $this->refuseUndatedTicks($installments);
                 $this->validateCredits($plan, $installments, $decisions);
+
+                foreach ($installments as $installment) {
+                    if (! $installment->isCancelled() && (int) $installment->paid_amount === 0 && InvoicePaymentRule::hasPendingStripePayment($installment)) {
+                        throw ValidationException::withMessages(['plan' => __('payments.manualBlockedByActiveStripe')]);
+                    }
+                }
 
                 // Credit notes run in their own committed transactions before the plan closes,
                 // so a later Stripe failure never rolls back an earlier refund's record.
@@ -234,7 +241,17 @@ class SettlePaymentPlan
         $invoice = $installment->invoice;
 
         if ($invoice === null) {
+            InvoicePaymentRule::expireOpenStripeSessions($installment, errorKey: 'plan');
             $amount = (int) $installment->amount;
+
+            // Keep installments that ever held a Stripe Checkout Session so a late
+            // webhook still resolves the cancelled row and raises StripePaymentConflict.
+            if ($installment->stripe_checkout_session_id !== null || $installment->stripeCheckoutSessions()->exists()) {
+                $installment->update(['status' => PaymentInstallmentStatus::Cancelled, 'cancelled_at' => now()]);
+
+                return ['action' => 'void', 'amount' => $amount];
+            }
+
             $installment->delete();
 
             return ['action' => 'delete', 'amount' => $amount];
@@ -244,6 +261,7 @@ class SettlePaymentPlan
         // retired whole. ponytail: the open rate alone leaves the plan and the
         // invoice keeps its number; a Gutschrift covers the paid part.
         if ($invoice->paidAmount() > 0) {
+            InvoicePaymentRule::expireOpenStripeSessions($installment, errorKey: 'plan');
             $installment->update(['status' => PaymentInstallmentStatus::Cancelled, 'cancelled_at' => now()]);
             $installment->plan->decrement('total', $installment->amount);
 

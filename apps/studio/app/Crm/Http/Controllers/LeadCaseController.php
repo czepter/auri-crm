@@ -162,7 +162,11 @@ class LeadCaseController extends Controller
             )),
             'replyToken' => (string) Str::uuid(),
             'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
-            'booking' => LiveUpdate::live(app(ReadBookingPreview::class)($case)),
+            'booking' => LiveUpdate::live(
+                auth('staff')->user()?->can('book', $case)
+                    ? app(ReadBookingPreview::class)($case)
+                    : null
+            ),
         ]);
     }
 

@@ -270,7 +270,7 @@ it('rejects all tokens when an admin is deleted and never turns a bound api toke
     }
 });
 
-it('distinguishes legacy api tokens with and without a historical admin downgrade since creation', function () {
+it('N-5: rejects all legacy api tokens without a stored creator regardless of audit history', function () {
     $admin = tokenMatrixAdmin();
     $scopes = [Capability::ManageSettings->value, Capability::ManageContacts->value];
 
@@ -283,19 +283,14 @@ it('distinguishes legacy api tokens with and without a historical admin downgrad
 
     useSurface(Surface::API);
 
-    Auth::forgetGuards();
-    $this->withHeader('Authorization', 'Bearer '.$beforeTransferBearer)->getJson('/api/studio-settings')->assertUnauthorized();
-    Auth::forgetGuards();
-    $this->withHeader('Authorization', 'Bearer '.$beforeTransferBearer)->getJson('/api/contacts')->assertUnauthorized();
-    tokenMatrixUseBearer($beforeTransferBearer);
-    CrmServer::tool(tokenMatrixMcpTool('get_studio_settings'))->assertHasErrors()->assertSee('401');
-
-    Auth::forgetGuards();
-    $this->withHeader('Authorization', 'Bearer '.$afterTransferBearer)->getJson('/api/studio-settings')->assertOk();
-    Auth::forgetGuards();
-    $this->withHeader('Authorization', 'Bearer '.$afterTransferBearer)->getJson('/api/contacts')->assertOk();
-    tokenMatrixUseBearer($afterTransferBearer);
-    CrmServer::tool(tokenMatrixMcpTool('get_studio_settings'))->assertOk();
+    foreach ([$beforeTransferBearer, $afterTransferBearer] as $bearer) {
+        Auth::forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$bearer)->getJson('/api/studio-settings')->assertUnauthorized();
+        Auth::forgetGuards();
+        $this->withHeader('Authorization', 'Bearer '.$bearer)->getJson('/api/contacts')->assertUnauthorized();
+        tokenMatrixUseBearer($bearer);
+        CrmServer::tool(tokenMatrixMcpTool('get_studio_settings'))->assertHasErrors()->assertSee('401');
+    }
 });
 
 it('rejects an in-flight oauth authorization code with invalid_grant after a role change', function () {
@@ -343,7 +338,7 @@ it('rejects an in-flight oauth authorization code with invalid_grant after a rol
     expect($admin->tokens()->count())->toBe(0);
 });
 
-it('keeps current admin tokens working unchanged across api and mcp', function () {
+it('keeps current admin tokens working unchanged across api and mcp while rejecting legacy tokens without creator', function () {
     $admin = tokenMatrixAdmin();
     $scopes = [Capability::ManageSettings->value, Capability::BookProject->value];
 
@@ -353,7 +348,7 @@ it('keeps current admin tokens working unchanged across api and mcp', function (
 
     useSurface(Surface::API);
 
-    foreach ([$userBearer, $newApiBearer, $legacyApiBearer] as $index => $bearer) {
+    foreach ([$userBearer, $newApiBearer] as $index => $bearer) {
         $case = ClientCase::factory()->create();
 
         Auth::forgetGuards();
@@ -370,6 +365,11 @@ it('keeps current admin tokens working unchanged across api and mcp', function (
         tokenMatrixUseBearer($bearer);
         CrmServer::tool(tokenMatrixMcpTool('book_project'), ['case' => $mcpCase->public_id])->assertOk();
     }
+
+    Auth::forgetGuards();
+    $this->withHeader('Authorization', 'Bearer '.$legacyApiBearer)->getJson('/api/studio-settings')->assertUnauthorized();
+    tokenMatrixUseBearer($legacyApiBearer);
+    CrmServer::tool(tokenMatrixMcpTool('get_studio_settings'))->assertHasErrors()->assertSee('401');
 });
 
 it('binds api-token:create to the sole admin by default, refuses ambiguous or missing admins, and enforces --user role scopes', function () {

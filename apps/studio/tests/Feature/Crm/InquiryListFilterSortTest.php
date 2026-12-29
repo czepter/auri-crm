@@ -5,6 +5,7 @@ use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
@@ -113,4 +114,35 @@ it('filters by tab (du_bist_dran, kunde_ist_dran, gebucht, alle), returns exact 
 
     $default = $this->actingAs($this->staff, 'staff')->get('/anfragen')->assertOk()->viewData('page')['props'];
     expect($default['view'])->toBe('liste');
+});
+
+it('N-2: scopes booked projects on /anfragen?stand=gebucht and stand=alle to visibleTo for Contributor', function () {
+    $contributor = staffMember(StaffRole::Contributor);
+
+    $crewedBooked = seededLead('Eigener gebuchter Auftrag', LeadStage::Booked, daysAgo: 5, shootDate: '2027-09-01', booked: true);
+    $otherBooked = seededLead('Fremder gebuchter Auftrag', LeadStage::Booked, daysAgo: 8, shootDate: '2027-09-02', booked: true);
+    $openLead = seededLead('Offene Anfrage', LeadStage::New, daysAgo: 3, shootDate: '2027-09-03');
+
+    CrewAssignment::create([
+        'shoot_id' => $crewedBooked->case->primaryShoot->id,
+        'user_id' => $contributor->id,
+    ]);
+
+    $bookedProps = $this->actingAs($contributor, 'staff')
+        ->get('/anfragen?stand=gebucht')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($bookedProps['tabCounts']['gebucht'])->toBe(1)
+        ->and($bookedProps['tabCounts']['alle'])->toBe(2)
+        ->and(collect($bookedProps['rows'])->pluck('id')->all())->toBe([$crewedBooked->case->public_id]);
+
+    $allProps = $this->actingAs($contributor, 'staff')
+        ->get('/anfragen?stand=alle')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect(collect($allProps['rows'])->pluck('id')->all())
+        ->toContain($crewedBooked->case->public_id, $openLead->case->public_id)
+        ->not->toContain($otherBooked->case->public_id);
 });

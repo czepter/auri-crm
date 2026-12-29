@@ -6,11 +6,13 @@ use App\Automation\Models\WorkflowDraft;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowVersion;
 use App\Automation\Notifications\AutomationReminder;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
 use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
@@ -736,4 +738,83 @@ it('marks open workflow drafts of the same case stale when replying via API whil
         ->and($draft->fresh()->stale_at)->not->toBeNull()
         ->and($draft->fresh()->stale_reason)->toBe(WorkflowReason::StudioReplied)
         ->and($otherDraft->fresh()->stale_at)->toBeNull();
+});
+
+it('N-1: excludes removed contacts with open participant gaps and falls back to the new active primary contact', function () {
+    [$case, , $oldPrimary] = openInquiry(email: 'old@example.test');
+    $partner = Contact::factory()->create(['name' => 'Paul Vehse', 'email' => 'paul@example.test']);
+    $case->attachContact($partner, CaseContactRole::Partner);
+
+    // Start thread with both contacts, then remove $partner -> only $oldPrimary receives reply.
+    $thread = app(StartThread::class)($case, $oldPrimary, 'Erste Frage', 'Hallo');
+    $thread->participants()->firstOrCreate(['contact_id' => $partner->id]);
+    app(RemoveCaseContact::class)($case, $partner);
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Antwort 1',
+            'body' => 'Nur für aktive Kontakte.',
+        ])
+        ->assertSessionHasNoErrors();
+
+    Notification::assertSentTo($oldPrimary, StaffReplyPosted::class);
+    Notification::assertNotSentTo($partner, StaffReplyPosted::class);
+
+    // Now attach a new primary and remove $oldPrimary -> thread has ONLY inactive participants.
+    Notification::fake();
+    $newPrimary = Contact::factory()->create(['name' => 'Neue Hauptperson', 'email' => 'neu@example.test']);
+    $case->attachContact($newPrimary, CaseContactRole::Partner);
+    app(RemoveCaseContact::class)($case, $oldPrimary);
+    $case->setContactRole($newPrimary, CaseContactRole::Primary->value);
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Antwort 2',
+            'body' => 'Muss an neue Hauptperson gehen.',
+        ])
+        ->assertSessionHasNoErrors();
+
+    Notification::assertSentTo($newPrimary, StaffReplyPosted::class);
+    Notification::assertNotSentTo($oldPrimary, StaffReplyPosted::class);
+    Notification::assertNotSentTo($partner, StaffReplyPosted::class);
+});
+
+it('N-1: delivers outside the database transaction so partial failure keeps the message and already-sent deep link intact', function () {
+    [$case, , $first] = openInquiry(email: 'first@example.test');
+    $second = Contact::factory()->create(['name' => 'Paul Vehse', 'email' => 'second@example.test']);
+    $case->attachContact($second, CaseContactRole::Partner);
+
+    $calls = 0;
+    $txLevelsDuringSend = [];
+
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->twice()
+        ->andReturnUsing(function () use (&$calls, &$txLevelsDuringSend) {
+            $calls++;
+            $txLevelsDuringSend[] = DB::transactionLevel();
+            if ($calls === 2) {
+                throw new RuntimeException('SMTP refused second recipient');
+            }
+        });
+
+    $txBefore = DB::transactionLevel();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Teilversand',
+            'body' => 'Antwort an beide.',
+            'send_token' => 'partial-tok-1',
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('mail');
+
+    // sendNow ran outside ReplyToInquiry's own DB::transaction (same transaction level as test harness).
+    expect($txLevelsDuringSend)->toBe([$txBefore, $txBefore]);
+
+    // First recipient received the mail, so message and their deep link must survive (not rolled back).
+    $message = Message::query()->sole();
+    expect($message->delivery_state)->toBe('failed')
+        ->and(ClientDeepLink::query()->where('contact_id', $first->id)->exists())->toBeTrue();
 });

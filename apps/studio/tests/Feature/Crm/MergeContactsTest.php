@@ -1,10 +1,16 @@
 <?php
 
 use App\Crm\Actions\MergeContacts;
+use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Task;
+use App\Engagement\Actions\PostMessage;
+use App\Engagement\Actions\StartThread;
+use App\Engagement\Models\Message;
+use App\Engagement\Models\ThreadParticipant;
+use App\Engagement\Notifications\StaffReplyPosted;
 use App\Enums\StaffRole;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
@@ -18,6 +24,7 @@ use App\Models\User;
 use App\Portal\Models\ClientAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
@@ -311,4 +318,64 @@ it('keeps one unnamed list and one album per gallery', function () {
         ->and(GalleryList::albumFor($onlyDuplicate, $survivor)->is($sole))->toBeTrue()
         ->and($tiedSurvivor->fresh()->is_album)->toBeTrue()
         ->and($tiedDuplicate->fresh()->is_album)->toBeFalse();
+});
+
+it('N-4b: closes open ThreadParticipantGaps on survivor when merging an active duplicate on the same case or thread', function () {
+    Notification::fake();
+    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $survivor = Contact::factory()->create(['name' => 'Lena Alt', 'email' => 'lena.alt@example.test']);
+    $duplicate = Contact::factory()->create(['name' => 'Lena Neu', 'email' => 'lena.neu@example.test']);
+    $partner = Contact::factory()->create(['name' => 'Tom', 'email' => 'tom@example.test']);
+
+    $case = ClientCase::factory()->create();
+    $case->attachContact($survivor, CaseContactRole::Primary);
+    $case->attachContact($partner, CaseContactRole::Partner);
+
+    $thread = app(StartThread::class)($case, $survivor, 'Hochzeit', 'Erste Nachricht');
+    app(RemoveCaseContact::class)($case, $survivor);
+
+    // Message during gap while neither survivor nor duplicate is attached.
+    $gapMessage = Message::factory()->for($thread)->fromStaff($staff)->create(['body' => 'Geheim während Lücke']);
+
+    // Duplicate joins case and participates actively in the thread.
+    $case->attachContact($duplicate, CaseContactRole::Partner);
+    $dupMessage = app(PostMessage::class)($thread, $duplicate, 'Nachricht als Duplikat');
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+
+    $participant = ThreadParticipant::query()
+        ->where('thread_id', $thread->id)
+        ->where('contact_id', $survivor->id)
+        ->sole();
+
+    expect($participant->isActive())->toBeTrue();
+
+    // Survivor can reply in the portal again (no 403), receives staff replies, and sees duplicate's message + new ones while gap message stays hidden.
+    app(PostMessage::class)($thread, $survivor->fresh(), 'Antwort nach Merge');
+    $afterStaff = app(PostMessage::class)($thread, $staff, 'Studio-Antwort nach Merge');
+
+    Notification::assertSentTo($survivor->fresh(), StaffReplyPosted::class);
+
+    $visibleBodies = Message::query()->visibleToParticipant($participant)->pluck('body')->all();
+    expect($visibleBodies)
+        ->toContain('Erste Nachricht', 'Nachricht als Duplikat', 'Antwort nach Merge', 'Studio-Antwort nach Merge')
+        ->not->toContain('Geheim während Lücke');
+});
+
+it('B-5: merges contacts sharing a case with custom free-text roles without throwing', function () {
+    $survivor = Contact::factory()->create();
+    $duplicate = Contact::factory()->create();
+    $case = ClientCase::factory()->create();
+
+    $case->attachContact($survivor, 'Trauredner');
+    $case->attachContact($duplicate, 'Beschenkt');
+
+    $case2 = ClientCase::factory()->create();
+    $case2->attachContact($survivor, 'Trauredner');
+    $case2->attachContact($duplicate, CaseContactRole::Partner);
+
+    app(MergeContacts::class)($survivor, $duplicate, []);
+
+    expect(DB::table('case_contacts')->where('case_id', $case->id)->sole()->role)->toBe('Trauredner')
+        ->and(DB::table('case_contacts')->where('case_id', $case2->id)->sole()->role)->toBe(CaseContactRole::Partner->value);
 });

@@ -7,8 +7,10 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSession;
 use App\Payments\Models\StripeCheckoutSettlement;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Stripe\Exception\InvalidRequestException;
 use Stripe\StripeClient;
 use Throwable;
 
@@ -18,6 +20,9 @@ use Throwable;
  */
 final class InvoicePaymentRule
 {
+    // Stripe Checkout Sessions expire at most 24 hours after creation (+1h skew buffer).
+    private const STRIPE_SESSION_MAX_AGE_HOURS = 25;
+
     /** Full invoice amount payable via Stripe Checkout, or null when Stripe is disallowed. */
     public static function stripePayableAmount(PaymentInstallment $installment): ?int
     {
@@ -267,11 +272,12 @@ final class InvoicePaymentRule
 
     /**
      * Expires all open Stripe Checkout Sessions on the installment's invoice
-     * before a manual booking commits. Refuses the manual booking if a Stripe
-     * payment is already complete/processing or cannot be expired, while skipping
-     * sessions that already failed asynchronously or were recorded as unapplied conflicts.
+     * before a manual booking, cancellation, or plan settlement commits. Refuses
+     * when a Stripe payment is already complete/processing or a still-live session
+     * cannot be expired, while letting past-24h sessions expire locally when
+     * Stripe was disabled, switched accounts, or moved from test to live mode.
      */
-    public static function expireOpenStripeSessions(PaymentInstallment $installment): void
+    public static function expireOpenStripeSessions(PaymentInstallment $installment, string $errorKey = 'installment'): void
     {
         $invoice = $installment->invoice;
         $rows = $invoice !== null
@@ -294,6 +300,7 @@ final class InvoicePaymentRule
             true,
         );
 
+        /** @var array<string, array{installment_id: int, created_at: ?CarbonInterface}> $sessionMap */
         $sessionMap = [];
 
         foreach ($tracked as $sessionId => $record) {
@@ -302,17 +309,23 @@ final class InvoicePaymentRule
             }
 
             if ($record->processing_at !== null) {
-                throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByActiveStripe')]);
+                throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByActiveStripe')]);
             }
 
-            $sessionMap[$sessionId] = $record->payment_installment_id;
+            $sessionMap[$sessionId] = [
+                'installment_id' => $record->payment_installment_id,
+                'created_at' => $record->created_at,
+            ];
         }
 
         foreach ($rows as $row) {
             if ($row->stripe_checkout_session_id !== null
                 && ! $tracked->has($row->stripe_checkout_session_id)
                 && ! isset($unappliedConflicts[$row->stripe_checkout_session_id])) {
-                $sessionMap[$row->stripe_checkout_session_id] = $row->id;
+                $sessionMap[$row->stripe_checkout_session_id] = [
+                    'installment_id' => $row->id,
+                    'created_at' => $row->updated_at ?? $row->created_at,
+                ];
             }
         }
 
@@ -321,24 +334,51 @@ final class InvoicePaymentRule
         }
 
         $secret = PaymentSettings::activeStripeSecretKey();
+        $client = $secret === null ? null : new StripeClient($secret);
 
-        if ($secret === null) {
-            throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByStripeExpireFailed')]);
-        }
+        foreach ($sessionMap as $sessionId => $meta) {
+            $isTestInLive = $secret !== null && str_starts_with($secret, 'sk_live_') && str_starts_with($sessionId, 'cs_test_');
+            $isLiveInTest = $secret !== null && str_starts_with($secret, 'sk_test_') && str_starts_with($sessionId, 'cs_live_');
+            $isStale = $meta['created_at'] !== null && $meta['created_at']->lte(now()->subHours(self::STRIPE_SESSION_MAX_AGE_HOURS));
 
-        $client = new StripeClient($secret);
+            if ($isTestInLive) {
+                self::recordExpiredSession($tracked->get($sessionId), $installment, $sessionId, $meta['installment_id']);
 
-        foreach ($sessionMap as $sessionId => $installmentId) {
+                continue;
+            }
+
+            if ($client === null || $isLiveInTest) {
+                if (! $isStale) {
+                    throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByStripeExpireFailed')]);
+                }
+
+                self::recordExpiredSession($tracked->get($sessionId), $installment, $sessionId, $meta['installment_id']);
+
+                continue;
+            }
+
             try {
                 $session = $client->checkout->sessions->retrieve($sessionId);
+            } catch (InvalidRequestException $e) {
+                $missing = $e->getHttpStatus() === 404 || $e->getStripeCode() === 'resource_missing';
+
+                if ($missing && (str_starts_with($sessionId, 'cs_test_') || $isStale)) {
+                    self::recordExpiredSession($tracked->get($sessionId), $installment, $sessionId, $meta['installment_id']);
+
+                    continue;
+                }
+
+                report($e);
+
+                throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByStripeExpireFailed')]);
             } catch (Throwable $e) {
                 report($e);
 
-                throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByStripeExpireFailed')]);
+                throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByStripeExpireFailed')]);
             }
 
             if ($session->status === 'complete') {
-                throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByActiveStripe')]);
+                throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByActiveStripe')]);
             }
 
             if ($session->status === 'open') {
@@ -347,25 +387,34 @@ final class InvoicePaymentRule
                 } catch (Throwable $e) {
                     report($e);
 
-                    throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByStripeExpireFailed')]);
+                    throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByStripeExpireFailed')]);
                 }
             }
 
-            $existing = $tracked->get($sessionId);
-
-            if ($existing !== null) {
-                $existing->update(['expired_at' => now()]);
-            } else {
-                StripeCheckoutSession::query()->insertOrIgnore([
-                    'tenant_id' => $installment->tenant_id,
-                    'session_id' => $sessionId,
-                    'payment_installment_id' => $installmentId,
-                    'amount' => $installment->amount,
-                    'expired_at' => now(),
-                    'created_at' => now(),
-                ]);
-            }
+            self::recordExpiredSession($tracked->get($sessionId), $installment, $sessionId, $meta['installment_id']);
         }
+    }
+
+    private static function recordExpiredSession(
+        ?StripeCheckoutSession $existing,
+        PaymentInstallment $installment,
+        string $sessionId,
+        int $installmentId,
+    ): void {
+        if ($existing !== null) {
+            $existing->update(['expired_at' => now()]);
+
+            return;
+        }
+
+        StripeCheckoutSession::query()->insertOrIgnore([
+            'tenant_id' => $installment->tenant_id,
+            'session_id' => $sessionId,
+            'payment_installment_id' => $installmentId,
+            'amount' => $installment->amount,
+            'expired_at' => now(),
+            'created_at' => now(),
+        ]);
     }
 
     /**

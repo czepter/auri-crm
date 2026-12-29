@@ -15,7 +15,7 @@ export async function countView(
   if (versionPublicId === null) return
 
   try {
-    await fetch(`${apiBase}/api/galleries/${galleryRef}/aufruf`, {
+    await fetch(`${apiBase}/api/galleries/${encodeURIComponent(galleryRef)}/aufruf`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...passHeader(pass) },
       body: JSON.stringify({ guest_pass: guestPass }),

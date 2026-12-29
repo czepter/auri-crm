@@ -26,4 +26,39 @@ describe('studioPreview', () => {
       expect.objectContaining({ method: 'POST' }),
     )
   })
+
+  it('N-6 and B-4: encodes gallery ref path segments in internal API calls', async () => {
+    const { buyPass } = await import('./viewPass')
+    const { requestCode, confirm } = await import('./guest')
+    const { requestDownloadLink, readDownloadLink } = await import('./download')
+    const { signUpForPrerelease } = await import('./prerelease')
+    const { countView } = await import('./views')
+
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({}), { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const evilRef = '../studio-settings?x=1#frag'
+    const encoded = encodeURIComponent(evilRef)
+
+    await redeemStudioHandoff('http://api.test', evilRef, 'req-1', 'studio-once.a.1.1.n.s')
+    await buyPass('http://api.test', evilRef, 'req-2', 'pw')
+    await requestCode('http://api.test', evilRef, 'req-3', 'a@b.test')
+    await confirm('http://api.test', evilRef, 'req-4', { email: 'a@b.test', code: '123456' })
+    await requestDownloadLink('http://api.test', evilRef, 'req-5', { email: 'a@b.test', size: 'web', pin: null }, null)
+    await readDownloadLink('http://api.test', evilRef, 'req-6', 'tok')
+    await signUpForPrerelease('http://api.test', evilRef, 'req-7', 'a@b.test', '', 5)
+    await countView('http://api.test', evilRef, 'v1', null, null)
+
+    const urls = fetchMock.mock.calls.map(([url]) => String(url))
+    expect(urls).toEqual([
+      `http://api.test/api/galleries/${encoded}/studio-preview`,
+      `http://api.test/api/galleries/${encoded}/passwort`,
+      `http://api.test/api/galleries/${encoded}/guest`,
+      `http://api.test/api/galleries/${encoded}/guest/bestaetigung`,
+      `http://api.test/api/galleries/${encoded}/download/link`,
+      `http://api.test/api/galleries/${encoded}/download-mail/tok`,
+      `http://api.test/api/galleries/${encoded}/benachrichtigung`,
+      `http://api.test/api/galleries/${encoded}/aufruf`,
+    ])
+  })
 })

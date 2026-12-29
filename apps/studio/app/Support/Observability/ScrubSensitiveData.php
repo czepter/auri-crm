@@ -29,8 +29,11 @@ class ScrubSensitiveData
         'password',
         'password_confirmation',
         'current_password',
+        'view_password',
         'totp', 'totp_code', 'two_factor_code', 'one_time_password', 'otp',
         'recovery_code', 'recovery_codes',
+        'pin', 'download_pin', 'code',
+        'pass', 'guest_pass',
         'token',
         'secret', 'api_key',
     ];
@@ -151,7 +154,19 @@ class ScrubSensitiveData
         ) ?? $value;
 
         $value = preg_replace(
-            '#(/download-mail/|/downloads/|/download/mail/|/download/email/|/preview/)[^/?\#\s"\']+#i',
+            '#(/download-mail/|/downloads/|/download/mail/|/download/email/|/gast/email/|/preview/|/zugang/|/fragebogen/|/einladung/|/passwort/neu/|/e-mail-bestaetigen/)[^/?\#\s"\']+#i',
+            '$1'.self::REDACTED,
+            $value,
+        ) ?? $value;
+
+        $value = preg_replace(
+            '#(/angebot/)[^/?\#\s"\']+(?=/teilen(?:[/?\#\s"\']|$))#i',
+            '$1'.self::REDACTED,
+            $value,
+        ) ?? $value;
+
+        $value = preg_replace(
+            '#(/kalender/)[^/?\#\s"\']+(?=/shootings\.ics(?:[?\#\s"\']|$))#i',
             '$1'.self::REDACTED,
             $value,
         ) ?? $value;

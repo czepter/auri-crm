@@ -18,7 +18,7 @@ export async function redeemStudioHandoff(
   requestId: string,
   token: string,
 ): Promise<string | null> {
-  const response = await callApi(apiBase, `/api/galleries/${ref}/studio-preview`, requestId, {
+  const response = await callApi(apiBase, `/api/galleries/${encodeURIComponent(ref)}/studio-preview`, requestId, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ token }),

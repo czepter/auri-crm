@@ -5,6 +5,7 @@ use App\Models\AuditLog;
 use App\Models\StaffInvitation;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
@@ -127,3 +128,62 @@ it('keeps resend and link behind staff management', function (string $route) {
         ->post("/team/einladungen/{$invitation->public_id}/{$route}")
         ->assertForbidden();
 })->with(['erneut', 'link']);
+
+it('B-3: requires current_password when inviting an admin or issuing an admin invitation link', function () {
+    Notification::fake();
+
+    $admin = User::factory()->withMfa()->create([
+        'role' => StaffRole::Admin,
+        'password' => Hash::make('correct-horse'),
+    ]);
+
+    // Inviting an Admin without password or with wrong password fails validation.
+    $this->actingAs($admin, 'staff')
+        ->post('/team/einladungen', [
+            'email' => 'neu-admin@nordlicht.test',
+            'name' => 'Neuer Admin',
+            'role' => StaffRole::Admin->value,
+        ])
+        ->assertSessionHasErrors('current_password');
+
+    $this->actingAs($admin, 'staff')
+        ->post('/team/einladungen', [
+            'email' => 'neu-admin@nordlicht.test',
+            'name' => 'Neuer Admin',
+            'role' => StaffRole::Admin->value,
+            'current_password' => 'wrong',
+        ])
+        ->assertSessionHasErrors('current_password');
+
+    expect(StaffInvitation::where('email', 'neu-admin@nordlicht.test')->exists())->toBeFalse();
+
+    // With correct password it succeeds.
+    $this->actingAs($admin, 'staff')
+        ->post('/team/einladungen', [
+            'email' => 'neu-admin@nordlicht.test',
+            'name' => 'Neuer Admin',
+            'role' => StaffRole::Admin->value,
+            'current_password' => 'correct-horse',
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect();
+
+    $adminInvite = StaffInvitation::where('email', 'neu-admin@nordlicht.test')->sole();
+
+    // Issuing a plaintext link for an Admin invitation also requires current_password.
+    $this->actingAs($admin, 'staff')
+        ->post("/team/einladungen/{$adminInvite->public_id}/link")
+        ->assertSessionHasErrors('current_password');
+
+    $this->actingAs($admin, 'staff')
+        ->post("/team/einladungen/{$adminInvite->public_id}/link", ['current_password' => 'correct-horse'])
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('secret');
+
+    // Non-admin invitation link still works without current_password.
+    $contribInvite = invite(['role' => StaffRole::Contributor]);
+    $this->actingAs($admin, 'staff')
+        ->post("/team/einladungen/{$contribInvite->public_id}/link")
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('secret');
+});

@@ -156,3 +156,53 @@ it('redacts /download/{token} referers, percent-encoded and array query keys, co
         ->and($scrubbed->getRequest()['headers']['Referer'])->toBe('https://galerie.test/p/hochzeit/download/[Filtered]')
         ->and($scrubbed->getTags()['referer'])->toBe('https://galerie.test/p/hochzeit/download/[Filtered]/');
 });
+
+it('N-6 and B-6: redacts guest email token, portal/staff path tokens, and gallery credential fields', function () {
+    $secret = 's3cr3tTokXYZ789';
+    $event = Event::createEvent();
+    $event->setRequest([
+        'url' => "https://portal.test/galerien/gal1/gast/email/{$secret}",
+        'data' => [
+            'pin' => '4821',
+            'code' => '918273',
+            'guest_pass' => 'gp-secret-1',
+            'pass' => 'vp-secret-2',
+            'view_password' => 'vw-secret-3',
+            'download_pin' => '7391',
+            'safe' => 'ok',
+        ],
+        'headers' => [
+            'Referer' => "https://portal.test/angebot/{$secret}/teilen",
+        ],
+    ]);
+    $event->setTags([
+        'zugang' => "https://portal.test/zugang/{$secret}",
+        'fragebogen' => "https://portal.test/fragebogen/{$secret}",
+        'einladung' => "https://admin.test/einladung/{$secret}",
+        'reset' => "https://admin.test/passwort/neu/{$secret}",
+        'email_portal' => "https://portal.test/e-mail-bestaetigen/{$secret}",
+        'email_profil' => "https://admin.test/profil/e-mail-bestaetigen/{$secret}",
+        'ics' => "https://admin.test/kalender/{$secret}/shootings.ics",
+    ]);
+
+    $scrubbed = (new ScrubSensitiveData)($event);
+    $data = $scrubbed->getRequest()['data'];
+    $tags = $scrubbed->getTags();
+
+    expect($data['pin'])->toBe('[Filtered]')
+        ->and($data['code'])->toBe('[Filtered]')
+        ->and($data['guest_pass'])->toBe('[Filtered]')
+        ->and($data['pass'])->toBe('[Filtered]')
+        ->and($data['view_password'])->toBe('[Filtered]')
+        ->and($data['download_pin'])->toBe('[Filtered]')
+        ->and($data['safe'])->toBe('ok')
+        ->and($scrubbed->getRequest()['url'])->toBe('https://portal.test/galerien/gal1/gast/email/[Filtered]')
+        ->and($scrubbed->getRequest()['headers']['Referer'])->toBe('https://portal.test/angebot/[Filtered]/teilen')
+        ->and($tags['zugang'])->toBe('https://portal.test/zugang/[Filtered]')
+        ->and($tags['fragebogen'])->toBe('https://portal.test/fragebogen/[Filtered]')
+        ->and($tags['einladung'])->toBe('https://admin.test/einladung/[Filtered]')
+        ->and($tags['reset'])->toBe('https://admin.test/passwort/neu/[Filtered]')
+        ->and($tags['email_portal'])->toBe('https://portal.test/e-mail-bestaetigen/[Filtered]')
+        ->and($tags['email_profil'])->toBe('https://admin.test/profil/e-mail-bestaetigen/[Filtered]')
+        ->and($tags['ics'])->toBe('https://admin.test/kalender/[Filtered]/shootings.ics');
+});

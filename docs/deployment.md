@@ -271,3 +271,12 @@ caches those responses in front of the API surface, purge its cache for
 images must stop being served from cache); guests who already opened a photo
 may still hold it in their browser cache until cleared.
 
+## Existing API tokens (v0.28.0)
+
+Starting with v0.28.0, every API token is bound to the staff account that
+created it (`api_tokens.user_id`). Existing API tokens created before v0.28.0
+have no stored creator (`user_id IS NULL`) and are rejected with `401`
+(`EnsureAudience` / `ApiToken::isUsable()`). After updating, create new API
+tokens under **Profil › API-Tokens** (or via `php artisan api-token:create`)
+and enter them wherever they are used in connected integrations.
+
