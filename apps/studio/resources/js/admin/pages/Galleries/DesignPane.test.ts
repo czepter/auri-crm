@@ -126,7 +126,7 @@ describe('Board 53 gallery design preview & explicit save/reset (820-D3)', () =>
     expect(FONTS.modern.family).toContain('Avenir')
   })
 
-  it('matches the real guest gallery layout on cover=rahmen and bar actions instead of mockup chrome', async () => {
+  it('matches the real guest gallery layout on cover=rahmen, bar actions, asset count and split scroll cue (N2)', async () => {
     const design = reactive({
       cover: 'rahmen',
       type: 'serif',
@@ -141,21 +141,34 @@ describe('Board 53 gallery design preview & explicit save/reset (820-D3)', () =>
       offers: { downloads: true, lists: true, comments: false },
       title: 'Lena & Jonas',
       url: 'https://bilder.nordlicht-foto.de/lena-jonas',
+      assetCount: 42,
+      canShare: false,
     })
     app = mounted.app
     await settle()
 
-    // Real guest gallery: cover=rahmen frames the cover photo card (margin + radius), NOT a white border box around the title text
     const coverEl = mounted.root.querySelector<HTMLElement>('[data-preview-cover]')!
     expect(coverEl.className).toContain('m-4')
     const titleWrap = mounted.root.querySelector<HTMLElement>('[data-preview-cover-text]')!
     expect(titleWrap.className).not.toContain('border')
 
-    // Real guest gallery scroll cue & action bar reflecting offers.downloads
+    // Real image count instead of hardcoded 128
+    expect(mounted.root.textContent).toContain('42 Bilder')
+    expect(mounted.root.textContent).not.toContain('128 Bilder')
+
+    // Real guest gallery scroll cue & action bar: Diashow + Herunterladen, no Teilen when canShare=false, no fake Favoriten text
     expect(mounted.root.textContent).toContain('Bilder ansehen')
-    const bar = mounted.root.querySelector<HTMLElement>('[data-preview-bar]')
-    expect(bar).not.toBeNull()
-    expect(bar!.textContent).toContain('Herunterladen')
+    const bar = mounted.root.querySelector<HTMLElement>('[data-preview-bar]')!
+    expect(bar.textContent).toContain('Diashow')
+    expect(bar.textContent).toContain('Herunterladen')
+    expect(bar.textContent).not.toContain('Teilen')
+    expect(bar.textContent).not.toContain('Favoriten')
+
+    // Split cover also includes arrow SVG on scrollCue
+    design.cover = 'geteilt'
+    await settle()
+    const splitCueSvg = mounted.root.querySelector('[data-preview-scroll-cue] svg')
+    expect(splitCueSvg).not.toBeNull()
   })
 
   it('updates live phone preview on font and colour change without auto-PATCH, resets without server write, and saves explicitly (820-D3)', async () => {
@@ -228,6 +241,11 @@ describe('Board 53 gallery design preview & explicit save/reset (820-D3)', () =>
     })
     app = mounted.app
     await settle()
+
+    // No narrating phone-only subtitle on Gestaltung tab (N1) and real asset count in preview (N2)
+    expect(mounted.root.textContent).not.toContain('Die Vorschau zeigt das Handy des Paars')
+    expect(mounted.root.textContent).toContain('12 Bilder')
+    expect(mounted.root.textContent).not.toContain('128 Bilder')
 
     // Select colour "Dunkel" and font "Sans"
     mounted.root.querySelector<HTMLButtonElement>('[aria-label="Dunkel"]')?.click()
