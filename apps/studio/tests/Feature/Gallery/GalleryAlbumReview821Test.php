@@ -1,0 +1,538 @@
+<?php
+
+use App\Automation\Actions\DraftAlbumSelectionReminders;
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Models\AutomationRun;
+use App\Crm\Enums\CaseContactRole;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Crm\Models\Task;
+use App\Enums\StaffRole;
+use App\Enums\WorkflowEventType;
+use App\Gallery\Actions\BuildGalleryZip;
+use App\Gallery\Actions\DeleteGallery;
+use App\Gallery\Actions\ReopenGalleryList;
+use App\Gallery\Actions\SendGalleryList;
+use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
+use App\Gallery\Models\GalleryListItem;
+use App\Gallery\Models\GallerySet;
+use App\Gallery\Models\GalleryVersion;
+use App\Media\Enums\AssetStatus;
+use App\Media\Enums\ZipBuildSize;
+use App\Media\Models\Asset;
+use App\Media\Models\ZipBuild;
+use App\Models\StudioSettings;
+use App\Models\User;
+use App\Models\WorkflowEvent;
+use App\Privacy\Actions\EraseContactDsgvo;
+use App\Support\Surface;
+use Aws\S3\S3Client;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+
+uses(RefreshDatabase::class);
+
+/**
+ * @param  list<string>  $filenames
+ * @return array{0: Gallery, 1: Contact, 2: Contact, 3: ClientCase, 4: list<Asset>}
+ */
+function coupleGallery821(array $attributes = [], array $filenames = ['IMG_0001.jpg', 'IMG_0002.jpg', 'IMG_0003.jpg']): array
+{
+    static $seq = 0;
+    $seq++;
+
+    $case = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Lena & Jonas']);
+    $primary = Contact::factory()->create(['name' => 'Lena Beispiel', 'email' => "lena-rev-{$seq}@example.test"]);
+    $partner = Contact::factory()->create(['name' => 'Jonas Beispiel', 'email' => "jonas-rev-{$seq}@example.test"]);
+    $case->attachContact($primary, CaseContactRole::Primary);
+    $case->attachContact($partner, CaseContactRole::Partner);
+
+    $gallery = Gallery::factory()->for($case, 'case')->create([
+        'title' => 'Lena & Jonas',
+        'album_limit' => 20,
+        ...$attributes,
+    ]);
+    $set = GallerySet::query()->where('gallery_id', $gallery->id)->firstOrFail();
+
+    $assets = [];
+    foreach ($filenames as $index => $filename) {
+        $key = "originals/rev821-{$gallery->public_id}-{$index}/{$filename}";
+        $assets[] = Asset::factory()->create([
+            'gallery_id' => $gallery->id,
+            'gallery_set_id' => $set->id,
+            'key' => $key,
+            'filename' => $filename,
+            'status' => AssetStatus::Ready,
+            'byte_size' => 1024,
+        ]);
+    }
+
+    $gallery->fresh()->publish();
+
+    return [$gallery->fresh(), $primary, $partner, $case, $assets];
+}
+
+it('K1 locks the album selection for both partners once either sends and shares one album list per gallery', function () {
+    [$gallery, $primary, $partner, , $assets] = coupleGallery821();
+
+    useSurface(Surface::PORTAL);
+
+    // Contact 1 starts picking on the album list.
+    $this->actingAs($primary, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/bild", ['key' => $assets[0]->key])
+        ->assertRedirect();
+
+    // Partner 2 sees the shared album list and adds a second photo without creating a second is_album row.
+    $partnerProps = $this->actingAs($partner, 'portal')
+        ->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($partnerProps['album']['count'])->toBe(1)
+        ->and($partnerProps['album']['locked'])->toBeFalse();
+
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/bild", ['key' => $assets[1]->key])
+        ->assertRedirect();
+
+    expect(GalleryList::query()->where('gallery_id', $gallery->id)->where('is_album', true)->count())->toBe(1);
+
+    $album = GalleryList::query()->where('gallery_id', $gallery->id)->where('is_album', true)->sole();
+    expect($album->items()->pluck('asset_key')->all())->toEqualCanonicalizing([$assets[0]->key, $assets[1]->key]);
+
+    // Contact 1 sends the album selection.
+    $this->actingAs($primary, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden", ['submitted_note' => 'Leinen Sand'])
+        ->assertRedirect();
+
+    // Partner 2 immediately sees locked=true and is blocked on every album write path.
+    $partnerLockedProps = $this->actingAs($partner, 'portal')
+        ->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($partnerLockedProps['album']['status'])->toBe('sent')
+        ->and($partnerLockedProps['album']['locked'])->toBeTrue();
+
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/bild", ['key' => $assets[2]->key])
+        ->assertStatus(409);
+    $this->actingAs($partner, 'portal')
+        ->postJson("/galerien/{$gallery->public_id}/eure-auswahl/listen/{$album->public_id}/bild", ['key' => $assets[0]->key, 'on' => false])
+        ->assertStatus(409);
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden", ['submitted_note' => 'Zweiter Versuch'])
+        ->assertStatus(409);
+
+    expect(GalleryList::query()->where('gallery_id', $gallery->id)->where('is_album', true)->count())->toBe(1)
+        ->and(Task::query()->where('gallery_list_id', $album->id)->count())->toBe(1)
+        ->and(WorkflowEvent::query()->where('type', WorkflowEventType::AlbumOrdered)->count())->toBe(1)
+        ->and($album->fresh()->submitted_note)->toBe('Leinen Sand');
+
+    // Studio accepts -> still locked for Partner 2.
+    useSurface(Surface::ADMIN);
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $this->actingAs($admin, 'staff')
+        ->post("/galerien/{$gallery->public_id}/listen/{$album->public_id}/uebernehmen")
+        ->assertRedirect();
+
+    useSurface(Surface::PORTAL);
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/bild", ['key' => $assets[2]->key])
+        ->assertStatus(409);
+
+    // Only studio can reopen -> afterwards both partners can edit again.
+    useSurface(Surface::ADMIN);
+    $this->actingAs($admin, 'staff')
+        ->post("/galerien/{$gallery->public_id}/listen/{$album->public_id}/freigeben")
+        ->assertRedirect();
+
+    useSurface(Surface::PORTAL);
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/bild", ['key' => $assets[2]->key])
+        ->assertRedirect();
+
+    expect($album->fresh()->items()->pluck('asset_key')->all())
+        ->toEqualCanonicalizing([$assets[0]->key, $assets[1]->key, $assets[2]->key]);
+});
+
+it('K1-legacy preserves two existing legacy is_album lists without deleting or merging them and enforces couple lock', function () {
+    [$gallery, $primary, $partner, , $assets] = coupleGallery821();
+
+    $listA = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $primary->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $listA->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+
+    $listB = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $partner->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $listB->id, 'asset_key' => $assets[1]->key, 'position' => 1]);
+
+    useSurface(Surface::PORTAL);
+
+    // Contact 1 sends legacy list A.
+    $this->actingAs($primary, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden", ['submitted_note' => 'Liste A'])
+        ->assertRedirect();
+
+    // Neither legacy list was deleted or merged.
+    expect(GalleryList::query()->where('gallery_id', $gallery->id)->where('is_album', true)->count())->toBe(2)
+        ->and($listA->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[0]->key])
+        ->and($listB->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[1]->key]);
+
+    // Partner 2 sees the gallery's locked album and cannot edit either list or re-send.
+    $partnerProps = $this->actingAs($partner, 'portal')
+        ->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($partnerProps['album']['status'])->toBe('sent')
+        ->and($partnerProps['album']['locked'])->toBeTrue();
+
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/bild", ['key' => $assets[2]->key])
+        ->assertStatus(409);
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/{$listB->public_id}/bild", ['key' => $assets[2]->key])
+        ->assertStatus(409);
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/{$listA->public_id}/bild", ['key' => $assets[2]->key])
+        ->assertStatus(409);
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden", ['submitted_note' => 'Liste B'])
+        ->assertStatus(409);
+
+    // Even if both legacy lists were already marked sent before deploy, studio reopening unlocks both without deleting/merging.
+    $listB->update(['sent_at' => now(), 'sent_by_contact_id' => $partner->id]);
+
+    useSurface(Surface::ADMIN);
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $this->actingAs($admin, 'staff')
+        ->post("/galerien/{$gallery->public_id}/listen/{$listA->public_id}/freigeben")
+        ->assertRedirect();
+
+    expect($listA->fresh()->isLocked())->toBeFalse()
+        ->and($listB->fresh()->isLocked())->toBeFalse()
+        ->and(GalleryList::query()->where('gallery_id', $gallery->id)->where('is_album', true)->count())->toBe(2);
+});
+
+it('H1 rejects concurrent SendGalleryList on stale loaded instances without duplicating tasks or overwriting note', function () {
+    [$gallery, $primary, , , $assets] = coupleGallery821();
+
+    $album = GalleryList::albumFor($gallery, $primary);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+
+    // Simulate two concurrent requests loading the same draft instance before either commits.
+    $first = GalleryList::query()->with(['gallery', 'items'])->findOrFail($album->id);
+    $second = GalleryList::query()->with(['gallery', 'items'])->findOrFail($album->id);
+
+    $send = app(SendGalleryList::class);
+    $send($first, $primary, 'Erste Notiz');
+
+    expect(fn () => $send($second, $primary, 'Zweite Notiz'))
+        ->toThrow(HttpException::class);
+
+    expect($album->fresh()->submitted_note)->toBe('Erste Notiz')
+        ->and(Task::query()->where('gallery_list_id', $album->id)->count())->toBe(1)
+        ->and(WorkflowEvent::query()->where('type', WorkflowEventType::AlbumOrdered)->count())->toBe(1);
+});
+
+it('H2 removes only gallery-anchored reminder drafts on DeleteGallery and EraseContactDsgvo', function () {
+    // 1) DeleteGallery removes AwaitingApproval gallery draft, preserves Sent historical run.
+    [$gallery1, $primary1] = coupleGallery821(['album_reminder_after_days' => 7]);
+    GalleryVersion::query()->where('gallery_id', $gallery1->id)->update(['published_at' => now()->subDays(10)]);
+
+    expect(app(DraftAlbumSelectionReminders::class)())->toBe(1);
+    $draftRun = AutomationRun::query()->where('anchorable_id', $gallery1->id)->sole();
+
+    $sentRun = AutomationRun::query()->create([
+        'anchorable_type' => Gallery::class,
+        'anchorable_id' => $gallery1->id,
+        'idempotency_key' => hash('sha256', "historical-sent-{$gallery1->id}"),
+        'fired_at' => now()->subDays(2),
+        'status' => AutomationRunStatus::Sent,
+        'subject' => 'Historisch gesendet',
+        'body' => 'Bereits versendet',
+        'contact_ids' => [$primary1->id],
+    ]);
+
+    Storage::fake('documents');
+    Storage::fake('media');
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    app(DeleteGallery::class)($gallery1, $admin);
+
+    expect(AutomationRun::query()->whereKey($draftRun->id)->exists())->toBeFalse()
+        ->and(AutomationRun::query()->whereKey($sentRun->id)->exists())->toBeTrue();
+
+    // 2) Sole-contact DSGVO erasure removes gallery reminder draft.
+    $soleCase = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Klara Allein']);
+    $soleContact = Contact::factory()->create(['name' => 'Klara Allein', 'email' => 'klara.allein@example.test']);
+    $soleCase->attachContact($soleContact, CaseContactRole::Primary);
+    $soleGallery = Gallery::factory()->for($soleCase, 'case')->create([
+        'title' => 'Klara Allein',
+        'album_limit' => 20,
+        'album_reminder_after_days' => 7,
+    ]);
+    $set = GallerySet::query()->where('gallery_id', $soleGallery->id)->firstOrFail();
+    Asset::factory()->create([
+        'gallery_id' => $soleGallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => 'originals/sole/a.jpg',
+        'filename' => 'a.jpg',
+        'status' => AssetStatus::Ready,
+    ]);
+    $soleGallery->fresh()->publish();
+    GalleryVersion::query()->where('gallery_id', $soleGallery->id)->update(['published_at' => now()->subDays(10)]);
+
+    expect(app(DraftAlbumSelectionReminders::class)())->toBe(1);
+    $soleDraft = AutomationRun::query()->where('anchorable_id', $soleGallery->id)->sole();
+
+    app(EraseContactDsgvo::class)($soleContact, $admin);
+
+    expect(AutomationRun::query()->whereKey($soleDraft->id)->exists())->toBeFalse()
+        ->and(AutomationRun::awaitingFor($admin)->contains('id', $soleDraft->id))->toBeFalse();
+
+    // 3) Shared-project DSGVO erasure removes gallery draft naming/addressed to the erased primary contact.
+    [$sharedGallery, $sharedPrimary] = coupleGallery821(['album_reminder_after_days' => 7]);
+    GalleryVersion::query()->where('gallery_id', $sharedGallery->id)->update(['published_at' => now()->subDays(10)]);
+
+    expect(app(DraftAlbumSelectionReminders::class)())->toBe(1);
+    $sharedDraft = AutomationRun::query()->where('anchorable_id', $sharedGallery->id)->sole();
+
+    app(EraseContactDsgvo::class)($sharedPrimary, $admin);
+
+    expect(AutomationRun::query()->whereKey($sharedDraft->id)->exists())->toBeFalse()
+        ->and(AutomationRun::awaitingFor($admin)->contains('id', $sharedDraft->id))->toBeFalse();
+});
+
+it('M1 rejects sending an empty album selection with 422 and keeps it unlocked', function () {
+    [$gallery, $primary] = coupleGallery821();
+
+    useSurface(Surface::PORTAL);
+    $this->actingAs($primary, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden", ['submitted_note' => 'Leer'])
+        ->assertStatus(422);
+
+    $album = GalleryList::query()->where('gallery_id', $gallery->id)->where('is_album', true)->first();
+    expect($album?->isLocked() ?? false)->toBeFalse()
+        ->and(Task::query()->count())->toBe(0);
+});
+
+it('M2 hides studio-built original album ZIP from portal download page when download_sizes excludes original', function () {
+    [$gallery, $primary, , , $assets] = coupleGallery821(['download_sizes' => ['web']]);
+
+    $album = GalleryList::albumFor($gallery, $primary);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+
+    Storage::fake('media');
+    Storage::disk('media')->put($assets[0]->key, str_repeat('a', 1024));
+    $captured = [];
+    $aborted = [];
+    app()->instance(S3Client::class, zipMultipartMock($captured, $aborted));
+
+    useSurface(Surface::ADMIN);
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $this->actingAs($admin, 'staff')
+        ->post("/galerien/{$gallery->public_id}/listen/{$album->public_id}/download")
+        ->assertRedirect();
+
+    $build = ZipBuild::query()->where('gallery_list_id', $album->id)->sole();
+    app(BuildGalleryZip::class)($build, attempt: $build->attempt);
+
+    useSurface(Surface::PORTAL);
+    $props = $this->actingAs($primary, 'portal')
+        ->get("/galerien/{$gallery->public_id}/download")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect(collect($props['builds'])->where('size', ZipBuildSize::Original->value)->count())->toBe(0);
+});
+
+it('M3 enforces reminder preconditions and hides/blocks stale album reminder drafts once sent or closed', function () {
+    // 1) portal_visible = false -> no draft.
+    [$hiddenGallery, , , $hiddenCase] = coupleGallery821(['album_reminder_after_days' => 7]);
+    $hiddenCase->update(['portal_visible' => false]);
+    GalleryVersion::query()->where('gallery_id', $hiddenGallery->id)->update(['published_at' => now()->subDays(10)]);
+
+    // 2) client favorites disabled -> no draft.
+    [$noFavGallery] = coupleGallery821([
+        'album_reminder_after_days' => 7,
+        'permissions' => [
+            'client' => ['downloads' => true, 'favorites' => false, 'comments' => true, 'hide' => true, 'share' => true],
+            'guest' => ['downloads' => false, 'favorites' => false, 'comments' => false, 'share' => false],
+        ],
+    ]);
+    GalleryVersion::query()->where('gallery_id', $noFavGallery->id)->update(['published_at' => now()->subDays(10)]);
+
+    // 3) primary contact portal_access_revoked_at set -> no draft.
+    [$revokedGallery, $revokedPrimary] = coupleGallery821(['album_reminder_after_days' => 7]);
+    $revokedPrimary->forceFill(['portal_access_revoked_at' => now()])->save();
+    GalleryVersion::query()->where('gallery_id', $revokedGallery->id)->update(['published_at' => now()->subDays(10)]);
+
+    expect(app(DraftAlbumSelectionReminders::class)())->toBe(0);
+
+    // 4) portal_maintenance_enabled -> no draft even for eligible gallery.
+    [$eligibleGallery, $eligiblePrimary, , , $assets] = coupleGallery821(['album_reminder_after_days' => 7]);
+    GalleryVersion::query()->where('gallery_id', $eligibleGallery->id)->update(['published_at' => now()->subDays(10)]);
+
+    $settings = StudioSettings::current();
+    $settings->forceFill(['portal_maintenance_enabled' => true])->save();
+    StudioSettings::forgetCurrent();
+    expect(app(DraftAlbumSelectionReminders::class)())->toBe(0);
+
+    $settings->forceFill(['portal_maintenance_enabled' => false])->save();
+    StudioSettings::forgetCurrent();
+    expect(app(DraftAlbumSelectionReminders::class)())->toBe(1);
+
+    $run = AutomationRun::query()->where('anchorable_id', $eligibleGallery->id)->sole();
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    expect(AutomationRun::awaitingFor($admin)->contains('id', $run->id))->toBeTrue();
+
+    // 5) Once the couple sends their album, the open reminder draft disappears and cannot be sent.
+    $album = GalleryList::albumFor($eligibleGallery, $eligiblePrimary);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+    app(SendGalleryList::class)($album, $eligiblePrimary);
+
+    expect(AutomationRun::awaitingFor($admin)->contains('id', $run->id))->toBeFalse();
+
+    useSurface(Surface::ADMIN);
+    $this->actingAs($admin, 'staff')
+        ->post("/posteingang/entwuerfe/auto/{$run->public_id}/senden", [
+            'subject' => 'Erinnerung',
+            'message' => 'Bitte wählen',
+        ])
+        ->assertForbidden();
+});
+
+it('M4 enforces studio role, assignment, cross-gallery and cross-tenant boundaries on all new admin routes', function () {
+    [$gallery, $primary, , $case, $assets] = coupleGallery821();
+    $album = GalleryList::albumFor($gallery, $primary);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+    app(SendGalleryList::class)($album, $primary);
+
+    Storage::fake('media');
+    Storage::disk('media')->put($assets[0]->key, str_repeat('a', 1024));
+    $captured = [];
+    $aborted = [];
+    app()->instance(S3Client::class, zipMultipartMock($captured, $aborted));
+
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $manager = User::factory()->withMfa()->create(['role' => StaffRole::Manager]);
+    $reader = User::factory()->withMfa()->create(['role' => StaffRole::Reader]);
+    $unassignedContributor = User::factory()->withMfa()->create(['role' => StaffRole::Contributor]);
+
+    useSurface(Surface::ADMIN);
+    $this->actingAs($admin, 'staff')
+        ->post("/galerien/{$gallery->public_id}/listen/{$album->public_id}/download")
+        ->assertRedirect();
+    $build = ZipBuild::query()->where('gallery_list_id', $album->id)->sole();
+    app(BuildGalleryZip::class)($build, attempt: $build->attempt);
+    $part = $build->parts()->sole();
+    Storage::disk('media')->put($part->key, 'zip-bytes');
+
+    // Manager is allowed on auswahl, dateinamen.txt, download, download/{part}.
+    $this->actingAs($manager, 'staff')->get("/galerien/{$gallery->public_id}/auswahl")->assertOk();
+    $this->actingAs($manager, 'staff')->get("/galerien/{$gallery->public_id}/listen/{$album->public_id}/dateinamen.txt")->assertOk();
+
+    // Reader and unassigned Contributor are forbidden on all 5 routes.
+    foreach ([$reader, $unassignedContributor] as $denied) {
+        $this->actingAs($denied, 'staff')->get("/galerien/{$gallery->public_id}/auswahl")->assertForbidden();
+        $this->actingAs($denied, 'staff')->get("/galerien/{$gallery->public_id}/listen/{$album->public_id}/dateinamen.txt")->assertForbidden();
+        $this->actingAs($denied, 'staff')->post("/galerien/{$gallery->public_id}/listen/{$album->public_id}/download")->assertForbidden();
+        $this->actingAs($denied, 'staff')->get("/galerien/{$gallery->public_id}/listen/{$album->public_id}/download/{$part->public_id}")->assertForbidden();
+        $this->actingAs($denied, 'staff')->post("/galerien/{$gallery->public_id}/listen/{$album->public_id}/freigeben")->assertForbidden();
+    }
+
+    // Foreign gallery/list/part mismatch returns 404.
+    [$otherGallery, $otherPrimary, , , $otherAssets] = coupleGallery821();
+    $otherAlbum = GalleryList::albumFor($otherGallery, $otherPrimary);
+    GalleryListItem::create(['gallery_list_id' => $otherAlbum->id, 'asset_key' => $otherAssets[0]->key, 'position' => 1]);
+
+    $this->actingAs($admin, 'staff')
+        ->get("/galerien/{$otherGallery->public_id}/listen/{$album->public_id}/dateinamen.txt")
+        ->assertNotFound();
+    $this->actingAs($admin, 'staff')
+        ->post("/galerien/{$otherGallery->public_id}/listen/{$album->public_id}/download")
+        ->assertNotFound();
+    $this->actingAs($admin, 'staff')
+        ->post("/galerien/{$otherGallery->public_id}/listen/{$album->public_id}/freigeben")
+        ->assertNotFound();
+    $this->actingAs($admin, 'staff')
+        ->get("/galerien/{$otherGallery->public_id}/listen/{$otherAlbum->public_id}/download/{$part->public_id}")
+        ->assertNotFound();
+
+    // Cross-tenant gallery & album list return 404 on every new admin route.
+    $foreignTenant = '00000000-0000-4000-8000-00000000dead';
+    $foreignGalleryPublicId = Str::lower(Str::random(24));
+    $foreignGalleryId = DB::table('galleries')->insertGetId([
+        'tenant_id' => $foreignTenant,
+        'public_id' => $foreignGalleryPublicId,
+        'title' => 'Fremder Mandant',
+        'prefix' => 'fremd-821',
+        'slug' => 'fremd-821',
+        'is_external' => false,
+        'listed_on_home' => false,
+        'home_pinned' => false,
+        'downloads_enabled' => true,
+        'lists_enabled' => true,
+        'comments_enabled' => true,
+        'requires_verified_email' => false,
+        'intro_enabled' => false,
+        'view_mode' => 'none',
+        'download_rule' => 'open',
+        'download_sizes' => json_encode(['original', 'web']),
+        'expiry_reminder' => false,
+        'view_password_version' => 1,
+        'download_pin_version' => 1,
+        'email_verification_version' => 1,
+        'preview_pass_version' => 1,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+    $foreignListPublicId = Str::lower(Str::random(24));
+    DB::table('gallery_lists')->insert([
+        'tenant_id' => $foreignTenant,
+        'public_id' => $foreignListPublicId,
+        'gallery_id' => $foreignGalleryId,
+        'contact_id' => $primary->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+        'sent_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->actingAs($admin, 'staff')->get("/galerien/{$foreignGalleryPublicId}/auswahl")->assertNotFound();
+    $this->actingAs($admin, 'staff')->get("/galerien/{$foreignGalleryPublicId}/listen/{$foreignListPublicId}/dateinamen.txt")->assertNotFound();
+    $this->actingAs($admin, 'staff')->post("/galerien/{$foreignGalleryPublicId}/listen/{$foreignListPublicId}/download")->assertNotFound();
+    $this->actingAs($admin, 'staff')->post("/galerien/{$foreignGalleryPublicId}/listen/{$foreignListPublicId}/freigeben")->assertNotFound();
+});
+
+it('N2 closes open album-sent tasks when reopening so re-sending creates only one open task', function () {
+    [$gallery, $primary, , , $assets] = coupleGallery821();
+
+    $album = GalleryList::albumFor($gallery, $primary);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+
+    app(SendGalleryList::class)($album, $primary, 'Bitte Leineneinband');
+    expect(Task::query()->where('gallery_list_id', $album->id)->whereNull('completed_at')->count())->toBe(1);
+
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    app(ReopenGalleryList::class)($album->fresh(), $admin);
+
+    expect(Task::query()->where('gallery_list_id', $album->id)->whereNull('completed_at')->count())->toBe(0);
+
+    app(SendGalleryList::class)($album->fresh(), $primary, 'Bitte Leineneinband');
+    expect(Task::query()->where('gallery_list_id', $album->id)->whereNull('completed_at')->count())->toBe(1);
+});

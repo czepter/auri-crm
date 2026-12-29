@@ -212,4 +212,27 @@ describe('GalleryLightbox guest engagement & studio replies', () => {
     expect(albumBtn?.disabled).toBe(true)
     clientMounted.unmount()
   })
+
+  it('disables locked album checkbox in list menu mode when album has no limit', async () => {
+    vi.mocked(router.post).mockClear()
+    const mounted = mountLightbox({
+      lists: [
+        { id: 'herz', name: null, keys: [] },
+        { id: 'album', name: 'Album', keys: ['g/a.jpg'], limit: null, locked: true },
+      ],
+    })
+    await mounted.openFirst()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }))
+    await nextTick()
+
+    const checkbox = mounted.container.querySelector<HTMLButtonElement>('[role="checkbox"]')
+    expect(checkbox).not.toBeNull()
+    expect(checkbox?.hasAttribute('disabled') || checkbox?.getAttribute('data-disabled') !== null).toBe(true)
+
+    checkbox?.click()
+    await nextTick()
+    expect(router.post).not.toHaveBeenCalled()
+    mounted.unmount()
+  })
 })

@@ -9,6 +9,7 @@ import Selection, { type AlbumSelectionData } from './Selection.vue'
 vi.mock('@inertiajs/vue3', () => ({
   Link: { name: 'Link', props: ['href'], template: '<a :href="href"><slot /></a>' },
   router: { post: vi.fn(), patch: vi.fn(), delete: vi.fn(), visit: vi.fn() },
+  usePage: () => ({ props: { help: [] } }),
 }))
 
 const apps: App[] = []
@@ -133,5 +134,11 @@ describe('Board 55 Selection header & pane (AURIC-821)', () => {
     expect(root.textContent).toContain('„Bitte etwas heller“')
     expect(root.querySelector('a[href="/galerien/g-1/listen/lst-1/dateinamen.txt"]')).not.toBeNull()
     expect(root.querySelector('a[href="/galerien/g-1/listen/lst-1/download/part-1"]')).not.toBeNull()
+  })
+
+  it('M1 keeps Auswahl wieder öffnen visible when a locked album list has 0 images in the current version', () => {
+    const emptyLocked = mountHead(selection({ status: 'sent', locked: true, count: 0, items: [] }))
+    const buttons = [...emptyLocked.root.querySelectorAll('button')].map((b) => b.textContent?.trim())
+    expect(buttons).toContain('Auswahl wieder öffnen')
   })
 })

@@ -73,7 +73,7 @@ it('sends the album over the limit, records who and when, and gives the studio a
     pick($gallery, 'c');
 
     test()->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden")->assertRedirect();
-    test()->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden");
+    test()->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden")->assertStatus(409);
 
     $album = GalleryList::query()->where('is_album', true)->sole();
     $task = Task::query()->sole();
