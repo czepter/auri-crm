@@ -317,6 +317,8 @@ function saveAll() {
 }
 
 function addPreset() {
+  const knownIds = new Set(props.presets.map((row) => row.id))
+
   router.post(
     '/einstellungen/galerie-vorlagen',
     {
@@ -333,7 +335,7 @@ function addPreset() {
     {
       preserveScroll: true,
       onSuccess: () => {
-        const newest = props.presets.at(-1)
+        const newest = props.presets.find((row) => !knownIds.has(row.id))
         if (newest) chosenId.value = newest.id
       },
     },
