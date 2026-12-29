@@ -1603,3 +1603,249 @@ it('N7: preserves emitted ClientDeepLink and Message when MessageDelivery persis
     expect($message->delivery_state)->toBe('failed')
         ->and(ClientDeepLink::query()->where('contact_id', $contact->id)->exists())->toBeTrue();
 });
+
+it('F1: resumes partial API inquiry reply with the same Idempotency-Key without double-sending, with or without expected_latest_message_id', function (string $mode) {
+    [$case, , $c1] = openInquiry(email: "f1-api-{$mode}-1@example.test");
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => "f1-api-{$mode}-2@example.test"]);
+    $case->attachContact($c2, CaseContactRole::Partner);
+
+    $sentIds = [];
+    $failC2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentIds, &$failC2Once, $c2) {
+            if ($contact->id === $c2->id && $failC2Once) {
+                $failC2Once = false;
+                throw new RuntimeException('SMTP refused c2');
+            }
+            $sentIds[] = $contact->id;
+        });
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('mcp', [Capability::ManageMessages->value, Capability::ManageLeads->value])->plainTextToken;
+
+    $firstPayload = [
+        'subject' => 'API Teilversand',
+        'body' => 'Hallo ihr beiden.',
+        ...($mode !== 'without_expected' ? ['expected_latest_message_id' => null] : []),
+    ];
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', "f1-key-{$mode}")
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", $firstPayload)
+        ->assertStatus(502);
+
+    $failed = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case->id))->sole();
+    expect($sentIds)->toBe([$c1->id])
+        ->and($failed->delivery_state)->toBe('failed');
+
+    $retryPayload = [
+        'subject' => 'API Teilversand',
+        'body' => 'Hallo ihr beiden.',
+        ...match ($mode) {
+            'without_expected' => [],
+            'original_expected' => ['expected_latest_message_id' => null],
+            'updated_expected' => ['expected_latest_message_id' => $failed->public_id],
+        },
+    ];
+
+    $retry = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', "f1-key-{$mode}")
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", $retryPayload)
+        ->assertCreated();
+
+    expect($sentIds)->toBe([$c1->id, $c2->id])
+        ->and(Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case->id))->count())->toBe(1)
+        ->and($failed->fresh()->delivery_state)->toBe('sent')
+        ->and($retry->json('message.id'))->toBe($failed->public_id);
+
+    // Replay after idempotency_keys window expiry returns 201 with the same message and sends no duplicate mail.
+    DB::table('idempotency_keys')->delete();
+    $lateReplay = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', "f1-key-{$mode}")
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", $retryPayload)
+        ->assertCreated();
+
+    expect($sentIds)->toBe([$c1->id, $c2->id])
+        ->and($lateReplay->json('message.id'))->toBe($failed->public_id);
+})->with(['without_expected', 'original_expected', 'updated_expected']);
+
+it('F1: rejects reusing the same Idempotency-Key with different text after partial failure and sends a new message when a new Idempotency-Key is used', function () {
+    [$case, , $c1] = openInquiry(email: 'f1-diff-1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f1-diff-2@example.test']);
+    $case->attachContact($c2, CaseContactRole::Partner);
+
+    $delivered = [];
+    $failC2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact, StaffReplyPosted $notification) use (&$delivered, &$failC2Once, $c2) {
+            if ($contact->id === $c2->id && $failC2Once) {
+                $failC2Once = false;
+                throw new RuntimeException('SMTP refused c2');
+            }
+            $mail = $notification->toMail($contact);
+            $delivered[] = [
+                'contact_id' => $contact->id,
+                'subject' => $mail->subject,
+                'body' => $mail->introLines[0] ?? null,
+            ];
+        });
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('mcp', [Capability::ManageMessages->value, Capability::ManageLeads->value])->plainTextToken;
+
+    // Attempt 1: partial failure (c1 delivered, c2 failed).
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f1-diff-k1')
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", [
+            'subject' => 'Erster Betreff',
+            'body' => 'Erster Text',
+            'expected_latest_message_id' => null,
+        ])
+        ->assertStatus(502);
+
+    $failed = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case->id))->sole();
+
+    // Same Idempotency-Key with different text -> 422 (must NOT silently discard the new text or resume with old text).
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f1-diff-k1')
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", [
+            'subject' => 'Neuer Betreff',
+            'body' => 'Bewusst anderer Text',
+        ])
+        ->assertUnprocessable();
+
+    expect($delivered)->toBe([
+        ['contact_id' => $c1->id, 'subject' => 'Erster Betreff', 'body' => 'Erster Text'],
+    ])
+        ->and($failed->fresh()->delivery_state)->toBe('failed');
+
+    // New Idempotency-Key with stale expected_latest_message_id -> 422 crm.inquiryChanged.
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f1-diff-k2-stale')
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", [
+            'subject' => 'Neuer Betreff',
+            'body' => 'Bewusst anderer Text',
+            'expected_latest_message_id' => null,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reply');
+
+    // New Idempotency-Key with current expected_latest_message_id -> creates new message and delivers new text to both contacts.
+    $second = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f1-diff-k2')
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", [
+            'subject' => 'Neuer Betreff',
+            'body' => 'Bewusst anderer Text',
+            'expected_latest_message_id' => $failed->public_id,
+        ])
+        ->assertCreated();
+
+    expect($failed->fresh()->delivery_state)->toBe('failed')
+        ->and($second->json('message.id'))->not->toBe($failed->public_id)
+        ->and(Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case->id))->count())->toBe(2)
+        ->and($delivered)->toBe([
+            ['contact_id' => $c1->id, 'subject' => 'Erster Betreff', 'body' => 'Erster Text'],
+            ['contact_id' => $c1->id, 'subject' => 'Neuer Betreff', 'body' => 'Bewusst anderer Text'],
+            ['contact_id' => $c2->id, 'subject' => 'Neuer Betreff', 'body' => 'Bewusst anderer Text'],
+        ]);
+});
+
+it('F1: resumes partial MCP reply_inquiry retries without double-sending and delivers a deliberately different MCP reply as a new message', function (bool $withExpected) {
+    [$case, , $c1] = openInquiry(email: 'f1-mcp-1-'.($withExpected ? 'lock' : 'nolock').'@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f1-mcp-2-'.($withExpected ? 'lock' : 'nolock').'@example.test']);
+    $case->attachContact($c2, CaseContactRole::Partner);
+
+    $delivered = [];
+    $failC2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact, StaffReplyPosted $notification) use (&$delivered, &$failC2Once, $c2) {
+            if ($contact->id === $c2->id && $failC2Once) {
+                $failC2Once = false;
+                throw new RuntimeException('SMTP refused c2');
+            }
+            $mail = $notification->toMail($contact);
+            $delivered[] = [
+                'contact_id' => $contact->id,
+                'subject' => $mail->subject,
+                'body' => $mail->introLines[0] ?? null,
+            ];
+        });
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('mcp', [Capability::ManageMessages->value, Capability::ManageLeads->value])->plainTextToken;
+    request()->headers->set('Authorization', $bearer);
+
+    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'reply_inquiry'));
+    $args = [
+        'case' => $case->public_id,
+        'subject' => 'MCP Teilversand',
+        'body' => 'Hallo per MCP an beide.',
+        ...($withExpected ? ['expected_latest_message_id' => null] : []),
+    ];
+
+    $first = app()->call([$tool, 'handle'], ['request' => new McpRequest($args)]);
+    expect($first->isError())->toBeTrue();
+
+    $failed = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case->id))->sole();
+    expect($delivered)->toBe([
+        ['contact_id' => $c1->id, 'subject' => 'MCP Teilversand', 'body' => 'Hallo per MCP an beide.'],
+    ]);
+
+    // Retry with identical MCP arguments resumes $failed and delivers ONLY to $c2.
+    $retry = app()->call([$tool, 'handle'], ['request' => new McpRequest($args)]);
+    expect($retry->isError())->toBeFalse()
+        ->and(Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case->id))->count())->toBe(1)
+        ->and($failed->fresh()->delivery_state)->toBe('sent')
+        ->and($delivered)->toBe([
+            ['contact_id' => $c1->id, 'subject' => 'MCP Teilversand', 'body' => 'Hallo per MCP an beide.'],
+            ['contact_id' => $c2->id, 'subject' => 'MCP Teilversand', 'body' => 'Hallo per MCP an beide.'],
+        ]);
+
+    // Deliberately different MCP reply on a case with partial failure creates a new message (not silently discarded).
+    [$case2, , $d1] = openInquiry(email: 'f1-mcp-new-1-'.($withExpected ? 'lock' : 'nolock').'@example.test');
+    $d2 = Contact::factory()->create(['name' => 'Klara', 'email' => 'f1-mcp-new-2-'.($withExpected ? 'lock' : 'nolock').'@example.test']);
+    $case2->attachContact($d2, CaseContactRole::Partner);
+
+    $delivered2 = [];
+    $failD2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact, StaffReplyPosted $notification) use (&$delivered2, &$failD2Once, $d2) {
+            if ($contact->id === $d2->id && $failD2Once) {
+                $failD2Once = false;
+                throw new RuntimeException('SMTP refused d2');
+            }
+            $mail = $notification->toMail($contact);
+            $delivered2[] = [
+                'contact_id' => $contact->id,
+                'subject' => $mail->subject,
+                'body' => $mail->introLines[0] ?? null,
+            ];
+        });
+
+    $failCall = app()->call([$tool, 'handle'], ['request' => new McpRequest([
+        'case' => $case2->public_id,
+        'subject' => 'Alt MCP',
+        'body' => 'Alter MCP Text',
+    ])]);
+    expect($failCall->isError())->toBeTrue();
+    $oldFailed = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case2->id))->sole();
+
+    $newCall = app()->call([$tool, 'handle'], ['request' => new McpRequest([
+        'case' => $case2->public_id,
+        'subject' => 'Neu MCP',
+        'body' => 'Neuer MCP Text',
+        ...($withExpected ? ['expected_latest_message_id' => $oldFailed->public_id] : []),
+    ])]);
+    expect($newCall->isError())->toBeFalse()
+        ->and($oldFailed->fresh()->delivery_state)->toBe('failed')
+        ->and(Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case2->id))->count())->toBe(2)
+        ->and($delivered2)->toBe([
+            ['contact_id' => $d1->id, 'subject' => 'Alt MCP', 'body' => 'Alter MCP Text'],
+            ['contact_id' => $d1->id, 'subject' => 'Neu MCP', 'body' => 'Neuer MCP Text'],
+            ['contact_id' => $d2->id, 'subject' => 'Neu MCP', 'body' => 'Neuer MCP Text'],
+        ]);
+})->with([false, true]);
