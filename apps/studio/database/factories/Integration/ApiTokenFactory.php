@@ -3,7 +3,9 @@
 namespace Database\Factories\Integration;
 
 use App\Enums\Capability;
+use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -19,7 +21,14 @@ class ApiTokenFactory extends Factory
             'name' => fake()->words(2, true),
             'scopes' => [Capability::ManageContacts->value],
             'rate_limit_per_minute' => 60,
+            'user_id' => fn () => User::query()->where('role', StaffRole::Admin->value)->value('id')
+                ?? User::factory()->create(['role' => StaffRole::Admin])->id,
         ];
+    }
+
+    public function legacy(): static
+    {
+        return $this->state(fn () => ['user_id' => null]);
     }
 
     public function withScopes(Capability ...$capabilities): static

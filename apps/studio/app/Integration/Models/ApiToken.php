@@ -98,7 +98,7 @@ class ApiToken extends Model
             return false;
         }
 
-        if (User::query()->exists() && ! User::query()->where('role', StaffRole::Admin->value)->exists()) {
+        if (! User::query()->where('role', StaffRole::Admin->value)->exists()) {
             return false;
         }
 
