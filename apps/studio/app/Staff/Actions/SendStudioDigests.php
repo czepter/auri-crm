@@ -50,13 +50,16 @@ class SendStudioDigests
                 continue;
             }
 
+            $until = now();
+
             $rows = InAppNotification::query()
                 ->where('notifiable_type', $user->getMorphClass())
                 ->where('notifiable_id', $user->getKey())
                 ->where('created_at', '>=', $since)
+                ->where('created_at', '<=', $until)
                 ->whereIn('type', $this->digested($user))
                 ->orderBy('created_at')
-                ->limit(200)
+                ->orderBy('id')
                 ->get();
 
             if ($rows->isNotEmpty()) {
@@ -66,7 +69,7 @@ class SendStudioDigests
 
             // Stamped after send so a failed delivery does not drop the window,
             // and stamped even when empty so an empty period does not reach back two.
-            $user->forceFill(['digest_sent_at' => now()])->save();
+            $user->forceFill(['digest_sent_at' => $until])->save();
         }
 
         return $sent;
