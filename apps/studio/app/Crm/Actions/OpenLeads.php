@@ -24,13 +24,21 @@ use Illuminate\Support\Collection;
  */
 class OpenLeads
 {
+    public const TABS = ['du_bist_dran', 'kunde_ist_dran', 'gebucht', 'alle'];
+
     private const GROUPS = ['unbeantwortet', 'angebot', 'angenommen'];
 
     /** @var Collection<int, Lead>|null */
     private ?Collection $leads = null;
 
+    /** @var Collection<int, Lead>|null */
+    private ?Collection $bookedLeads = null;
+
     /** @var Collection<int, LeadCardData>|null */
     private ?Collection $cards = null;
+
+    /** @var Collection<int, LeadCardData>|null */
+    private ?Collection $bookedCards = null;
 
     /** @var array<string, list<DateConflictData>>|null */
     private ?array $conflicts = null;
@@ -43,18 +51,42 @@ class OpenLeads
     /** @return Collection<int, LeadCardData> */
     public function cards(): Collection
     {
-        return $this->cards ??= $this->leads()->map(function (Lead $lead) {
-            $date = $lead->case->primaryShoot?->date?->format('Y-m-d');
+        return $this->cards ??= $this->toCards($this->leads());
+    }
 
-            // Every shoot on that date, minus this project's own — the query
-            // cannot exclude it, because a different card needs that same row.
-            $conflicts = collect($this->conflicts()[$date] ?? [])
-                ->reject(fn ($conflict) => $conflict->projectId === $lead->case->public_id)
-                ->values()
-                ->all();
+    /** @return array{du_bist_dran: int, kunde_ist_dran: int, gebucht: int, alle: int} */
+    public function tabCounts(): array
+    {
+        $action = $this->leads()->filter(fn (Lead $lead) => in_array($this->group($lead->stage), ['unbeantwortet', 'angenommen'], true))->count();
+        $waiting = $this->leads()->filter(fn (Lead $lead) => $this->group($lead->stage) === 'angebot')->count();
+        $booked = $this->booked()->count();
 
-            return LeadCardData::fromLead($lead, $conflicts);
-        })->values();
+        return [
+            'du_bist_dran' => $action,
+            'kunde_ist_dran' => $waiting,
+            'gebucht' => $booked,
+            'alle' => $action + $waiting + $booked,
+        ];
+    }
+
+    /** @return list<LeadCardData> */
+    public function forTab(string $tab): array
+    {
+        $byCase = $this->cards()
+            ->concat($this->bookedCards())
+            ->keyBy(fn (LeadCardData $card) => $card->id);
+
+        $selected = match ($tab) {
+            'kunde_ist_dran' => $this->leads()->filter(fn (Lead $lead) => $this->group($lead->stage) === 'angebot'),
+            'gebucht' => $this->booked(),
+            'alle' => $this->leads()->concat($this->booked()),
+            default => $this->leads()->filter(fn (Lead $lead) => in_array($this->group($lead->stage), ['unbeantwortet', 'angenommen'], true)),
+        };
+
+        return $this->sortByWaitingTime($selected)
+            ->map(fn (Lead $lead) => $byCase[$lead->case->public_id])
+            ->values()
+            ->all();
     }
 
     /** @return list<array{key: string, rows: list<LeadCardData>}> */
@@ -93,11 +125,9 @@ class OpenLeads
     {
         return collect(self::GROUPS)->map(fn (string $key) => [
             'key' => $key,
-            'rows' => $this->leads()
-                ->filter(fn (Lead $lead) => $this->group($lead->stage) === $key)
-                // Undated last. An inquiry without a date is not the most
-                // urgent one, and both views sort through this one line.
-                ->sortBy(fn (Lead $lead) => $lead->case->primaryShoot?->date?->toDateString() ?? '9999-99-99')
+            'rows' => $this->sortByWaitingTime(
+                $this->leads()->filter(fn (Lead $lead) => $this->group($lead->stage) === $key)
+            )
                 ->map($row)
                 ->values()
                 ->all(),
@@ -135,8 +165,62 @@ class OpenLeads
             ->open()
             ->unbooked()
             ->with(['case.contacts', 'case.shoots', 'case.primaryShoot', 'case.currentQuote'])
-            ->orderByDesc('stage_entered_at')
+            ->orderBy('stage_entered_at')
+            ->orderBy('captured_at')
+            ->orderBy('id')
             ->get();
+    }
+
+    /** @return Collection<int, Lead> */
+    private function booked(): Collection
+    {
+        return $this->bookedLeads ??= Lead::query()
+            ->open()
+            ->whereHas('case', fn ($case) => $case->booked())
+            ->with(['case.contacts', 'case.shoots', 'case.primaryShoot', 'case.currentQuote'])
+            ->orderBy('stage_entered_at')
+            ->orderBy('captured_at')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /** @return Collection<int, LeadCardData> */
+    private function bookedCards(): Collection
+    {
+        return $this->bookedCards ??= $this->toCards($this->booked());
+    }
+
+    /**
+     * @param  Collection<int, Lead>  $leads
+     * @return Collection<int, LeadCardData>
+     */
+    private function toCards(Collection $leads): Collection
+    {
+        return $leads->map(function (Lead $lead) {
+            $date = $lead->case->primaryShoot?->date?->format('Y-m-d');
+
+            // Every shoot on that date, minus this project's own — the query
+            // cannot exclude it, because a different card needs that same row.
+            $conflicts = collect($this->conflicts()[$date] ?? [])
+                ->reject(fn ($conflict) => $conflict->projectId === $lead->case->public_id)
+                ->values()
+                ->all();
+
+            return LeadCardData::fromLead($lead, $conflicts);
+        })->values();
+    }
+
+    /**
+     * @param  Collection<int, Lead>  $leads
+     * @return Collection<int, Lead>
+     */
+    private function sortByWaitingTime(Collection $leads): Collection
+    {
+        return $leads->sortBy([
+            fn (Lead $a, Lead $b) => ($a->stage_entered_at ?? $a->captured_at)?->getTimestamp() <=> ($b->stage_entered_at ?? $b->captured_at)?->getTimestamp(),
+            fn (Lead $a, Lead $b) => $a->captured_at?->getTimestamp() <=> $b->captured_at?->getTimestamp(),
+            fn (Lead $a, Lead $b) => $a->id <=> $b->id,
+        ])->values();
     }
 
     /**
@@ -149,6 +233,7 @@ class OpenLeads
     {
         return $this->conflicts ??= $this->availability->forDates(
             $this->leads()
+                ->concat($this->booked())
                 ->map(fn (Lead $lead) => $lead->case->primaryShoot?->date?->format('Y-m-d'))
                 ->filter()
                 ->unique()

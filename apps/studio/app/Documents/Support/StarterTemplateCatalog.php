@@ -61,6 +61,7 @@ class StarterTemplateCatalog
                         'name' => $entry['name'],
                         'description' => $entry['description'],
                         'shootKind' => $entry['shootKind'],
+                        'subject' => $entry['subject'] ?? null,
                         'blocks' => $entry['blocks'],
                     ])
                     ->all(),
@@ -91,6 +92,9 @@ class StarterTemplateCatalog
             'quote-generic',
             'mail-quote-sent',
             'mail-booking-confirmed',
+            'mail-inquiry-available',
+            'mail-inquiry-pricing',
+            'mail-inquiry-booked',
         ];
     }
 
@@ -323,6 +327,61 @@ class StarterTemplateCatalog
         $openQuestions = self::paragraph($du ? 'Melde dich gern, wenn etwas offen ist.' : 'Melden Sie sich gern, wenn etwas offen ist.');
 
         return [
+            [
+                'key' => 'mail-inquiry-available',
+                'type' => DocumentTemplateType::Mail->value,
+                'name' => 'Zusage mit Kennenlernen',
+                'description' => 'Rückmeldung bei freiem Termin mit Einladung zum Kennenlernen.',
+                'shootKind' => null,
+                'subject' => $du
+                    ? 'Dein Termin am {{ shoot.date }} ist noch frei'
+                    : 'Ihr Termin am {{ shoot.date }} ist noch frei',
+                'blocks' => ['blocks' => [
+                    $greeting,
+                    self::paragraph($du
+                        ? 'vielen Dank für deine Anfrage. Der {{ shoot.date }} ist bei uns noch frei.'
+                        : 'vielen Dank für Ihre Anfrage. Der {{ shoot.date }} ist bei uns noch frei.'),
+                    self::paragraph($du
+                        ? 'Wollen wir uns kurz kennenlernen und besprechen, was du dir vorstellst? Schreib mir gern zwei Termine, die dir passen.'
+                        : 'Wollen wir uns kurz kennenlernen und besprechen, was Sie sich vorstellen? Nennen Sie mir gern zwei Termine, die Ihnen passen.'),
+                ]],
+            ],
+            [
+                'key' => 'mail-inquiry-pricing',
+                'type' => DocumentTemplateType::Mail->value,
+                'name' => 'Preisrahmen',
+                'description' => 'Erste Einschätzung zum Preisrahmen vor dem konkreten Angebot.',
+                'shootKind' => null,
+                'subject' => 'Preisrahmen für {{ project.name }}',
+                'blocks' => ['blocks' => [
+                    $greeting,
+                    self::paragraph($du
+                        ? 'vielen Dank für deine Anfrage zu {{ project.name }}. Gern gebe ich dir vorab eine erste Orientierung zum Preisrahmen.'
+                        : 'vielen Dank für Ihre Anfrage zu {{ project.name }}. Gern gebe ich Ihnen vorab eine erste Orientierung zum Preisrahmen.'),
+                    self::paragraph($du
+                        ? 'Wenn du mir kurz schreibst, welchen Umfang du dir wünschst, stelle ich dir ein passendes Angebot zusammen.'
+                        : 'Wenn Sie mir kurz schreiben, welchen Umfang Sie sich wünschen, stelle ich Ihnen ein passendes Angebot zusammen.'),
+                ]],
+            ],
+            [
+                'key' => 'mail-inquiry-booked',
+                'type' => DocumentTemplateType::Mail->value,
+                'name' => 'Termin vergeben',
+                'description' => 'Freundliche Absage, wenn der Wunschtermin bereits vergeben ist.',
+                'shootKind' => null,
+                'subject' => $du
+                    ? 'Dein Wunschtermin am {{ shoot.date }}'
+                    : 'Ihr Wunschtermin am {{ shoot.date }}',
+                'blocks' => ['blocks' => [
+                    $greeting,
+                    self::paragraph($du
+                        ? 'vielen Dank für deine Anfrage. Am {{ shoot.date }} sind wir leider schon vergeben.'
+                        : 'vielen Dank für Ihre Anfrage. Am {{ shoot.date }} sind wir leider schon vergeben.'),
+                    self::paragraph($du
+                        ? 'Falls ein anderer Termin in Frage kommt, melde dich gern. Alles Gute für deine Planung.'
+                        : 'Falls ein anderer Termin in Frage kommt, melden Sie sich gern. Alles Gute für Ihre Planung.'),
+                ]],
+            ],
             [
                 'key' => 'mail-quote-sent',
                 'type' => DocumentTemplateType::Mail->value,

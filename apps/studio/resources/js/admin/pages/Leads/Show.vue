@@ -6,6 +6,7 @@ import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import AdminLayout from "@/admin/layouts/AdminLayout.vue";
 import Card from "@/ui/page/Card.vue";
 import ContactTypeahead from "@/admin/components/crm/ContactTypeahead.vue";
+import InquiryReplyWorkspace from "@/admin/components/crm/InquiryReplyWorkspace.vue";
 import LeadQueue from "@/admin/components/crm/LeadQueue.vue";
 import LeadRail from "@/admin/components/crm/LeadRail.vue";
 import CappedList from "@/admin/components/crm/CappedList.vue";
@@ -39,8 +40,9 @@ import { ROLE_SUGGESTIONS, roleLabel, roleValue } from "@/admin/lib/roles";
 import { dayWithWeekday as day, daysUntil } from "@/admin/lib/dates";
 import { bandMetrics, isBare } from "@/admin/lib/projectOverview";
 import { dayAndMonth } from "@/admin/lib/shoots";
+import { waitingHeadline } from "@/admin/lib/inquiryReply";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     queue: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[];
     lead: {
         id: string;
@@ -57,6 +59,7 @@ const props = defineProps<{
         inquiryText: string | null;
         capturedVia: string | null;
         capturedAt: string;
+        waitingDays?: number;
         lostReason: string | null;
         outcomeLabel: string | null;
     };
@@ -77,7 +80,14 @@ const props = defineProps<{
     conversation: App.Engagement.Data.ThreadData | null;
     quotes: App.Quotes.Data.QuoteData[];
     payments: { number: string | null; rows: { label: string; amount: number }[] } | null;
-}>();
+    mailTemplates?: App.Documents.Data.MailTemplateData[];
+    replyToken?: string;
+    replyBlocker?: string | null;
+}>(), {
+    mailTemplates: () => [],
+    replyToken: "",
+    replyBlocker: null,
+});
 
 const quoteTab = computed(() => `/anfragen/${props.lead.id}/angebot`);
 const newQuote = computed(() => `/angebote/neu?projekt=${props.lead.projectId}`);
@@ -354,6 +364,42 @@ function complete(row: App.Crm.Data.TaskRowData) {
 }
 
 const primary = computed(() => props.shoots.find((shoot) => shoot.isPrimary));
+const primaryContact = computed(() => {
+    const contact = props.people.find((person) => person.role === "primary") ?? props.people[0] ?? null;
+    return contact
+        ? { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone }
+        : null;
+});
+const waitingDays = computed(() => {
+    if (typeof props.lead.waitingDays === "number") return props.lead.waitingDays;
+    for (const group of props.queue) {
+        const match = group.rows.find((row) => row.id === props.lead.id);
+        if (match) return match.waitingDays;
+    }
+    return 0;
+});
+const detailHeadline = computed(() =>
+    props.lead.outcomeLabel
+        ? props.header.name
+        : waitingHeadline(props.header.names || props.header.name, waitingDays.value, props.people.length),
+);
+const latestMessageId = computed(() => {
+    const messages = props.conversation?.messages ?? [];
+    return messages.length ? messages[messages.length - 1].id : null;
+});
+
+const declining = ref(false);
+const declineForm = useForm({ outcome: "declined", reason: "" });
+
+function submitDecline() {
+    declineForm.post(`/anfragen/${props.lead.id}/schliessen`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            declining.value = false;
+            declineForm.reset("reason");
+        },
+    });
+}
 const days = computed(() => (props.header.primaryDate ? daysUntil(props.header.primaryDate) : Number.NaN));
 
 const metrics = computed<BandMetric[]>(() => [
@@ -433,6 +479,23 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                 <LeadQueue :groups="queue" @update:rows="reachable = $event" />
             </template>
 
+            <template #title>
+                <h1 class="m-0 text-heading font-semibold text-foreground max-[640px]:text-title">
+                    {{ detailHeadline }}
+                </h1>
+            </template>
+
+            <template #actions>
+                <Button
+                    v-if="header.canClose && !lead.outcomeLabel"
+                    variant="secondary"
+                    type="button"
+                    @click="declining = true"
+                >
+                    {{ $t("lead.decline") }}
+                </Button>
+            </template>
+
             <template #rail><div /></template>
 
             <template v-if="!lead.outcomeLabel && phaseItems.length" #menu>
@@ -463,6 +526,35 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                 </AlertDialogContent>
             </AlertDialog>
 
+            <AlertDialog v-model:open="declining">
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{{ $t("board.closeTitle") }}</AlertDialogTitle>
+                    </AlertDialogHeader>
+                    <AlertDialogBody>
+                        <Field v-slot="{ id }" :label="$t('board.outcome')">
+                            <Select v-model="declineForm.outcome">
+                                <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="declined">{{ $t("board.outcomeDeclined") }}</SelectItem>
+                                    <SelectItem value="lost">{{ $t("board.outcomeLost") }}</SelectItem>
+                                    <SelectItem value="closed">{{ $t("board.outcomeClosed") }}</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </Field>
+                        <Field v-slot="{ id }" :label="$t('board.closeReason')" :error="declineForm.errors.reason">
+                            <Input :id="id" v-model="declineForm.reason" type="text" />
+                        </Field>
+                    </AlertDialogBody>
+                    <AlertDialogFooter>
+                        <AlertDialogAction :disabled="declineForm.processing" @click.prevent="submitDecline">
+                            {{ $t("lead.decline") }}
+                        </AlertDialogAction>
+                        <AlertDialogCancel>{{ $t("common.cancel") }}</AlertDialogCancel>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
             <AlertDialog v-model:open="booking">
                 <AlertDialogContent>
                     <AlertDialogHeader>
@@ -479,33 +571,49 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
             </AlertDialog>
 
             <template v-if="tab === 'overview'">
-                <MetricBand v-if="hasBand" :metrics="metrics" :columns="bandMetrics(metrics).length" />
+                <InquiryReplyWorkspace
+                    :lead="{ ...lead, waitingDays }"
+                    :primary-date="primary?.date ?? header.primaryDate"
+                    :primary-venue="primary?.venue ?? null"
+                    :primary-contact="primaryContact"
+                    :conflicts="conflicts"
+                    :week="week"
+                    :mail-templates="mailTemplates"
+                    :reply-token="replyToken"
+                    :reply-blocker="replyBlocker"
+                    :latest-message-id="latestMessageId"
+                    :can-manage-messages="header.canManageMessages"
+                    :can-manage-quotes="header.canManageQuotes"
+                    :can-manage-shoots="header.canManageShoots"
+                    @edit-inquiry="textEditing = true"
+                />
+
+                <Panel v-if="textEditing && header.canManageShoots" class="mt-6" :title="$t('lead.theirMessage')">
+                    <Composer
+                        v-model="anfrage.inquiry_text"
+                        :placeholder="$t('leads.inquiryText')"
+                        :label="$t('leads.inquiryText')"
+                        :send-label="$t('common.save')"
+                        :busy="anfrage.processing"
+                        :allow-empty="true"
+                        @send="saveAnfrage"
+                    />
+                    <p v-if="anfrage.errors.inquiry_text" class="mt-2 mb-0 text-small text-destructive">{{ anfrage.errors.inquiry_text }}</p>
+                    <div class="mt-2">
+                        <Button variant="ghost" size="sm" type="button" @click="textEditing = false">
+                            {{ $t("common.cancel") }}
+                        </Button>
+                    </div>
+                </Panel>
+
+                <MetricBand v-if="hasBand" class="mt-8" :metrics="metrics" :columns="bandMetrics(metrics).length" />
 
                 <EmptyTiles v-if="bare" class="mt-4" :tiles="tiles" />
 
-                <div class="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
+                <div class="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
                     <div class="flex flex-col gap-4">
                         <Panel :title="$t('project.lead')">
-                            <template v-if="header.canManageShoots && lead.inquiryText" #action>
-                                <Button class="ml-auto" variant="secondary" type="button" @click="textEditing = !textEditing">
-                                    {{ $t("lead.edit") }}
-                                </Button>
-                            </template>
-
-                            <p v-if="lead.inquiryText && !textEditing" class="m-0 max-w-[68ch] whitespace-pre-line">{{ lead.inquiryText }}</p>
-                            <Composer
-                                v-else
-                                v-model="anfrage.inquiry_text"
-                                :placeholder="$t('leads.inquiryText')"
-                                :label="$t('leads.inquiryText')"
-                                :send-label="$t('project.send')"
-                                :busy="anfrage.processing"
-                                :allow-empty="textEditing"
-                                @send="saveAnfrage"
-                            />
-                            <p v-if="anfrage.errors.inquiry_text" class="mt-2 mb-0 text-small text-destructive">{{ anfrage.errors.inquiry_text }}</p>
-
-                            <div class="mt-4 grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
+                            <div class="grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
                                 <Field v-slot="{ id }" dense :label="$t('leads.type')" :error="details.errors.type">
                                     <Select
                                         v-model="details.type"

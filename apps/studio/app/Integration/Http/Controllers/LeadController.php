@@ -12,6 +12,9 @@ use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Lead;
 use App\Crm\Support\CrmVocabulary;
+use App\Engagement\Actions\ReplyToInquiry;
+use App\Engagement\Data\MessageData;
+use App\Engagement\Exceptions\InquiryReplyDeliveryException;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureApiTokenScope;
@@ -190,6 +193,50 @@ class LeadController extends Controller
         }
 
         return $this->state($lead);
+    }
+
+    public function reply(Request $request, ClientCase $case, ReplyToInquiry $reply): JsonResponse
+    {
+        $validated = $request->validate([
+            'subject' => ['required', 'string', 'max:255', 'not_regex:/\{\{.*\}\}/s'],
+            'body' => ['required', 'string', 'max:5000', 'not_regex:/\{\{.*\}\}/s'],
+            'expected_latest_message_id' => ['nullable', 'string', 'max:64'],
+        ], [
+            'subject.not_regex' => 'Der Betreff enthält ein nicht aufgelöstes Feld.',
+            'body.not_regex' => 'Die Nachricht enthält ein nicht aufgelöstes Feld.',
+        ]);
+
+        $actor = $this->actor($request);
+
+        if ($actor === null) {
+            throw ValidationException::withMessages(['actor' => 'Nachrichten senden braucht einen Zugang mit Mitarbeiter.']);
+        }
+
+        try {
+            $message = $reply(
+                $case,
+                $actor,
+                $validated['subject'],
+                $validated['body'],
+                null,
+                $request->exists('expected_latest_message_id'),
+                $validated['expected_latest_message_id'] ?? null,
+            );
+        } catch (InquiryReplyDeliveryException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'errors' => ['mail' => [$e->getMessage()]],
+            ], 502);
+        }
+
+        $lead = $case->lead()->firstOrFail();
+
+        return response()->json([
+            'threadId' => $message->thread->public_id,
+            'subject' => $message->subject,
+            'stage' => $lead->stage->key,
+            'message' => MessageData::fromModel($message->load('author')),
+        ], 201);
     }
 
     /** The correction: a lead closed by mistake stands in its stage again. */

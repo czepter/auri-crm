@@ -16,6 +16,7 @@ use App\Crm\Models\Task;
 use App\Engagement\Actions\CloseSettledThreads;
 use App\Enums\WorkflowEventType;
 use App\Models\WorkflowEvent;
+use Carbon\CarbonInterface;
 
 /**
  * Hands one outbox event to the engine: it wakes the runs of its case
@@ -42,6 +43,7 @@ class DeliverWorkflowEvent
     {
         if ($event->type === WorkflowEventType::CaseClosed) {
             $this->openRuns($event)->each(fn (WorkflowRun $run) => ($this->stop)($run, WorkflowReason::CaseClosed));
+            self::markDraftsStale($event->case_id, $event->occurred_at, WorkflowReason::CaseClosed);
         } else {
             if ($event->type->isReply()) {
                 $reason = WorkflowReason::forReply($event->type);
@@ -51,12 +53,9 @@ class DeliverWorkflowEvent
                         ($this->stopFollowUps)($run, $reason);
                     });
 
-                WorkflowDraft::query()
-                    ->where('case_id', $event->case_id)
-                    ->where('status', 'open')
-                    ->whereNull('stale_at')
-                    ->where('created_at', '<=', $event->occurred_at)
-                    ->update(['stale_at' => now(), 'stale_reason' => $reason]);
+                self::markDraftsStale($event->case_id, $event->occurred_at, $reason);
+            } elseif ($event->type === WorkflowEventType::StudioReplied) {
+                self::markDraftsStale($event->case_id, $event->occurred_at, WorkflowReason::StudioReplied);
             }
 
             if ($event->type === WorkflowEventType::CaseSettled) {
@@ -86,6 +85,32 @@ class DeliverWorkflowEvent
         }
 
         $event->forceFill(['dispatched_at' => now()])->save();
+    }
+
+    public static function markDraftsStale(int $caseId, CarbonInterface $at, WorkflowReason $reason): void
+    {
+        $query = WorkflowDraft::query()
+            ->where('case_id', $caseId)
+            ->where('status', 'open')
+            ->where('created_at', '<=', $at);
+
+        if ($reason === WorkflowReason::CaseClosed) {
+            $query->where(function ($scope) {
+                $scope->whereNull('stale_at')
+                    ->orWhere('stale_reason', WorkflowReason::StudioReplied->value);
+            })->update([
+                'stale_at' => now(),
+                'stale_reason' => $reason,
+            ]);
+
+            return;
+        }
+
+        $query->whereNull('stale_at')
+            ->update([
+                'stale_at' => now(),
+                'stale_reason' => $reason,
+            ]);
     }
 
     /** AURIC-153: ticking off a send-by-hand task is the send, logged once per step however often the task is reopened. */

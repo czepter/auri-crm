@@ -42,6 +42,31 @@ const meta = {
         conversation,
         quotes: [],
         payments: null,
+        mailTemplates: [
+            {
+                id: 'tpl-available',
+                name: 'Zusage mit Kennenlernen',
+                subject: 'Euer Termin am 12.06.2027 ist noch frei',
+                body: 'Hallo Lena, der 12.06.2027 ist bei uns noch frei.',
+                unknownFields: [],
+            },
+            {
+                id: 'tpl-pricing',
+                name: 'Preisrahmen',
+                subject: 'Preisrahmen für Hochzeit Lena & Tom',
+                body: 'Hallo Lena, gern gebe ich dir eine Orientierung zum Preisrahmen.',
+                unknownFields: [],
+            },
+            {
+                id: 'tpl-booked',
+                name: 'Termin vergeben',
+                subject: 'Euer Wunschtermin am 12.06.2027',
+                body: 'Hallo Lena, am 12.06.2027 sind wir leider schon vergeben.',
+                unknownFields: [],
+            },
+        ],
+        replyToken: 'story-reply-token',
+        replyBlocker: null,
     },
 } satisfies Meta<typeof Show>
 

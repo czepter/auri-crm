@@ -145,6 +145,7 @@ usePageCommands(() => {
           </slot>
 
           <div class="ml-auto flex flex-wrap items-center justify-end gap-2 max-[640px]:w-full max-[640px]:justify-between">
+            <slot name="actions" />
             <slot name="stage" />
 
             <template v-if="!$slots.stage && header.nextAction">

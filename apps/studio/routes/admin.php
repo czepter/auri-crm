@@ -771,6 +771,9 @@ Route::middleware('audience:staff')->group(function () {
             ->name('leads.contacts.store');
         Route::delete('/anfragen/{case}/kontakte/{contact}', [LeadContactController::class, 'destroy'])
             ->name('leads.contacts.destroy');
+        // AURIC-814: Direktantwort auf eine Anfrage.
+        Route::post('/anfragen/{case}/antworten', [LeadCaseController::class, 'reply'])
+            ->name('leads.reply');
         Route::post('/anfragen/{case}/schliessen', [LeadStageController::class, 'close'])
             ->name('leads.close');
         Route::post('/anfragen/{case}/wieder-oeffnen', [LeadStageController::class, 'reopen'])
