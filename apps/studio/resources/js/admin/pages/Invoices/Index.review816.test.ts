@@ -380,4 +380,38 @@ describe('AURIC-816 Review Fixes UI', () => {
 
     app.unmount()
   })
+
+  it('N2-UI: keeps Automatik anhalten available in row menu on a 2-rate invoice when rate 1 is reminded and rate 2 is still unreminded', async () => {
+    const multiRateRow = makeInvoiceRow({
+      reminderInstallmentId: 'ra-2',
+      firstReminderSentAt: null,
+      // @ts-expect-error automationInstallmentId added in fix commit
+      automationInstallmentId: 'ra-1',
+      automationPausedAt: null,
+    })
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(Index, {
+        invoices: [multiRateRow],
+        drafts: [],
+        creditNoteDrafts: [],
+        exportYears: [],
+      }),
+    })
+    app.config.globalProperties.$page = pageState as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+    await settle()
+
+    const moreButton = root.querySelector<HTMLButtonElement>('button[aria-label="Weitere Aktionen"]')!
+    expect(moreButton).toBeTruthy()
+    moreButton.click()
+    await settle()
+
+    expect(document.body.textContent).toContain('Automatik anhalten')
+
+    app.unmount()
+  })
 })
