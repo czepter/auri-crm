@@ -433,9 +433,7 @@ class GalleryRecordController extends Controller
             ->get()
             ->each->setRelation('gallery', $gallery);
 
-        $album = $albumLists->first(fn (GalleryList $list) => $list->accepted_at !== null)
-            ?? $albumLists->first(fn (GalleryList $list) => $list->sent_at !== null)
-            ?? $albumLists->first();
+        $album = GalleryList::pickActive($albumLists);
 
         $listData = null;
 

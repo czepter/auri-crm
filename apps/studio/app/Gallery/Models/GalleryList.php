@@ -33,7 +33,7 @@ class GalleryList extends Model
 
     public const ALBUM = 'Album';
 
-    protected $fillable = ['gallery_id', 'contact_id', 'name', 'is_album', 'sent_at', 'sent_by_contact_id', 'accepted_at', 'accepted_by_user_id', 'submitted_note'];
+    protected $fillable = ['gallery_id', 'contact_id', 'name', 'is_album', 'sent_at', 'sent_by_contact_id', 'accepted_at', 'accepted_by_user_id', 'submitted_note', 'reopened_at'];
 
     protected function casts(): array
     {
@@ -41,6 +41,7 @@ class GalleryList extends Model
             'is_album' => 'boolean',
             'sent_at' => 'immutable_datetime',
             'accepted_at' => 'immutable_datetime',
+            'reopened_at' => 'immutable_datetime',
         ];
     }
 
@@ -113,7 +114,29 @@ class GalleryList extends Model
         ]);
     }
 
-    /** Studio view: deterministic active album list (accepted > sent > earliest id). */
+    /**
+     * Deterministic active album list from a preloaded gallery album collection
+     * (accepted > sent > latest reopened > earliest id).
+     *
+     * @param  Collection<int, self>  $lists
+     */
+    public static function pickActive(Collection $lists): ?self
+    {
+        if ($lists->isEmpty()) {
+            return null;
+        }
+
+        $ordered = $lists->sortBy('id')->values();
+
+        return $ordered->first(fn (self $list) => $list->accepted_at !== null)
+            ?? $ordered->first(fn (self $list) => $list->sent_at !== null)
+            ?? $ordered->filter(fn (self $list) => $list->reopened_at !== null)
+                ->sortByDesc(fn (self $list) => [$list->reopened_at->getTimestamp(), -$list->id])
+                ->first()
+            ?? $ordered->first();
+    }
+
+    /** Studio view: deterministic active album list (accepted > sent > reopened > earliest id). */
     public static function activeAlbumFor(Gallery $gallery): ?self
     {
         $lists = static::query()
@@ -124,15 +147,14 @@ class GalleryList extends Model
             ->get()
             ->each->setRelation('gallery', $gallery);
 
-        return $lists->first(fn (self $list) => $list->accepted_at !== null)
-            ?? $lists->first(fn (self $list) => $list->sent_at !== null)
-            ?? $lists->first();
+        return static::pickActive($lists);
     }
 
     /**
-     * Read-only couple resolution: if any album list on the gallery is locked,
-     * both partners see that locked list; otherwise a contact's existing legacy
-     * row wins without merging, falling back to the gallery's shared album row.
+     * Read-only couple resolution: if any album list on the gallery is locked
+     * or was reopened by the studio, both partners see that same list; otherwise
+     * a contact's existing legacy row wins without merging, falling back to the
+     * gallery's shared album row.
      */
     public static function findAlbumFor(Gallery $gallery, Contact $contact): ?self
     {
@@ -150,6 +172,9 @@ class GalleryList extends Model
 
         return $lists->first(fn (self $list) => $list->accepted_at !== null)
             ?? $lists->first(fn (self $list) => $list->sent_at !== null)
+            ?? $lists->filter(fn (self $list) => $list->reopened_at !== null)
+                ->sortByDesc(fn (self $list) => [$list->reopened_at->getTimestamp(), -$list->id])
+                ->first()
             ?? $lists->firstWhere('contact_id', $contact->id)
             ?? $lists->first();
     }

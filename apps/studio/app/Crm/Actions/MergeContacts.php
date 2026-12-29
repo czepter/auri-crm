@@ -264,7 +264,7 @@ class MergeContacts
             $loser = $rank($theirs) > $rank($mine) ? $mine : $theirs;
 
             DB::table('gallery_lists')->where('id', $loser->id)->update([
-                'is_album' => false, 'sent_at' => null, 'sent_by_contact_id' => null, 'accepted_at' => null, 'accepted_by_user_id' => null, 'submitted_note' => null,
+                'is_album' => false, 'sent_at' => null, 'sent_by_contact_id' => null, 'accepted_at' => null, 'accepted_by_user_id' => null, 'submitted_note' => null, 'reopened_at' => null,
             ]);
         }
     }

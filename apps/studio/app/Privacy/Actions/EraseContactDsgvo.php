@@ -49,6 +49,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
 use App\Support\AuditLogger;
 use App\Support\RecordVisit;
+use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -105,6 +106,7 @@ class EraseContactDsgvo
                         $this->retitle($project, $contact);
                         $this->untitleDeletedGalleries($project);
                         $project->handPrimaryOverFrom($contact);
+                        $this->handSharedAlbumsOverFrom($project, $contact);
                     }
 
                     $policy->order && app(RemoveCaseContact::class)($project, $contact);
@@ -220,7 +222,6 @@ class EraseContactDsgvo
 
         $this->purgeQuotes($project);
         Thread::where('case_id', $project->id)->delete();
-        $galleryIds = $project->galleries()->pluck('id');
         $this->deleteGalleries($project);
         $this->purgeFormFiles($project);
         $project->formInstances()->delete();
@@ -233,10 +234,6 @@ class EraseContactDsgvo
 
         AutomationRun::where(fn ($q) => $q->where('anchorable_type', ClientCase::class)->where('anchorable_id', $project->id))
             ->orWhere(fn ($q) => $q->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $shootIds))
-            ->orWhere(fn ($q) => $q->where('anchorable_type', Gallery::class)
-                ->whereIn('anchorable_id', $galleryIds)
-                ->where('status', AutomationRunStatus::AwaitingApproval)
-                ->whereNull('automation_rule_id'))
             ->delete();
 
         if ($keepsProject) {
@@ -385,13 +382,102 @@ class EraseContactDsgvo
                 && ($match[1] === $base || strlen($slug) === GallerySlug::MAX));
     }
 
-    /** In bulk, so without model events: the palette rows go by hand. */
+    /**
+     * Hands the couple's shared (or locked legacy) album selection on a shared
+     * project over to a remaining partner before personal GalleryLists are
+     * deleted, while scrubbing any personal reference or note from the erased
+     * contact.
+     */
+    private function handSharedAlbumsOverFrom(ClientCase $project, Contact $leaving): void
+    {
+        $remaining = $project->contacts()
+            ->whereKeyNot($leaving->id)
+            ->whereNull('dsgvo_erased_at')
+            ->orderByRaw("CASE WHEN case_contacts.role = 'primary' THEN 0 ELSE 1 END")
+            ->orderBy('contacts.id')
+            ->first();
+
+        if ($remaining === null) {
+            return;
+        }
+
+        $galleryIds = $project->galleries()->pluck('id');
+        if ($galleryIds->isEmpty()) {
+            return;
+        }
+
+        $albums = GalleryList::query()
+            ->whereIn('gallery_id', $galleryIds)
+            ->where('is_album', true)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+
+        $mentions = $this->mentionMatcher($leaving, $project);
+
+        foreach ($albums->groupBy('gallery_id') as $galleryAlbums) {
+            $remainingHasOwn = $galleryAlbums->contains(fn (GalleryList $list) => $list->contact_id === $remaining->id);
+
+            foreach ($galleryAlbums as $album) {
+                if ($album->contact_id === $leaving->id) {
+                    if ($remainingHasOwn && ! $album->isLocked()) {
+                        continue;
+                    }
+
+                    $changes = ['contact_id' => $remaining->id];
+
+                    if ($album->sent_by_contact_id === $leaving->id || $album->sent_by_contact_id === null) {
+                        $changes['sent_by_contact_id'] = null;
+                        $changes['submitted_note'] = null;
+                    }
+
+                    $album->forceFill($changes)->save();
+
+                    continue;
+                }
+
+                if ($album->sent_by_contact_id === null && filled($album->submitted_note) && $mentions($album->submitted_note)) {
+                    $album->forceFill(['submitted_note' => null])->save();
+                }
+            }
+        }
+    }
+
+    /** @return Closure(string): bool */
+    private function mentionMatcher(Contact $contact, ?ClientCase $case): Closure
+    {
+        $words = str($contact->name)->squish()->explode(' ');
+        $names = collect([trim($contact->name), $words->first().' '.$words->last(), $words->slice(1)->join(' '), ...$words])
+            ->filter(fn (string $name) => mb_strlen($name) > 1 && ! in_array(mb_strtolower($name), [...self::NAME_PARTICLES, ...self::NAME_CONJUNCTIONS], true))
+            ->unique();
+        $occurs = fn (string $term, string $text) => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/iu', $text) === 1;
+        $others = $case === null
+            ? collect()
+            : $case->contacts()->whereKeyNot($contact->id)->whereNull('dsgvo_erased_at')->pluck('name');
+        $own = $names->reject(fn (string $name) => $others->contains(fn (string $other) => $occurs($name, $other)));
+
+        return fn (string $text): bool => $own->contains(fn (string $name) => $occurs($name, $text))
+            || (filled($contact->email) && $occurs(trim($contact->email), $text));
+    }
+
+    /** In bulk, so without model events: the palette rows and gallery reminder drafts go by hand. */
     private function deleteGalleries(ClientCase $project): void
     {
-        $galleries = Gallery::where('case_id', $project->id);
-        $ids = $galleries->pluck('public_id')->all();
+        $galleryIds = Gallery::where('case_id', $project->id)->pluck('id');
+        if ($galleryIds->isEmpty()) {
+            return;
+        }
 
-        $galleries->delete();
+        $ids = Gallery::whereIn('id', $galleryIds)->pluck('public_id')->all();
+
+        AutomationRun::query()
+            ->where('anchorable_type', Gallery::class)
+            ->whereIn('anchorable_id', $galleryIds)
+            ->where('status', AutomationRunStatus::AwaitingApproval)
+            ->whereNull('automation_rule_id')
+            ->delete();
+
+        Gallery::whereIn('id', $galleryIds)->delete();
         DB::afterCommit(fn () => RecordVisit::forget($ids));
     }
 

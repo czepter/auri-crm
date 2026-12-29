@@ -85,9 +85,7 @@ class GalleryRowData extends Data
         $lists = $albumLists ?? $gallery->lists()->where('is_album', true)->orderBy('id')->with('items')->get();
         $lists->each->setRelation('gallery', $gallery);
 
-        $album = $lists->first(fn (GalleryList $list) => $list->accepted_at !== null)
-            ?? $lists->first(fn (GalleryList $list) => $list->sent_at !== null)
-            ?? $lists->first();
+        $album = GalleryList::pickActive($lists);
 
         $albumListStatus = match (true) {
             $album?->accepted_at !== null => 'accepted',

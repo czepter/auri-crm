@@ -41,6 +41,13 @@ class ReopenGalleryList
             $reopenedIds = $lockedAlbums->pluck('id')->push($locked->id)->unique()->values();
 
             GalleryList::query()
+                ->where('gallery_id', $gallery->id)
+                ->where('is_album', true)
+                ->whereKeyNot($locked->id)
+                ->whereNotNull('reopened_at')
+                ->update(['reopened_at' => null]);
+
+            GalleryList::query()
                 ->whereIn('id', $reopenedIds)
                 ->update([
                     'sent_at' => null,
@@ -48,6 +55,8 @@ class ReopenGalleryList
                     'accepted_at' => null,
                     'accepted_by_user_id' => null,
                 ]);
+
+            $locked->forceFill(['reopened_at' => now()])->save();
 
             Task::query()
                 ->whereIn('gallery_list_id', $reopenedIds)

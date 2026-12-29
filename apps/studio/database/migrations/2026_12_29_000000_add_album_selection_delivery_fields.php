@@ -25,12 +25,13 @@ return new class extends Migration
 
         Schema::table('gallery_lists', function (Blueprint $table) {
             $table->text('submitted_note')->nullable();
+            $table->timestampTz('reopened_at')->nullable();
         });
     }
 
     public function down(): void
     {
-        Schema::table('gallery_lists', fn (Blueprint $table) => $table->dropColumn('submitted_note'));
+        Schema::table('gallery_lists', fn (Blueprint $table) => $table->dropColumn(['submitted_note', 'reopened_at']));
         Schema::table('gallery_presets', fn (Blueprint $table) => $table->dropColumn('album_extra_price_cents'));
         Schema::table('packages', fn (Blueprint $table) => $table->dropColumn('album_extra_price_cents'));
         Schema::table('galleries', fn (Blueprint $table) => $table->dropColumn([
