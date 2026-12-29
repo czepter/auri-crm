@@ -5,6 +5,7 @@ namespace App\Integration\Http\Controllers;
 use App\Crm\Models\ClientCase;
 use App\Documents\Http\Controllers\LegacyDocumentController as AdminLegacyDocumentController;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use App\Quotes\Actions\DeleteImportedQuote;
 use App\Quotes\Actions\ImportQuote;
@@ -33,18 +34,19 @@ class QuoteImportController extends Controller
     {
         $validated = $request->validate(AdminQuoteImportController::rules(), [], AdminQuoteImportController::attributes());
         $project = AdminQuoteImportController::project($validated);
-        $user = self::user($request);
-        self::mayManage($user, $project);
+        $actor = self::user($request);
+        $scopedUser = EnsureApiTokenScope::userOf($request->user('api'));
+        self::mayManage($scopedUser, $project);
 
         try {
-            $quote = $import($validated, $project, $request->file('file'), $user);
+            $quote = $import($validated, $project, $request->file('file'), $actor);
         } catch (ImportedQuoteNumberTaken $taken) {
-            return self::taken($taken, $user);
+            return self::taken($taken, $scopedUser);
         }
 
         $created = $quote->wasRecentlyCreated;
 
-        if (! $created && ! self::sees($user, $quote)) {
+        if (! $created && ! self::sees($scopedUser, $quote)) {
             return response()->json(['message' => __('quotes.importNumberExists', ['number' => $quote->number])], 409);
         }
 
@@ -54,17 +56,18 @@ class QuoteImportController extends Controller
     public function update(Request $request, Quote $quote, UpdateImportedQuote $update): JsonResponse
     {
         abort_unless($quote->isImported(), 404);
-        $user = self::user($request);
-        self::mayManage($user, $quote->case);
+        $actor = self::user($request);
+        $scopedUser = EnsureApiTokenScope::userOf($request->user('api'));
+        self::mayManage($scopedUser, $quote->case);
 
         $validated = $request->validate(AdminQuoteImportController::rules(), [], AdminQuoteImportController::attributes());
         $project = AdminQuoteImportController::project($validated);
-        self::mayManage($user, $project);
+        self::mayManage($scopedUser, $project);
 
         try {
-            $quote = $update($quote, $validated, $project, $request->file('file'), $user);
+            $quote = $update($quote, $validated, $project, $request->file('file'), $actor);
         } catch (ImportedQuoteNumberTaken $taken) {
-            return self::taken($taken, $user);
+            return self::taken($taken, $scopedUser);
         }
 
         return $this->answer($quote, false, 200);
@@ -73,10 +76,9 @@ class QuoteImportController extends Controller
     public function destroy(Request $request, Quote $quote, DeleteImportedQuote $delete): Response
     {
         abort_unless($quote->isImported(), 404);
-        $user = self::user($request);
-        self::mayManage($user, $quote->case);
+        self::mayManage(EnsureApiTokenScope::userOf($request->user('api')), $quote->case);
 
-        $delete($quote, $user);
+        $delete($quote, self::user($request));
 
         return response()->noContent();
     }
@@ -84,12 +86,11 @@ class QuoteImportController extends Controller
     public function storeFile(Request $request, Quote $quote): JsonResponse
     {
         abort_unless($quote->isImported(), 404);
-        $user = self::user($request);
-        self::mayManage($user, $quote->case);
+        self::mayManage(EnsureApiTokenScope::userOf($request->user('api')), $quote->case);
 
         $request->validate(['file' => ['required', ...AdminLegacyDocumentController::fileRules()]]);
 
-        $quote = AdminQuoteImportController::attachFile($quote, $request->file('file'), $user);
+        $quote = AdminQuoteImportController::attachFile($quote, $request->file('file'), self::user($request));
 
         return response()->json(['data' => QuoteData::fromModel($quote->fresh(['items', 'paymentStages', 'predecessor']))]);
     }
@@ -97,7 +98,7 @@ class QuoteImportController extends Controller
     public function uploadLink(Request $request, Quote $quote): JsonResponse
     {
         abort_unless($quote->isImported(), 404);
-        self::mayManage(self::user($request), $quote->case);
+        self::mayManage(EnsureApiTokenScope::userOf($request->user('api')), $quote->case);
         abort_if($quote->hasFile(), 409, __('payments.fileExists'));
 
         return response()->json(['upload' => self::signedUpload($quote)]);

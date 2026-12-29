@@ -4,6 +4,7 @@ namespace App\Integration\Http\Controllers;
 
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Payments\Actions\IssueCreditNote;
@@ -23,10 +24,12 @@ class CreditNoteController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         $query = CreditNote::query()
-            ->when($request->user('api') instanceof User, fn (Builder $q) => $q->whereHas('invoice', fn (Builder $invoice) => $invoice
+            ->when($user !== null, fn (Builder $q) => $q->whereHas('invoice', fn (Builder $invoice) => $invoice
                 ->where(fn (Builder $q) => $q->whereNull('case_id')
-                    ->orWhereHas('case', fn (Builder $case) => $case->visibleTo($request->user('api'))))))
+                    ->orWhereHas('case', fn (Builder $case) => $case->visibleTo($user)))))
             ->with(['invoice.case', 'invoice.contact']);
 
         return CrmReadController::page($query, $request, CreditNoteRowData::class);

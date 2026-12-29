@@ -54,7 +54,10 @@ class ApiTokenController extends Controller
     {
         $this->authorizeSettings();
 
-        $token = ApiToken::create($this->validated($request));
+        $token = ApiToken::create([
+            ...$this->validated($request),
+            'user_id' => $request->user('staff')->id,
+        ]);
 
         // Sanctum stores only the hash; this flash is the one time the value is readable.
         return redirect('/profil/api-token')

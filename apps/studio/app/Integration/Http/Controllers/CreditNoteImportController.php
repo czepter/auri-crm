@@ -5,6 +5,7 @@ namespace App\Integration\Http\Controllers;
 use App\Crm\Models\ClientCase;
 use App\Documents\Http\Controllers\LegacyDocumentController as AdminLegacyDocumentController;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use App\Payments\Actions\DeleteImportedCreditNote;
 use App\Payments\Actions\ImportCreditNote;
@@ -33,15 +34,16 @@ class CreditNoteImportController extends Controller
     public function store(Request $request, Invoice $invoice, ImportCreditNote $import): JsonResponse
     {
         abort_unless($invoice->isImported(), 404);
-        $user = self::user($request);
-        self::mayManage($user, $invoice->case);
+        $actor = self::user($request);
+        $scopedUser = EnsureApiTokenScope::userOf($request->user('api'));
+        self::mayManage($scopedUser, $invoice->case);
 
         $validated = $request->validate(AdminCreditNoteImportController::rules($invoice), [], AdminCreditNoteImportController::attributes());
 
         try {
-            $note = $import($invoice, $validated, $request->file('file'), $user);
+            $note = $import($invoice, $validated, $request->file('file'), $actor);
         } catch (CreditNoteNumberTaken $taken) {
-            return self::taken($taken, $user);
+            return self::taken($taken, $scopedUser);
         }
 
         $created = $note->wasRecentlyCreated;
@@ -51,15 +53,16 @@ class CreditNoteImportController extends Controller
 
     public function update(Request $request, CreditNote $creditNote, UpdateImportedCreditNote $update): JsonResponse
     {
-        $user = self::user($request);
-        self::authorizeImport($creditNote, $user);
+        $actor = self::user($request);
+        $scopedUser = EnsureApiTokenScope::userOf($request->user('api'));
+        self::authorizeImport($creditNote, $scopedUser);
 
         $validated = $request->validate(AdminCreditNoteImportController::rules($creditNote->invoice), [], AdminCreditNoteImportController::attributes());
 
         try {
-            $creditNote = $update($creditNote, $validated, $request->file('file'), $user);
+            $creditNote = $update($creditNote, $validated, $request->file('file'), $actor);
         } catch (CreditNoteNumberTaken $taken) {
-            return self::taken($taken, $user);
+            return self::taken($taken, $scopedUser);
         }
 
         return $this->answer($creditNote, false, 200);
@@ -67,29 +70,27 @@ class CreditNoteImportController extends Controller
 
     public function destroy(Request $request, CreditNote $creditNote, DeleteImportedCreditNote $delete): Response
     {
-        $user = self::user($request);
-        self::authorizeImport($creditNote, $user);
+        self::authorizeImport($creditNote, EnsureApiTokenScope::userOf($request->user('api')));
 
-        $delete($creditNote, $user);
+        $delete($creditNote, self::user($request));
 
         return response()->noContent();
     }
 
     public function storeFile(Request $request, CreditNote $creditNote): JsonResponse
     {
-        $user = self::user($request);
-        self::authorizeImport($creditNote, $user);
+        self::authorizeImport($creditNote, EnsureApiTokenScope::userOf($request->user('api')));
 
         $request->validate(['file' => ['required', ...AdminLegacyDocumentController::fileRules()]]);
 
-        $creditNote = AdminCreditNoteImportController::attachFile($creditNote, $request->file('file'), $user);
+        $creditNote = AdminCreditNoteImportController::attachFile($creditNote, $request->file('file'), self::user($request));
 
         return response()->json(['data' => CreditNoteRowData::fromModel($creditNote->load('invoice.case', 'invoice.contact'))]);
     }
 
     public function uploadLink(Request $request, CreditNote $creditNote): JsonResponse
     {
-        self::authorizeImport($creditNote, self::user($request));
+        self::authorizeImport($creditNote, EnsureApiTokenScope::userOf($request->user('api')));
         abort_if($creditNote->hasFile(), 409, __('payments.fileExists'));
 
         return response()->json(['upload' => self::signedUpload($creditNote)]);

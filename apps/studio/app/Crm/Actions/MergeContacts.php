@@ -122,7 +122,6 @@ class MergeContacts
                 AuditLogger::record(
                     event: 'contact.email_changed',
                     actor: $actor,
-                    context: ['from' => $survivor->email, 'to' => $attributes['email']],
                     subject: $survivor->public_id,
                 );
             }

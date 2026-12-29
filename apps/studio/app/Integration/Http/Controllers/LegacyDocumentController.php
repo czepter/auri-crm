@@ -11,6 +11,7 @@ use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Http\Controllers\LegacyDocumentController as AdminLegacyDocumentController;
 use App\Documents\Models\LegacyDocument;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -39,8 +40,10 @@ class LegacyDocumentController extends Controller
         $contact = isset($filters['contact_id']) ? Contact::query()->where('public_id', $filters['contact_id'])->firstOrFail() : null;
         $project = isset($filters['case_id']) ? ClientCase::query()->where('public_id', $filters['case_id'])->firstOrFail() : null;
 
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         $query = LegacyDocument::query()
-            ->when($request->user('api') instanceof User, fn (Builder $q) => $q->visibleTo($request->user('api')))
+            ->when($user !== null, fn (Builder $q) => $q->visibleTo($user))
             ->when($filters['type'] ?? null, fn (Builder $q, string $type) => $q->where('type', $type))
             ->when($contact, fn (Builder $q, Contact $contact) => $q->where('contact_id', $contact->id))
             ->when($project, fn (Builder $q, ClientCase $project) => $q->where('case_id', $project->id))
@@ -59,13 +62,14 @@ class LegacyDocumentController extends Controller
         $validated = $request->validate(AdminLegacyDocumentController::rules());
         ['contact' => $contact, 'project' => $project] = AdminLegacyDocumentController::resolve($validated);
 
-        $user = $request->user('api');
-        abort_if($project !== null && $user instanceof User && ! $user->can('managePaymentPlan', $project), 403);
+        $principal = $request->user('api');
+        $scopedUser = EnsureApiTokenScope::userOf($principal);
+        abort_if($project !== null && $scopedUser !== null && ! $scopedUser->can('managePaymentPlan', $project), 403);
 
         $document = $store(
             AdminLegacyDocumentController::attributes($validated, $contact, $project),
             $request->file('file'),
-            $user instanceof User ? $user : null,
+            $principal instanceof User ? $principal : null,
         );
 
         return response()->json([

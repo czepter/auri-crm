@@ -36,7 +36,6 @@ use App\Http\Controllers\Controller;
 use App\Quotes\Actions\ReadCaseQuote;
 use App\Quotes\Screens\ReadQuoteList;
 use App\Settings\Rules\ValidFormat;
-use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use App\Support\RecordVisit;
 use Carbon\CarbonImmutable;
@@ -292,20 +291,13 @@ class LeadCaseController extends Controller
                     if ($email !== null && Contact::query()->where('email', $email)->whereKeyNot($contact->id)->exists()) {
                         throw ValidationException::withMessages(['people' => __('validation.unique', ['attribute' => 'email'])]);
                     }
-
-                    AuditLogger::record(
-                        event: 'contact.email_changed',
-                        actor: auth('staff')->user(),
-                        context: ['from' => $contact->email, 'to' => $email],
-                        subject: $contact->public_id,
-                    );
                 }
 
                 $updateContact($contact, [
                     'name' => $person['name'],
                     'email' => $email,
                     'phone' => $person['phone'] ?? null,
-                ]);
+                ], auth('staff')->user());
 
                 // Der Hauptkontakt behält seine Rolle: an ihr hängt der
                 // partielle Unique-Index, und wer bucht, entscheidet die
