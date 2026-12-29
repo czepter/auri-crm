@@ -28,11 +28,12 @@ const props = defineProps<{
   hearted: (key: string) => boolean
   // AURIC-133: nur der Kunde stellt privat; null ist der Gast.
   privateKeys?: Set<string> | null
+  needsEmailVerification?: boolean
   // Ein Dialog darüber (Privat-Sheet) hat die Tasten.
   paused?: boolean
 }>()
 
-const emit = defineEmits<{ favorite: [key: string]; private: [key: string]; slideshow: [index: number] }>()
+const emit = defineEmits<{ favorite: [key: string]; private: [key: string]; slideshow: [index: number]; requestEmail: [] }>()
 
 const open = defineModel<number | null>({ required: true })
 const { t } = useI18n()
@@ -251,7 +252,10 @@ function onKey(event: KeyboardEvent) {
   }
   if (intent === 'prev') step(-1)
   if (intent === 'next') step(1)
-  if (intent === 'favorite' && props.offers.lists && asset.value) emit('favorite', asset.value.key)
+  if (intent === 'favorite' && props.offers.lists && asset.value) {
+    if (props.needsEmailVerification && props.lists === null) emit('requestEmail')
+    else emit('favorite', asset.value.key)
+  }
   if (intent === 'list' && listButton.value === 'album') toggleList(album.value!)
   if (intent === 'list' && listButton.value === 'menu') listsOpen.value = !listsOpen.value
   if (intent === 'private' && privateOffered.value) togglePrivate()
@@ -440,7 +444,7 @@ function time(iso: string) {
           type="button"
           :class="[TOGGLE, hearted(asset.key) ? PRESSED : IDLE]"
           :aria-pressed="hearted(asset.key)"
-          @click="emit('favorite', asset.key)"
+          @click="needsEmailVerification && lists === null ? emit('requestEmail') : emit('favorite', asset.key)"
         >
           <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-9.5A4.5 4.5 0 0112 8a4.5 4.5 0 017 2.5c0 5.1-7 9.5-7 9.5z" /></svg>
           {{ $t('gallery.favorite') }}
@@ -555,7 +559,19 @@ function time(iso: string) {
           </p>
         </TransitionGroup>
 
-        <form v-if="offers.comments" class="flex flex-col gap-2" @submit.prevent="sendComment">
+        <div v-if="offers.comments && needsEmailVerification && lists === null" class="flex flex-col gap-2">
+          <Button
+            data-testid="request-email"
+            class="min-h-11 w-full justify-center"
+            type="button"
+            variant="portal-ghost"
+            @click="emit('requestEmail')"
+          >
+            {{ $t('gallery.emailConfirmAction') }}
+          </Button>
+        </div>
+        <template v-else-if="offers.comments">
+        <form class="flex flex-col gap-2" @submit.prevent="sendComment">
           <Input
             v-if="needsName"
             v-model="authorName"
@@ -591,6 +607,7 @@ function time(iso: string) {
         </form>
         <p v-if="commentError" role="alert" class="text-small text-destructive">{{ commentError }}</p>
         <p v-else role="status" class="text-small text-muted-foreground">{{ sent ? $t('gallery.commentSent') : '' }}</p>
+        </template>
       </aside>
     </div>
 

@@ -22,9 +22,9 @@ use Illuminate\Support\Facades\DB;
  */
 class ConsumeGalleryEmailVerification
 {
-    public function __invoke(Gallery $gallery, string $token): ?string
+    public function __invoke(Gallery $gallery, string $token, bool $deriveName = true): ?string
     {
-        return DB::transaction(function () use ($gallery, $token) {
+        return DB::transaction(function () use ($gallery, $token, $deriveName) {
             $verification = GalleryEmailVerification::forToken($gallery, $token);
 
             if ($verification === null) {
@@ -46,7 +46,7 @@ class ConsumeGalleryEmailVerification
                 subject: $verification->public_id,
             );
 
-            $guest = GalleryGuest::forGallery($gallery, $verification->email);
+            $guest = GalleryGuest::forGallery($gallery, $verification->email, deriveName: $deriveName);
             $guest->forceFill(['confirmed_at' => $guest->confirmed_at ?? now()])->save();
 
             return $verification->email;

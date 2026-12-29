@@ -2,7 +2,9 @@
 
 namespace App\Gallery\Http\Controllers;
 
+use App\Gallery\Actions\ConsumeGalleryEmailVerification;
 use App\Gallery\Actions\NotifyStudioOfEngagement;
+use App\Gallery\Actions\RequestGalleryEmailVerification;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
@@ -14,7 +16,9 @@ use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * G-09's heart and G-12's comment rail, on the surface that serves the
@@ -138,6 +142,55 @@ class GalleryEngagementController extends Controller
         // a reload — a row that came back missing its author rendered as a
         // nameless comment until the next fetch.
         return response()->json(['comment' => $this->row($comment)], 201);
+    }
+
+    public function requestEmail(
+        Request $request,
+        Gallery $gallery,
+        RequestGalleryEmailVerification $issue,
+    ): JsonResponse|RedirectResponse {
+        abort_if($gallery->view_mode === 'locked', 403);
+        abort_unless($gallery->allows('favorites', false) || $gallery->allows('comments', false), 403);
+
+        $validated = $request->validate(['email' => ['required', 'email', 'max:255']]);
+
+        if (! $gallery->requiresVerifiedEmail()) {
+            return $request->expectsJson()
+                ? response()->json(['sent' => true])
+                : back()->with('status', __('gallery.email_link_sent'));
+        }
+
+        $ipKey = 'gallery-email-ip:'.($request->ip() ?? 'unknown');
+        $galleryKey = 'gallery-email-gallery:'.$gallery->public_id;
+
+        if (! RateLimiter::tooManyAttempts($ipKey, 10) && ! RateLimiter::tooManyAttempts($galleryKey, 30)) {
+            RateLimiter::hit($ipKey, 300);
+            RateLimiter::hit($galleryKey, 300);
+            $issue($gallery, $validated['email'], "/galerien/{$gallery->public_id}/gast/email");
+        }
+
+        return $request->expectsJson()
+            ? response()->json(['sent' => true])
+            : back()->with('status', __('gallery.email_link_sent'));
+    }
+
+    public function verifyEmail(
+        Gallery $gallery,
+        string $token,
+        ConsumeGalleryEmailVerification $consume,
+    ): RedirectResponse {
+        abort_if($gallery->view_mode === 'locked', 403);
+        abort_unless($gallery->allows('favorites', false) || $gallery->allows('comments', false), 403);
+
+        $email = $consume($gallery, $token, deriveName: false);
+
+        if ($email === null) {
+            return redirect("/galerien/{$gallery->public_id}")->with('status', __('gallery.email_link_dead'));
+        }
+
+        $this->claims->grant($gallery, GalleryAccessSession::EMAIL, $gallery->email_verification_version, ['email' => $email]);
+
+        return redirect("/galerien/{$gallery->public_id}");
     }
 
     private function abortUnlessEmailConfirmed(Gallery $gallery): void

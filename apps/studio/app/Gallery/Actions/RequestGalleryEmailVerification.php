@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Notification;
  */
 class RequestGalleryEmailVerification
 {
-    public function __invoke(Gallery $gallery, string $email): void
+    public function __invoke(Gallery $gallery, string $email, ?string $verifyPath = null): void
     {
         $token = bin2hex(random_bytes(32));
 
@@ -29,11 +29,13 @@ class RequestGalleryEmailVerification
             'expires_at' => now()->addMinutes(GalleryEmailVerification::VALID_FOR_MINUTES),
         ]);
 
+        $path = $verifyPath ?? "/galerien/{$gallery->public_id}/download/email";
+
         SendMailNotification::dispatch(
             Notification::route('mail', $email),
             new GalleryEmailVerificationLink(
                 $gallery,
-                url("/galerien/{$gallery->public_id}/download/email/{$token}"),
+                url("{$path}/{$token}"),
             ),
         );
 

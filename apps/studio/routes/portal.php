@@ -375,6 +375,10 @@ Route::prefix('galerien/{gallery}')->group(function () {
         Route::post('/kommentar', [GalleryEngagementController::class, 'storeComment'])
             ->middleware(['gallery.feature:comments', 'throttle:gallery-comment'])
             ->name('gallery.comment.store');
+        Route::post('/gast/email', [GalleryEngagementController::class, 'requestEmail'])
+            ->name('gallery.guest.email.request');
+        Route::get('/gast/email/{token}', [GalleryEngagementController::class, 'verifyEmail'])
+            ->name('gallery.guest.email.verify');
         Route::post('/ausblenden', [AssetHideController::class, 'toggle'])
             ->middleware('gallery.feature:hide')
             ->name('gallery.hide.toggle');
