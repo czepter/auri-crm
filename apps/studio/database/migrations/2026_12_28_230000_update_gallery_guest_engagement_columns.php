@@ -11,12 +11,20 @@ return new class extends Migration
         Schema::table('asset_comments', function (Blueprint $table) {
             $table->string('author_name', 120)->nullable()->after('guest_identifier');
         });
+
+        Schema::table('gallery_guests', function (Blueprint $table) {
+            $table->string('name')->nullable()->change();
+        });
     }
 
     public function down(): void
     {
         Schema::table('asset_comments', function (Blueprint $table) {
             $table->dropColumn('author_name');
+        });
+
+        Schema::table('gallery_guests', function (Blueprint $table) {
+            $table->string('name')->nullable(false)->change();
         });
     }
 };

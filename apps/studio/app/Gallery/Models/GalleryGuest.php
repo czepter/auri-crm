@@ -49,13 +49,14 @@ class GalleryGuest extends Model
      * der Code im Betrachter, das Mail-Tor des Portals und die Zustelladresse
      * beim Download —, und alle drei meinen dieselbe Zeile.
      */
-    public static function forGallery(Gallery $gallery, string $email, ?string $name = null): self
+    public static function forGallery(Gallery $gallery, string $email, ?string $name = null, bool $deriveName = true): self
     {
         $email = mb_strtolower(trim($email));
         $guest = self::query()->firstOrNew(['gallery_id' => $gallery->id, 'email' => $email]);
+        $cleanName = $name !== null && trim($name) !== '' ? trim($name) : null;
 
         $guest->forceFill([
-            'name' => $name ?? $guest->name ?? self::nameFromEmail($email),
+            'name' => $cleanName ?? $guest->name ?? ($deriveName ? self::nameFromEmail($email) : null),
             'identifier' => self::identifierFor($gallery, $email),
         ])->save();
 

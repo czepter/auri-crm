@@ -507,7 +507,6 @@ const segmentClass = (active: boolean) => [
           </div>
         </div>
 
-        <!-- UX-Entscheidung 29.12.2026: E-Mail-Bestätigung erst beim Download -->
         <div class="flex items-center gap-2">
           <Checkbox
             id="cb-email-gate"

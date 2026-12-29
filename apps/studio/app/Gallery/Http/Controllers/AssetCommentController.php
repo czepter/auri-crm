@@ -35,7 +35,8 @@ class AssetCommentController extends Controller
     public function index(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
         $key = (string) $request->query('asset_key', '');
-        $identifier = $this->hasGuestPass($request)
+        $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
+        $identifier = $gateOn || $this->hasGuestPass($request)
             ? $this->guest($request, $galleryVersion)?->identifier
             : $this->guestId($request);
 
@@ -68,16 +69,30 @@ class AssetCommentController extends Controller
 
     public function store(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
-        if ($this->hasGuestPass($request)) {
-            $validated = $request->validate([
-                'asset_key' => ['required', 'string'],
-                'body' => ['required', 'string', 'max:2000'],
-            ]);
+        $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
 
+        if ($gateOn || $this->hasGuestPass($request)) {
             $me = $this->guest($request, $galleryVersion);
             abort_if($me === null, 403);
+
+            $needsName = trim((string) ($me->name ?? '')) === '';
+            $validated = $needsName
+                ? $request->validate([
+                    'asset_key' => ['required', 'string'],
+                    'body' => ['required', 'string', 'max:2000'],
+                    'name' => ['required', 'string', 'max:120'],
+                ])
+                : $request->validate([
+                    'asset_key' => ['required', 'string'],
+                    'body' => ['required', 'string', 'max:2000'],
+                    'name' => ['nullable', 'string', 'max:120'],
+                ]);
+
             $identifier = $me->identifier;
-            $authorName = $me->name;
+            $authorName = filled($validated['name'] ?? null) ? trim($validated['name']) : (string) $me->name;
+            if ($needsName) {
+                $me->update(['name' => $authorName]);
+            }
         } else {
             $validated = $request->validate([
                 'asset_key' => ['required', 'string'],

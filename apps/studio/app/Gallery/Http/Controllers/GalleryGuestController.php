@@ -35,7 +35,7 @@ class GalleryGuestController extends Controller
     {
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],
-            'name' => ['required', 'string', 'max:120'],
+            'name' => ['nullable', 'string', 'max:120'],
         ]);
 
         $key = 'gallery-guest:'.$gallery->public_id.':'.mb_strtolower(trim($validated['email']));
@@ -52,7 +52,7 @@ class GalleryGuestController extends Controller
 
         RateLimiter::hit($key, 3600);
         RateLimiter::hit($galleryKey, 3600);
-        $issue($gallery, $validated['email'], $validated['name']);
+        $issue($gallery, $validated['email'], $validated['name'] ?? null);
 
         return response()->json(['sent' => true]);
     }

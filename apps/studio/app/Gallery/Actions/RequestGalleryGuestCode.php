@@ -23,13 +23,12 @@ use Illuminate\Support\Facades\Notification;
  */
 class RequestGalleryGuestCode
 {
-    public function __invoke(Gallery $gallery, string $email, string $name): GalleryEmailVerification
+    public function __invoke(Gallery $gallery, string $email, ?string $name = null): GalleryEmailVerification
     {
         $email = mb_strtolower(trim($email));
 
-        // Der Name wird bei jeder Anforderung mitgeführt: wer sich vertippt
-        // hat, korrigiert ihn, indem er es noch einmal versucht.
-        GalleryGuest::forGallery($gallery, $email, $name);
+        // Der Name ist nur für Kommentare nötig; beim reinen Merken bleibt er leer.
+        GalleryGuest::forGallery($gallery, $email, $name, deriveName: false);
 
         $token = bin2hex(random_bytes(32));
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);

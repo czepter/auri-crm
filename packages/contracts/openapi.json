@@ -117,11 +117,16 @@
                                     "body": {
                                         "type": "string",
                                         "maxLength": 2000
+                                    },
+                                    "name": {
+                                        "type": "string",
+                                        "maxLength": 120
                                     }
                                 },
                                 "required": [
                                     "asset_key",
-                                    "body"
+                                    "body",
+                                    "name"
                                 ]
                             }
                         }
@@ -4923,13 +4928,15 @@
                                         "maxLength": 255
                                     },
                                     "name": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "maxLength": 120
                                     }
                                 },
                                 "required": [
-                                    "email",
-                                    "name"
+                                    "email"
                                 ]
                             }
                         }
@@ -5055,7 +5062,10 @@
                                             "type": "boolean"
                                         },
                                         "name": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "email": {
                                             "type": "string"

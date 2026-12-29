@@ -8,6 +8,7 @@ use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Notifications\AssetCommented;
 use App\Gallery\Notifications\AssetFavorited;
+use App\Gallery\Support\GalleryAccessSession;
 use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -38,6 +39,7 @@ class GalleryEngagementController extends Controller
     public function __construct(
         private readonly NotifyStudioOfEngagement $notifyStudio,
         private readonly GalleryVisitor $visitor,
+        private readonly GalleryAccessSession $claims,
     ) {}
 
     /** This visitor's own hearts on the published version, plus every comment on it. */
@@ -69,6 +71,7 @@ class GalleryEngagementController extends Controller
 
     public function toggleFavorite(Request $request, Gallery $gallery): JsonResponse
     {
+        $this->abortUnlessEmailConfirmed($gallery);
         $version = $this->versionWithAsset($gallery, $key = $this->assetKey($request));
         $guestId = $this->visitor->guestId();
 
@@ -107,6 +110,7 @@ class GalleryEngagementController extends Controller
 
     public function storeComment(Request $request, Gallery $gallery): JsonResponse
     {
+        $this->abortUnlessEmailConfirmed($gallery);
         $version = $this->versionWithAsset($gallery, $key = $this->assetKey($request));
         $client = $this->visitor->client($gallery);
 
@@ -130,6 +134,18 @@ class GalleryEngagementController extends Controller
         // a reload — a row that came back missing its author rendered as a
         // nameless comment until the next fetch.
         return response()->json(['comment' => $this->row($comment)], 201);
+    }
+
+    private function abortUnlessEmailConfirmed(Gallery $gallery): void
+    {
+        if (! $gallery->requiresVerifiedEmail() || $this->visitor->client($gallery) !== null) {
+            return;
+        }
+
+        abort_unless(
+            $this->claims->has($gallery, GalleryAccessSession::EMAIL, $gallery->email_verification_version),
+            403,
+        );
     }
 
     /** @return array<string, mixed> */

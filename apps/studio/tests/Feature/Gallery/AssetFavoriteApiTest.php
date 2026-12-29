@@ -59,22 +59,28 @@ it('404s a key that is not in this version\'s own assets', function () {
     )->assertNotFound();
 });
 
-// Favoriten verlangen weder E-Mail noch Name (UX-Entscheidung AURIC-819);
-// ein ungültiger Pass wird weiter abgewiesen, eine fehlende Kennung abgelehnt.
-it('allows an anonymous guest_id toggle, rejects missing identity, and refuses a forged pass', function () {
-    $version = publishedVersionWithAssets();
+// Gate AN: ohne bestätigte Adresse kein Herz (403). Gate AUS: anonyme guest_id reicht,
+// fehlende Kennung -> 422, gefälschter Pass -> 403.
+it('refuses a toggle from someone who has not confirmed an address when the email gate is on, and allows guest_id when off', function () {
+    $gated = publishedVersionWithAssets();
+    $gated->gallery->rotateEmailVerification(true);
 
-    $this->postJson("/api/gallery-versions/{$version->public_id}/favorites/galleries/g1/a.jpg", [])
+    $this->postJson("/api/gallery-versions/{$gated->public_id}/favorites/galleries/g1/a.jpg", ['guest_id' => 'anon-1'])
+        ->assertForbidden();
+
+    $open = publishedVersionWithAssets();
+
+    $this->postJson("/api/gallery-versions/{$open->public_id}/favorites/galleries/g1/a.jpg", [])
         ->assertUnprocessable();
 
     $this->postJson(
-        "/api/gallery-versions/{$version->public_id}/favorites/galleries/g1/a.jpg",
+        "/api/gallery-versions/{$open->public_id}/favorites/galleries/g1/a.jpg",
         ['guest_pass' => 'erfunden.erfunden.99999999999.erfunden'],
     )->assertForbidden();
 
     $this->postJson(
-        "/api/gallery-versions/{$version->public_id}/favorites/galleries/g1/a.jpg",
-        ['guest_id' => 'browser-anon-1'],
+        "/api/gallery-versions/{$open->public_id}/favorites/galleries/g1/a.jpg",
+        ['guest_id' => 'anon-1'],
     )->assertOk()->assertJson(['favorited' => true]);
 });
 

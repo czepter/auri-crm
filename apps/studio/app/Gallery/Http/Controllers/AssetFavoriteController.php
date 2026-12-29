@@ -40,7 +40,8 @@ class AssetFavoriteController extends Controller
     /** The current guest's favorited asset keys within one version. */
     public function index(Request $request, GalleryVersion $galleryVersion): JsonResponse
     {
-        $identifier = $this->hasGuestPass($request)
+        $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
+        $identifier = $gateOn || $this->hasGuestPass($request)
             ? $this->guest($request, $galleryVersion)?->identifier
             : $this->guestId($request);
 
@@ -57,7 +58,9 @@ class AssetFavoriteController extends Controller
 
     public function toggle(Request $request, GalleryVersion $galleryVersion, string $key): JsonResponse
     {
-        if ($this->hasGuestPass($request)) {
+        $gateOn = $galleryVersion->gallery->requiresVerifiedEmail();
+
+        if ($gateOn || $this->hasGuestPass($request)) {
             $me = $this->guest($request, $galleryVersion);
             abort_if($me === null, 403);
             $identifier = $me->identifier;
