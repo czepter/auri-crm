@@ -22,6 +22,7 @@ use App\Gallery\Notifications\GalleryPublished;
 use App\Notifications\Contracts\IgnoresClientMailSwitch;
 use App\Payments\Notifications\CreditNoteSent;
 use App\Payments\Notifications\InvoiceSent;
+use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Notifications\Studio\InstallmentDueSoon;
 use App\Payments\Notifications\Studio\InstallmentOverdue;
 use App\Payments\Notifications\Studio\InstallmentPaid;
@@ -72,6 +73,7 @@ $mayWait = [
     GalleryPublished::class,
     CreditNoteSent::class,
     InvoiceSent::class,
+    PaymentThankYouMail::class,
     InstallmentDueSoon::class,
     InstallmentOverdue::class,
     InstallmentPaid::class,

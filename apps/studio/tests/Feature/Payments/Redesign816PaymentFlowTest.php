@@ -1,0 +1,751 @@
+<?php
+
+use App\Automation\Actions\AdvanceWorkflowRun;
+use App\Automation\Actions\DeliverWorkflowEvent;
+use App\Automation\Actions\DraftPaymentReminders;
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Enums\WorkflowMode;
+use App\Automation\Enums\WorkflowRunStatus;
+use App\Automation\Enums\WorkflowVersionStatus;
+use App\Automation\Models\AutomationRun;
+use App\Automation\Models\WorkflowDefinition;
+use App\Automation\Models\WorkflowRun;
+use App\Automation\Notifications\AutomationReminder;
+use App\Automation\Notifications\PaymentReminderMail;
+use App\Automation\Support\WorkflowTemplates;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
+use App\Enums\StaffRole;
+use App\Enums\WorkflowEventType;
+use App\Models\StudioSettings;
+use App\Models\WorkflowEvent;
+use App\Notifications\Models\InAppNotification;
+use App\Notifications\NotificationService;
+use App\Payments\Actions\CancelInvoice;
+use App\Payments\Actions\CreateInstallmentCheckoutSession;
+use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\ReadPaymentColumn;
+use App\Payments\Data\InvoiceRowData;
+use App\Payments\Enums\CancellationKind;
+use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Jobs\ProcessStripeWebhookEvent;
+use App\Payments\Jobs\RenderInvoiceJob;
+use App\Payments\Models\Invoice;
+use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\PaymentThankYouMail;
+use App\Payments\Notifications\Studio\StripePaymentConflict;
+use App\Payments\Screens\ReadInvoiceReminders;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Stripe\ApiRequestor;
+use Tests\Support\FakeStripeHttpClient;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Storage::fake('documents');
+    Bus::fake([RenderInvoiceJob::class]);
+    Cache::store('redis')->flush();
+    StudioSettings::query()->first()->update([
+        'tax_number' => '22/123/45678',
+        'timezone' => 'Europe/Berlin',
+        'mail_clients_enabled' => true,
+        'payments_reminders_enabled' => true,
+        'portal_maintenance_enabled' => false,
+        'portal_payment_status_enabled' => true,
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_publishable_key' => 'pk_test_816',
+        'payments_stripe_test_secret_key' => 'sk_test_816',
+    ]);
+    StudioSettings::forgetCurrent();
+});
+
+afterEach(fn () => ApiRequestor::setHttpClient(null));
+
+/**
+ * @param  list<int>  $amounts
+ * @return array{0: ClientCase, 1: Contact, 2: Invoice, 3: list<PaymentInstallment>}
+ */
+function setup816Invoice(array $amounts = [39_000], int $dueDaysOffset = -3): array
+{
+    $project = bookedContactProject();
+    $project->update(['portal_visible' => true]);
+    $contact = $project->primaryContact();
+    $contact->update(['email' => 'lena.'.uniqid().'@example.test', 'phone' => '+49 170 1234567']);
+    Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Accepted, 'accepted_at' => now()]);
+
+    $dates = array_map(
+        fn (int $index) => today()->addDays($dueDaysOffset + $index)->toDateString(),
+        array_keys($amounts),
+    );
+    $plan = app(CreatePaymentPlan::class)($project, array_sum($amounts), $dates);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+
+    foreach ($amounts as $index => $amount) {
+        $rates[$index]->update(['amount' => $amount]);
+    }
+
+    $positions = $rates->map(fn (PaymentInstallment $rate) => [
+        'title' => 'Rate',
+        'quantity' => 1,
+        'unit_price' => (int) $rate->amount,
+        'installment' => $rate->fresh(),
+    ])->all();
+
+    $issuedOn = min(today()->subDays(14)->toDateString(), $dates[0]);
+
+    $invoice = app(IssueInvoice::class)->positions(
+        $contact,
+        $project,
+        $positions,
+        $dates[0],
+        ['issued_on' => $issuedOn],
+    );
+    $invoice->update(['sent_at' => now()->subDays(10)]);
+    Storage::disk('documents')->put($invoice->pdf_path ?? "invoices/{$invoice->public_id}.pdf", 'pdf-bytes');
+
+    if ($invoice->pdf_path === null) {
+        $invoice->update(['pdf_path' => "invoices/{$invoice->public_id}.pdf"]);
+    }
+
+    return [
+        $project->fresh(),
+        $contact->fresh(),
+        $invoice->fresh('installments'),
+        $invoice->fresh('installments')->installments->all(),
+    ];
+}
+
+function stripeSession816(string $id, string $status = 'open', string $paymentStatus = 'unpaid', int $amountTotal = 39_000, string $intent = 'pi_816'): array
+{
+    return [
+        'status' => 200,
+        'body' => [
+            'id' => $id,
+            'object' => 'checkout.session',
+            'url' => "https://checkout.stripe.com/c/pay/{$id}",
+            'status' => $status,
+            'payment_status' => $paymentStatus,
+            'amount_total' => $amountTotal,
+            'mode' => 'payment',
+            'payment_intent' => $intent,
+        ],
+    ];
+}
+
+function stripeWebhook816(string $type, string $sessionId, int $amountTotal, string $intent = 'pi_816_wh', string $paymentStatus = 'paid'): void
+{
+    $job = new ProcessStripeWebhookEvent([
+        'id' => 'evt_816_'.uniqid(),
+        'type' => $type,
+        'data' => [
+            'object' => [
+                'id' => $sessionId,
+                'payment_status' => $paymentStatus,
+                'payment_intent' => $intent,
+                'amount_total' => $amountTotal,
+            ],
+        ],
+    ]);
+    app()->call([$job, 'handle']);
+}
+
+// 816-G1: 39000, Teilzahlung 15000 -> Rest 24000, inkl. Bar und PayPal
+it('816-G1: records partial payment 15000 on 39000 leaving 24000 open and supports cash and paypal', function (string $method) {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, , $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 15_000,
+            'paid_on' => today()->toDateString(),
+            'method' => $method,
+            'expected_remaining' => 39_000,
+            'send_thanks' => false,
+        ])
+        ->assertRedirect();
+
+    $rate = $rate->fresh();
+    expect($rate->status)->toBe(PaymentInstallmentStatus::Partial)
+        ->and((int) $rate->paid_amount)->toBe(15_000)
+        ->and($rate->remaining())->toBe(24_000)
+        ->and($rate->settled_via?->value)->toBe($method)
+        ->and($invoice->fresh('installments')->openAmount())->toBe(24_000)
+        ->and($invoice->fresh('installments')->status())->toBe('overdue');
+})->with(['transfer', 'cash', 'paypal']);
+
+// 816-G2: veralteter expected_remaining oder Überzahlung -> 422, DB unverändert
+it('816-G2: rejects stale expected_remaining and overpayment with 422 leaving DB unchanged', function () {
+    $admin = staffMember(StaffRole::Admin);
+    [, , $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 15_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'transfer',
+            'expected_remaining' => 24_000,
+        ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('amount');
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 39_001,
+            'paid_on' => today()->toDateString(),
+            'method' => 'transfer',
+            'expected_remaining' => 39_000,
+        ])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('amount');
+
+    expect($rate->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and((int) $rate->fresh()->paid_amount)->toBe(0)
+        ->and($rate->fresh()->settled_via)->toBeNull();
+});
+
+// 816-G3: zwei Raten 10000+20000 in einer Zahlung chronologisch & atomar verteilen
+it('816-G3: distributes a single payment chronologically and atomically across two rates 10000 plus 20000', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, , $invoice, [$r1, $r2]] = setup816Invoice([10_000, 20_000]);
+
+    // Partial 15000: fills r1 (10000 -> Paid) and applies 5000 to r2 (Partial, 15000 remaining).
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 15_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'cash',
+            'expected_remaining' => 30_000,
+            'send_thanks' => false,
+        ])
+        ->assertRedirect();
+
+    expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and((int) $r1->fresh()->paid_amount)->toBe(10_000)
+        ->and($r2->fresh()->status)->toBe(PaymentInstallmentStatus::Partial)
+        ->and((int) $r2->fresh()->paid_amount)->toBe(5_000)
+        ->and($r2->fresh()->remaining())->toBe(15_000);
+
+    // Remaining 15000 completes r2 and the invoice.
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 15_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'paypal',
+            'expected_remaining' => 15_000,
+            'send_thanks' => false,
+        ])
+        ->assertRedirect();
+
+    expect($r2->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and((int) $r2->fresh()->paid_amount)->toBe(20_000)
+        ->and($invoice->fresh('installments')->isPaid())->toBeTrue();
+});
+
+// 816-G4: manuell gebucht plus Stripe-Webhook -> kein doppeltes paid_amount, Konflikt gemeldet; kein Mix mit Stripe
+it('816-G4: preserves AURIC-810 conflict reporting when Stripe webhook arrives after manual cash/paypal payment and blocks manual payment after Stripe', function () {
+    Exceptions::fake();
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, , $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_816_g4', 'open', 'unpaid', 39_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        stripeSession816('cs_816_g4', 'open', 'unpaid', 39_000),
+        stripeSession816('cs_816_g4', 'expired', 'unpaid', 39_000),
+    ]));
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 39_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'paypal',
+            'expected_remaining' => 39_000,
+        ])
+        ->assertRedirect();
+
+    stripeWebhook816('checkout.session.completed', 'cs_816_g4', 39_000, 'pi_816_g4_conflict');
+
+    $settlement = StripeCheckoutSettlement::query()->where('session_id', 'cs_816_g4')->sole();
+    expect($settlement->applied)->toBeFalse()
+        ->and((int) $rate->fresh()->paid_amount)->toBe(39_000)
+        ->and($rate->fresh()->settled_via?->value)->toBe('paypal')
+        ->and(InAppNotification::query()->where('type', StripePaymentConflict::class)->where('notifiable_id', $admin->id)->count())->toBe(1);
+
+    // Reverse direction: Stripe-settled invoice blocks manual cash/paypal booking.
+    [, , $stripeInvoice, [$stripeRate]] = setup816Invoice([39_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_816_g4_rev', 'open', 'unpaid', 39_000)]));
+    app(CreateInstallmentCheckoutSession::class)($stripeRate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    stripeWebhook816('checkout.session.completed', 'cs_816_g4_rev', 39_000, 'pi_816_g4_rev');
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$stripeInvoice->public_id}/zahlung", [
+            'amount' => 10_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'cash',
+            'expected_remaining' => 0,
+        ])
+        ->assertStatus(422);
+});
+
+// 816-V1: offener Posteingang-Entwurf wird atomar sent (nicht gelöscht), genau eine Mail
+it('816-V1: transitions open Posteingang reminder draft atomically to sent without deleting it and sends exactly one mail', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, $contact, $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    $draft = AutomationRun::query()->create([
+        'idempotency_key' => hash('sha256', 'legacy-draft-816-v1'),
+        'anchorable_type' => $rate->getMorphClass(),
+        'anchorable_id' => $rate->getKey(),
+        'fired_at' => now()->subDay(),
+        'status' => AutomationRunStatus::AwaitingApproval,
+        'subject' => 'Alter Entwurf',
+        'body' => 'Alter Text',
+        'contact_ids' => [$contact->id],
+    ]);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", [
+            'subject' => 'Kleine Erinnerung zur Anzahlung',
+            'message' => 'Bitte überweist die offene Rate.',
+            'send_token' => 'tok-v1-1',
+        ])
+        ->assertOk();
+
+    expect($draft->fresh())->not->toBeNull()
+        ->and($draft->fresh()->status)->toBe(AutomationRunStatus::Sent)
+        ->and($rate->fresh()->first_reminder_sent_at)->not->toBeNull()
+        ->and($rate->fresh()->last_reminded_at)->not->toBeNull();
+
+    Notification::assertSentToTimes($contact, PaymentReminderMail::class, 1);
+
+    // Clicking send on the old Posteingang draft afterwards sends nothing.
+    $this->actingAs($admin, 'staff')
+        ->from('/posteingang/entwuerfe')
+        ->post("/posteingang/entwuerfe/{$draft->public_id}/versenden", [
+            'subject' => 'Alter Entwurf',
+            'message' => 'Alter Text',
+        ])
+        ->assertRedirect('/posteingang/entwuerfe')
+        ->assertSessionHasErrors('draft');
+
+    Notification::assertSentToTimes($contact, PaymentReminderMail::class, 1);
+});
+
+// 816-V2: nur die nicht angehaltene offene Rate bekommt die 2. Mail, nach weiteren 7 Tagen "Anrufen" auf der Studio-Liste
+it('816-V2: sends 2nd reminder after 7 days and escalates to Anrufen after 7 more days only for non-paused open rate', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [$projectA, $contactA, $invoiceA, [$rateA]] = setup816Invoice([39_000]);
+    [, $contactB, $invoiceB, [$rateB]] = setup816Invoice([25_000]);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoiceA->public_id}/erinnern", [
+            'subject' => 'Erinnerung A',
+            'message' => 'Text A',
+        ])
+        ->assertOk();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoiceB->public_id}/erinnern", [
+            'subject' => 'Erinnerung B',
+            'message' => 'Text B',
+        ])
+        ->assertOk();
+
+    // Pause automation for rate B only.
+    $this->actingAs($admin, 'staff')
+        ->patchJson("/raten/{$rateB->public_id}/erinnerung-automatik", ['paused' => true])
+        ->assertOk();
+
+    expect($rateB->fresh()->reminder_automation_paused_at)->not->toBeNull()
+        ->and($rateA->fresh()->reminder_automation_paused_at)->toBeNull();
+
+    // Day 6: too early for 2nd reminder.
+    $this->travel(6)->days();
+    app(DraftPaymentReminders::class)();
+    Notification::assertSentToTimes($contactA, PaymentReminderMail::class, 1);
+    Notification::assertSentToTimes($contactB, PaymentReminderMail::class, 1);
+
+    // Day 7: rate A gets automatic 2nd reminder; paused rate B does NOT.
+    $this->travel(1)->days();
+    app(DraftPaymentReminders::class)();
+
+    expect($rateA->fresh()->second_reminder_sent_at)->not->toBeNull()
+        ->and($rateB->fresh()->second_reminder_sent_at)->toBeNull();
+    Notification::assertSentToTimes($contactA, PaymentReminderMail::class, 2);
+    Notification::assertSentToTimes($contactB, PaymentReminderMail::class, 1);
+
+    // Day 13: not escalated yet.
+    $this->travel(6)->days();
+    app(DraftPaymentReminders::class)();
+    expect($rateA->fresh()->reminder_escalated_at)->toBeNull();
+
+    // Day 14: rate A escalates to "Anrufen" on the Studio-Liste (ReadPaymentColumn); paused rate B does NOT.
+    $this->travel(1)->days();
+    app(DraftPaymentReminders::class)();
+
+    expect($rateA->fresh()->reminder_escalated_at)->not->toBeNull()
+        ->and($rateB->fresh()->reminder_escalated_at)->toBeNull();
+
+    $dunning = app(ReadPaymentColumn::class)($admin);
+    $rowA = $dunning->firstWhere('projectId', $projectA->public_id);
+    expect($rowA)->not->toBeNull()
+        ->and($rowA->action?->label)->toBe('Anrufen')
+        ->and($dunning->where('projectId', $invoiceB->case->public_id)->count())->toBe(0);
+});
+
+// 816-V3: genau eine Dankmail (Voll- & Teilzahlung mit Eingang + offenem Rest, abwählbar, keine 2. Mail aus Workflow bestaetigung, kein Mahnknoten ueberfaellig)
+it('816-V3: sends exactly one thank-you mail including partial remaining amount, respects opt-out, and suppresses legacy 08-zahlungen bestaetigung and ueberfaellig nodes', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    config(['automation.workflow_auto_send' => true]);
+
+    // Template 08-zahlungen v3 no longer contains bestaetigung or ueberfaellig.
+    $template = app(WorkflowTemplates::class)->find('zahlungen');
+    $nodeIds = collect($template['graph']['nodes'])->pluck('id')->all();
+    expect($nodeIds)->not->toContain('bestaetigung')
+        ->and($nodeIds)->not->toContain('ueberfaellig');
+
+    // Simulate a studio with already-published legacy 08-zahlungen v2 graph waiting on payment_received!
+    [$project, $contact, $invoice, [$rate]] = setup816Invoice([39_000]);
+    $legacyGraph = [
+        'schema_version' => 1,
+        'nodes' => [
+            ['id' => 'start', 'type' => 'trigger', 'params' => ['kind' => 'event', 'event' => 'installment_created', 'filters' => []], 'next' => 'bezahlt'],
+            ['id' => 'bezahlt', 'type' => 'wait', 'params' => ['kind' => 'event', 'event' => 'payment_received', 'timeout' => ['amount' => 4, 'unit' => 'days']], 'on_event' => 'bestaetigung', 'on_timeout' => 'ueberfaellig'],
+            ['id' => 'bestaetigung', 'type' => 'action', 'params' => ['kind' => 'message', 'channel' => 'mail', 'subject' => 'Zahlung erhalten', 'body' => 'Alte Workflow-Dankmail', 'stop_on_reply' => false], 'next' => 'ende'],
+            ['id' => 'ueberfaellig', 'type' => 'action', 'params' => ['kind' => 'message', 'channel' => 'mail', 'subject' => 'Offene Rate', 'body' => 'Alter Workflow-Mahnknoten', 'stop_on_reply' => false], 'next' => 'ende'],
+            ['id' => 'ende', 'type' => 'end', 'params' => []],
+        ],
+    ];
+    $definition = WorkflowDefinition::create([
+        'key' => 'zahlungen',
+        'name' => 'Zahlungen',
+        'mode' => WorkflowMode::Automatic,
+        'source_template_key' => 'zahlungen',
+        'source_template_version' => 2,
+    ]);
+    $version = $definition->versions()->create([
+        'version' => 1,
+        'status' => WorkflowVersionStatus::Published,
+        'graph' => $legacyGraph,
+        'source_template_version' => 2,
+        'validated_at' => now(),
+        'published_at' => now(),
+    ]);
+    $run = WorkflowRun::create([
+        'workflow_definition_id' => $definition->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => $project->id,
+        'status' => WorkflowRunStatus::Waiting,
+        'current_node_id' => 'bezahlt',
+        'wait_event' => ['event' => 'payment_received', 'since' => now()->subMinute()->utc()->toIso8601String()],
+        'dedupe_key' => 'v3-legacy-run',
+    ]);
+
+    // Partial payment 15000 with send_thanks = true -> 1 thank-you mail with received (150,00 €) and open remaining (240,00 €).
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 15_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'transfer',
+            'expected_remaining' => 39_000,
+            'send_thanks' => true,
+        ])
+        ->assertRedirect();
+
+    Notification::assertSentToTimes($contact, PaymentThankYouMail::class, 1);
+    Notification::assertSentTo($contact, PaymentThankYouMail::class, function (PaymentThankYouMail $mail) use ($contact) {
+        $html = (string) $mail->toMail($contact)->render();
+
+        return str_contains($html, '150,00') && str_contains($html, '240,00');
+    });
+
+    // Full rest payment 24000 with send_thanks = true + delivering PaymentReceived workflow event -> still no 2nd mail from workflow bestaetigung!
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 24_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'transfer',
+            'expected_remaining' => 24_000,
+            'send_thanks' => true,
+        ])
+        ->assertRedirect();
+
+    foreach (WorkflowEvent::query()->where('type', WorkflowEventType::PaymentReceived)->whereNull('dispatched_at')->get() as $event) {
+        app(DeliverWorkflowEvent::class)($event);
+    }
+
+    Notification::assertSentToTimes($contact, PaymentThankYouMail::class, 2);
+    Notification::assertNotSentTo($contact, AutomationReminder::class);
+
+    // Legacy timeout Mahnknoten ueberfaellig must also send zero mails.
+    $dunningRun = WorkflowRun::create([
+        'workflow_definition_id' => $definition->id,
+        'workflow_version_id' => $version->id,
+        'case_id' => $project->id,
+        'status' => WorkflowRunStatus::Running,
+        'current_node_id' => 'ueberfaellig',
+        'dedupe_key' => 'v3-legacy-dunning',
+    ]);
+    app(AdvanceWorkflowRun::class)($dunningRun);
+    Notification::assertNotSentTo($contact, AutomationReminder::class);
+});
+
+// 816-Altbestand: alter Zähler client_reminders_sent darf allein nie die 2. Mail auslösen oder alte Entwürfe löschen
+it('816-Altbestand: never triggers 2nd reminder from legacy client_reminders_sent alone, creates no new drafts, and keeps existing drafts intact', function () {
+    Notification::fake();
+    [, $contact, , [$rate]] = setup816Invoice([39_000], dueDaysOffset: -20);
+
+    $rate->update([
+        'overdue_notified_at' => now()->subDays(18),
+        'client_reminders_sent' => 2,
+        'first_reminder_sent_at' => null,
+    ]);
+
+    $existingDraft = AutomationRun::query()->create([
+        'idempotency_key' => hash('sha256', 'altbestand-draft'),
+        'anchorable_type' => $rate->getMorphClass(),
+        'anchorable_id' => $rate->getKey(),
+        'fired_at' => now()->subDays(10),
+        'status' => AutomationRunStatus::AwaitingApproval,
+        'subject' => 'Bestehender Entwurf',
+        'body' => 'Bleibt erhalten',
+        'contact_ids' => [$contact->id],
+    ]);
+
+    app(DraftPaymentReminders::class)();
+
+    Notification::assertNothingSent();
+    expect($rate->fresh()->second_reminder_sent_at)->toBeNull()
+        ->and($rate->fresh()->reminder_escalated_at)->toBeNull()
+        ->and(AutomationRun::count())->toBe(1)
+        ->and($existingDraft->fresh()->status)->toBe(AutomationRunStatus::AwaitingApproval);
+});
+
+// 816-Doppelklick & paralleler Tageslauf
+it('816-Concurrency: guards against double-click on 1st reminder and repeated daily runs on 2nd reminder', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, $contact, $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    // Double-click with same token AND second request without token.
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", [
+            'subject' => 'Erinnerung',
+            'message' => 'Bitte zahlen.',
+            'send_token' => 'dup-token',
+        ])
+        ->assertOk();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", [
+            'subject' => 'Erinnerung',
+            'message' => 'Bitte zahlen.',
+            'send_token' => 'dup-token',
+        ])
+        ->assertOk();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", [
+            'subject' => 'Erinnerung',
+            'message' => 'Bitte zahlen.',
+        ])
+        ->assertOk();
+
+    Notification::assertSentToTimes($contact, PaymentReminderMail::class, 1);
+
+    // Day 7: two back-to-back daily runs send only ONE 2nd reminder.
+    $this->travel(7)->days();
+    app(DraftPaymentReminders::class)();
+    app(DraftPaymentReminders::class)();
+
+    Notification::assertSentToTimes($contact, PaymentReminderMail::class, 2);
+});
+
+// 816-SMTP-Fehler: Rollback bei 1. und 2. Erinnerung
+it('816-SMTP-Fehler: rolls back reminder markers and draft status on SMTP failure so retry succeeds', function () {
+    Exceptions::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, $contact, $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    $draft = AutomationRun::query()->create([
+        'idempotency_key' => hash('sha256', 'smtp-draft'),
+        'anchorable_type' => $rate->getMorphClass(),
+        'anchorable_id' => $rate->getKey(),
+        'fired_at' => now()->subDay(),
+        'status' => AutomationRunStatus::AwaitingApproval,
+        'subject' => 'Entwurf',
+        'body' => 'Text',
+        'contact_ids' => [$contact->id],
+    ]);
+
+    $this->mock(NotificationService::class, function ($mock) {
+        $mock->shouldReceive('sendNow')->andThrow(new RuntimeException('SMTP connection refused'));
+    });
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", [
+            'subject' => 'Erinnerung',
+            'message' => 'Text',
+            'send_token' => 'smtp-tok-1',
+        ])
+        ->assertStatus(422);
+
+    expect($rate->fresh()->first_reminder_sent_at)->toBeNull()
+        ->and($rate->fresh()->last_reminded_at)->toBeNull()
+        ->and($draft->fresh()->status)->toBe(AutomationRunStatus::AwaitingApproval);
+
+    // Now simulate SMTP failure on 2nd reminder for rate 1 while rate 2 succeeds.
+    [, $contact2, , [$rate2]] = setup816Invoice([20_000]);
+    $rate->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+    $rate2->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+
+    $sentTo = [];
+    $this->mock(NotificationService::class, function ($mock) use ($contact, &$sentTo) {
+        $mock->shouldReceive('sendNow')->andReturnUsing(function ($recipient) use ($contact, &$sentTo) {
+            if ($recipient->is($contact)) {
+                throw new RuntimeException('SMTP transient error');
+            }
+            $sentTo[] = $recipient->id;
+        });
+    });
+
+    app(DraftPaymentReminders::class)();
+
+    expect($rate->fresh()->second_reminder_sent_at)->toBeNull()
+        ->and($rate2->fresh()->second_reminder_sent_at)->not->toBeNull()
+        ->and($sentTo)->toBe([$contact2->id]);
+});
+
+// 816-Storno: stornierte Rechnung lehnt Erinnerung und Zahlung ab und löst keine 2. Mail / Eskalation aus
+it('816-Storno: blocks manual reminder and payment and skips 2nd reminder and escalation on cancelled invoice', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, , $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    $rate->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+    app(CancelInvoice::class)($invoice->fresh(), CancellationKind::Void, 'Storno Test', $admin);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", ['subject' => 'Erinnerung', 'message' => 'Text'])
+        ->assertStatus(422);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 39_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'transfer',
+            'expected_remaining' => 39_000,
+        ])
+        ->assertStatus(422);
+
+    app(DraftPaymentReminders::class)();
+    Notification::assertNothingSent();
+    expect($rate->fresh()->second_reminder_sent_at)->toBeNull()
+        ->and($rate->fresh()->reminder_escalated_at)->toBeNull();
+});
+
+// 816-SEPA: laufende SEPA-Zahlung sperrt manuelle Erinnerung, manuelle Zahlung und 2. Erinnerung
+it('816-SEPA: blocks manual reminder, manual payment, and automatic 2nd reminder while async SEPA Stripe payment is processing', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, , $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_816_sepa', 'open', 'unpaid', 39_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    stripeWebhook816('checkout.session.completed', 'cs_816_sepa', 39_000, 'pi_816_sepa', 'unpaid');
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", ['subject' => 'Erinnerung', 'message' => 'Text'])
+        ->assertStatus(422);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 39_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'transfer',
+            'expected_remaining' => 39_000,
+        ])
+        ->assertStatus(422);
+
+    $rate->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+    app(DraftPaymentReminders::class)();
+    Notification::assertNothingSent();
+    expect($rate->fresh()->second_reminder_sent_at)->toBeNull();
+});
+
+// 816-DSGVO: gelöschter Kontakt -> keine Erinnerung (422), keine 2. Mail, Zahlung buchbar aber ohne Dankmail
+it('816-DSGVO: refuses reminder and sends zero mails for DSGVO-erased contact while still allowing manual payment booking', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, $contact, $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    $contact->forceFill(['dsgvo_erased_at' => now(), 'email' => null])->save();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", ['subject' => 'Erinnerung', 'message' => 'Text'])
+        ->assertStatus(422);
+
+    expect($rate->fresh()->first_reminder_sent_at)->toBeNull();
+
+    // Even if first_reminder_sent_at was set before erasure, 2nd reminder sends zero mails.
+    $rate->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+    app(DraftPaymentReminders::class)();
+    Notification::assertNothingSent();
+    expect($rate->fresh()->second_reminder_sent_at)->toBeNull();
+
+    // Payment booking still succeeds, and send_thanks = true sends zero mails to erased contact.
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'amount' => 39_000,
+            'paid_on' => today()->toDateString(),
+            'method' => 'transfer',
+            'expected_remaining' => 39_000,
+            'send_thanks' => true,
+        ])
+        ->assertRedirect();
+
+    expect($rate->fresh()->status)->toBe(PaymentInstallmentStatus::Paid);
+    Notification::assertNothingSentTo($contact);
+    Notification::assertNotSentTo($contact, PaymentThankYouMail::class);
+});
+
+// 816-Data: InvoiceRowData & ReadInvoiceReminders expose 2-stage reminder state cleanly
+it('816-Data: exposes 2-stage reminder status in InvoiceRowData and ReadInvoiceReminders without duplicate entries', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [, , $invoice, [$rate]] = setup816Invoice([39_000]);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", [
+            'subject' => 'Erinnerung',
+            'message' => 'Bitte zahlen.',
+        ])
+        ->assertOk();
+
+    $studioToday = now(StudioSettings::current()->localTimezone())->startOfDay();
+    $row = InvoiceRowData::fromModel($invoice->fresh(['installments', 'creditNotes', 'contact', 'case', 'views']));
+    expect($row->firstReminderSentAt)->not->toBeNull()
+        ->and($row->nextReminderOn)->toBe($studioToday->copy()->addDays(7)->toDateString())
+        ->and($row->escalateOn)->toBe($studioToday->copy()->addDays(14)->toDateString())
+        ->and($row->reminderPausedAt)->toBeNull();
+
+    $timeline = app(ReadInvoiceReminders::class)($invoice->fresh('installments'));
+    expect(collect($timeline)->where('kind', 'reminded')->count())->toBe(1);
+});

@@ -402,6 +402,14 @@ class AdvanceWorkflowRun
             return $node['next'];
         }
 
+        // AURIC-816: two-stage reminders and the payment thank-you mail replace the legacy zahlungen dunning and confirmation nodes in already-published graphs.
+        if (in_array($node['id'], ['bestaetigung', 'klaeren', 'ueberfaellig'], true)
+            && ($run->definition->source_template_key === 'zahlungen' || $run->definition->key === 'zahlungen')) {
+            $run->log($node['id'], WorkflowStepResult::Skipped, WorkflowReason::StepOff, $channel, $effectKey);
+
+            return $node['next'];
+        }
+
         $reply = ($params['stop_on_reply'] ?? false) && ! $this->answersReply($run, $node['id'])
             ? $this->conditions->reply($case, $run->created_at)
             : null;

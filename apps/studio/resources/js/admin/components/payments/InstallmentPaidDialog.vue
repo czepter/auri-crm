@@ -1,25 +1,21 @@
 <script setup lang="ts">
-/*
- * #414. Der Betrag steht auf dem offenen Rest, weil das die Buchung ist, die
- * ein Überweisungseingang fast immer auslöst. Bleibt er darunter, geht die
- * Rate auf `partial` und der Rest steht beim nächsten Mal hier.
- */
 import { computed, nextTick, onUnmounted, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { toast } from 'vue-sonner'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
+import { Checkbox } from '@/ui/checkbox'
 import {
-  Dialog,
-  DialogBody,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/ui/dialog'
+  SlideOver,
+  SlideOverBody,
+  SlideOverClose,
+  SlideOverContent,
+  SlideOverDescription,
+  SlideOverFooter,
+  SlideOverHeader,
+  SlideOverTitle,
+  SlideOverTrigger,
+} from '@/ui/slide-over'
 import { DatePicker } from '@/ui/date-picker'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
@@ -28,17 +24,56 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
 import { isoDate, isPriorYear } from '@/admin/lib/dates'
 
-const props = defineProps<{ installmentId: string; subject: string; recipient?: string | null; remaining: number; primary?: boolean; triggerClass?: string; bare?: boolean }>()
+const props = defineProps<{
+  installmentId?: string
+  invoiceId?: string
+  subject: string
+  recipient?: string | null
+  recipientEmail?: string | null
+  mailBlocker?: string | null
+  remaining: number
+  imported?: boolean
+  primary?: boolean
+  triggerClass?: string
+  bare?: boolean
+}>()
 
 const open = defineModel<boolean>('open', { default: false })
 const { t } = useI18n()
+
+const canSendThanks = computed(() => !props.imported && !!props.recipientEmail && !props.mailBlocker)
+const showThanksSection = computed(() => !props.imported && (!!props.recipientEmail || !!props.mailBlocker))
+
 const form = useForm({
   amount: centsToEuros(props.remaining),
   paid_on: isoDate(new Date()),
   method: 'transfer',
   reference: '',
+  send_thanks: canSendThanks.value,
 })
+
 const installmentError = computed(() => (form.errors as Record<string, string | undefined>).installment)
+const parsedAmount = computed(() => {
+  const cents = eurosToCents(form.amount)
+  return cents !== null && !Number.isNaN(cents) ? cents : null
+})
+const isPartial = computed(() => parsedAmount.value !== null && parsedAmount.value > 0 && parsedAmount.value < props.remaining)
+const remainingAfter = computed(() => (parsedAmount.value !== null ? Math.max(0, props.remaining - parsedAmount.value) : 0))
+
+const thanksHint = computed(() => {
+  if (props.mailBlocker) return props.mailBlocker
+  if (!form.send_thanks) return t('payments.markPaidNoMail')
+  const who = props.recipient || props.recipientEmail || ''
+  if (isPartial.value && parsedAmount.value !== null) {
+    return t('payments.markPaidThanksPartial', {
+      recipient: who,
+      paid: formatEuros(parsedAmount.value),
+      remaining: formatEuros(remainingAfter.value),
+    })
+  }
+  return t('payments.markPaidThanksTo', { recipient: who })
+})
+
 let expectedRemaining = props.remaining
 let unmounted = false
 
@@ -50,6 +85,7 @@ watch(open, (isOpen) => {
   if (!isOpen) return
   expectedRemaining = props.remaining
   form.amount = centsToEuros(props.remaining)
+  form.send_thanks = canSendThanks.value
   form.clearErrors()
 })
 
@@ -63,9 +99,18 @@ function submit() {
 
   form.clearErrors('amount')
 
+  const endpoint = props.invoiceId
+    ? `/rechnungen/${props.invoiceId}/zahlung`
+    : `/raten/${props.installmentId}/bezahlt`
+
   form
-    .transform((data) => ({ ...data, amount, expected_remaining: expectedRemaining }))
-    .post(`/raten/${props.installmentId}/bezahlt`, {
+    .transform((data) => ({
+      ...data,
+      amount,
+      expected_remaining: expectedRemaining,
+      send_thanks: canSendThanks.value ? Boolean(data.send_thanks) : false,
+    }))
+    .post(endpoint, {
       preserveScroll: true,
       onSuccess: () => {
         form.reset()
@@ -93,18 +138,18 @@ function submit() {
 </script>
 
 <template>
-  <Dialog v-model:open="open">
-    <DialogTrigger v-if="!bare" as-child>
+  <SlideOver v-model:open="open">
+    <SlideOverTrigger v-if="!bare" as-child>
       <Button :variant="primary ? 'default' : 'outline'" type="button" :class="triggerClass">{{ $t('payments.markPaid') }}</Button>
-    </DialogTrigger>
+    </SlideOverTrigger>
 
-    <DialogContent>
-      <DialogHeader>
-        <DialogTitle>{{ $t('payments.markPaidTitle', { subject }) }}</DialogTitle>
-        <DialogDescription>{{ [recipient, formatEuros(remaining)].filter(Boolean).join(' · ') }}</DialogDescription>
-      </DialogHeader>
+    <SlideOverContent width="md">
+      <SlideOverHeader>
+        <SlideOverTitle>{{ $t('payments.markPaidTitle') }}</SlideOverTitle>
+        <SlideOverDescription>{{ [subject, recipient, formatEuros(remaining)].filter(Boolean).join(', ') }}</SlideOverDescription>
+      </SlideOverHeader>
 
-      <DialogBody>
+      <SlideOverBody>
         <form id="installment-paid-form" class="grid gap-4" @submit.prevent="submit">
           <Field v-slot="{ id }" :label="$t('payments.markPaidAmount')" :error="form.errors.amount">
             <InputGroup>
@@ -134,8 +179,8 @@ function submit() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="transfer">{{ $t('payments.markPaidMethodTransfer') }}</SelectItem>
-                <SelectItem value="stripe">{{ $t('payments.markPaidMethodStripe') }}</SelectItem>
-                <SelectItem value="manual">{{ $t('payments.markPaidMethodManual') }}</SelectItem>
+                <SelectItem value="cash">{{ $t('payments.markPaidMethodCash') }}</SelectItem>
+                <SelectItem value="paypal">{{ $t('payments.markPaidMethodPaypal') }}</SelectItem>
               </SelectContent>
             </Select>
           </Field>
@@ -144,18 +189,35 @@ function submit() {
             <Input :id="id" v-model="form.reference" type="text" />
           </Field>
 
-          <p v-if="installmentError" class="text-small text-destructive">{{ installmentError }}</p>
-        </form>
-      </DialogBody>
+          <label
+            v-if="showThanksSection"
+            class="flex cursor-pointer items-start gap-4 rounded-[var(--r)] border border-border p-4"
+            :class="!canSendThanks && 'cursor-default opacity-60'"
+          >
+            <Checkbox
+              :model-value="canSendThanks && form.send_thanks"
+              :disabled="!canSendThanks"
+              class="mt-1"
+              @update:model-value="(value) => (form.send_thanks = value === true)"
+            />
+            <span class="flex min-w-0 flex-1 flex-col gap-1">
+              <span class="text-body font-semibold text-foreground">{{ $t('payments.markPaidThanks') }}</span>
+              <span class="text-small text-ink-2">{{ thanksHint }}</span>
+            </span>
+          </label>
 
-      <DialogFooter>
-        <Button class="ml-auto" type="submit" form="installment-paid-form" :disabled="form.processing" :state="form.processing ? 'loading' : 'idle'">
-          {{ $t('payments.markPaidSubmit') }}
-        </Button>
-        <DialogClose as-child>
+          <p v-if="installmentError" role="alert" class="m-0 text-small text-destructive">{{ installmentError }}</p>
+        </form>
+      </SlideOverBody>
+
+      <SlideOverFooter>
+        <SlideOverClose as-child>
           <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>
-        </DialogClose>
-      </DialogFooter>
-    </DialogContent>
-  </Dialog>
+        </SlideOverClose>
+        <Button type="submit" form="installment-paid-form" :disabled="form.processing" :state="form.processing ? 'loading' : 'idle'">
+          {{ isPartial ? $t('payments.markPaidPartialSubmit') : $t('payments.markPaidSubmit') }}
+        </Button>
+      </SlideOverFooter>
+    </SlideOverContent>
+  </SlideOver>
 </template>

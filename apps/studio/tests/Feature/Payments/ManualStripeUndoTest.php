@@ -5,6 +5,7 @@ use App\Enums\StaffRole;
 use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
+use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
@@ -43,20 +44,20 @@ beforeEach(function () {
 
 afterEach(fn () => ApiRequestor::setHttpClient(null));
 
-it('allows undoing and re-recording a manually recorded Stripe payment from Studio, API and MCP', function (string $channel) {
+it('rejects manual method=stripe from Studio, API and MCP while keeping unbacked settled_via=stripe rows undoable and re-recordable via transfer', function (string $channel) {
     $installment = invoiceablePlan();
     $invoice = app(IssueInvoice::class)($installment)->fresh();
     $admin = staffMember(StaffRole::Admin);
 
     if ($channel === 'studio') {
         $this->actingAs($admin, 'staff')
-            ->post("/raten/{$installment->public_id}/bezahlt", [
+            ->postJson("/raten/{$installment->public_id}/bezahlt", [
                 'paid_on' => '2026-08-10',
                 'method' => 'stripe',
                 'reference' => 'MAN-STRIPE-1',
             ])
-            ->assertRedirect()
-            ->assertSessionHasNoErrors();
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('method');
     } elseif ($channel === 'api') {
         useSurface(Surface::API);
         $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
@@ -68,7 +69,8 @@ it('allows undoing and re-recording a manually recorded Stripe payment from Stud
                 'method' => 'stripe',
                 'reference' => 'MAN-STRIPE-1',
             ])
-            ->assertOk();
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('method');
         useSurface(Surface::ADMIN);
     } else {
         useSurface(Surface::API);
@@ -81,16 +83,25 @@ it('allows undoing and re-recording a manually recorded Stripe payment from Stud
             'paid_on' => '2026-08-10',
             'method' => 'stripe',
             'reference' => 'MAN-STRIPE-1',
-        ])->assertOk();
+        ])->assertHasErrors();
         useSurface(Surface::ADMIN);
     }
+
+    // Pre-existing unbacked settled_via=stripe row remains undoable and re-recordable via transfer.
+    $installment->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => '2026-08-10',
+        'paid_amount' => $installment->amount,
+        'payment_reference' => 'MAN-STRIPE-1',
+    ]);
 
     expect($installment->fresh()->settled_via)->toBe(SettledVia::Stripe)
         ->and($installment->fresh()->isStripeCheckoutSettled())->toBeFalse()
         ->and(UndoInstallmentPayment::allowed($installment->fresh()))->toBeTrue()
         ->and(InvoiceDetailData::fromModel($invoice->fresh())->undoablePaymentId)->toBe($installment->public_id);
 
-    // Undo and re-record with a corrected date.
+    // Undo and re-record with transfer and a corrected date.
     $this->actingAs($admin, 'staff')
         ->delete("/raten/{$installment->public_id}/bezahlt")
         ->assertRedirect()
@@ -102,14 +113,14 @@ it('allows undoing and re-recording a manually recorded Stripe payment from Stud
     $this->actingAs($admin, 'staff')
         ->post("/raten/{$installment->public_id}/bezahlt", [
             'paid_on' => '2026-08-14',
-            'method' => 'stripe',
-            'reference' => 'MAN-STRIPE-2',
+            'method' => 'transfer',
+            'reference' => 'UEB-2',
         ])
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
     expect($installment->fresh()->paid_on?->toDateString())->toBe('2026-08-14')
-        ->and($installment->fresh()->payment_reference)->toBe('MAN-STRIPE-2');
+        ->and($installment->fresh()->payment_reference)->toBe('UEB-2');
 })->with(['studio', 'api', 'mcp']);
 
 it('keeps genuine Stripe Checkout locked while allowing undo and credit note without Stripe API on manual Stripe across Schlussrechnung, Storno, Teilzahlung, §19/USt and two quotes', function (string $vatMode) {
@@ -143,12 +154,12 @@ it('keeps genuine Stripe Checkout locked while allowing undo and credit note wit
 
     // Genuine Stripe Checkout on rCheckout -> locked.
     app(MarkInstallmentPaid::class)($rCheckout->fresh(), SettledVia::Stripe, '2026-08-10', 'pi_live_800', checkoutSessionId: 'cs_live_800');
-    // Manual Stripe partial on rPartial -> undoable.
-    app(MarkInstallmentPaid::class)($rPartial->fresh(), SettledVia::Stripe, '2026-08-11', 'MAN-PART', amount: 15_000);
-    // Manual Stripe full on Schlussrechnung rFinal -> undoable and re-recordable.
-    app(MarkInstallmentPaid::class)($rFinal->fresh(), SettledVia::Stripe, '2026-08-12', 'MAN-FINAL');
-    // Manual Stripe on quote B rate -> undoable then Storno possible.
-    app(MarkInstallmentPaid::class)($rQuoteB->fresh(), SettledVia::Stripe, '2026-08-12', 'MAN-B');
+    // Manual partial transfer on rPartial -> undoable.
+    app(MarkInstallmentPaid::class)($rPartial->fresh(), SettledVia::Transfer, '2026-08-11', 'MAN-PART', amount: 15_000);
+    // Manual full transfer on Schlussrechnung rFinal -> undoable and re-recordable.
+    app(MarkInstallmentPaid::class)($rFinal->fresh(), SettledVia::Transfer, '2026-08-12', 'MAN-FINAL');
+    // Manual transfer on quote B rate -> undoable then Storno possible.
+    app(MarkInstallmentPaid::class)($rQuoteB->fresh(), SettledVia::Transfer, '2026-08-12', 'MAN-B');
 
     $admin = staffMember(StaffRole::Admin);
 
@@ -159,7 +170,7 @@ it('keeps genuine Stripe Checkout locked while allowing undo and credit note wit
         ->assertSessionHasErrors('installment');
     expect($rCheckout->fresh()->status)->toBe(PaymentInstallmentStatus::Paid);
 
-    // Undo partial manual Stripe, undo + Storno quote B manual Stripe, undo + re-record Schlussrechnung with new date.
+    // Undo partial manual payment, undo + Storno quote B payment, undo + re-record Schlussrechnung with new date.
     $this->actingAs($admin, 'staff')->delete("/raten/{$rPartial->public_id}/bezahlt")->assertSessionHasNoErrors();
     $this->actingAs($admin, 'staff')->delete("/raten/{$rQuoteB->public_id}/bezahlt")->assertSessionHasNoErrors();
     app(CancelInvoice::class)($invQuoteB->fresh(), CancellationKind::Void, 'Entfällt');
@@ -167,7 +178,7 @@ it('keeps genuine Stripe Checkout locked while allowing undo and credit note wit
     $this->actingAs($admin, 'staff')->delete("/raten/{$rFinal->public_id}/bezahlt")->assertSessionHasNoErrors();
     $this->actingAs($admin, 'staff')->post("/raten/{$rFinal->public_id}/bezahlt", [
         'paid_on' => '2026-08-18',
-        'method' => 'stripe',
+        'method' => 'transfer',
         'reference' => 'MAN-FINAL-2',
     ])->assertSessionHasNoErrors();
 
@@ -234,25 +245,73 @@ it('backfills only provably genuine legacy Stripe Checkout settlements and leave
         ['status' => 200, 'body' => ['id' => $id, 'object' => 'checkout.session', 'status' => 'expired', 'payment_status' => 'unpaid']],
     ];
 
-    // 1. Genuine pre-v0.28.0 Checkout payment: paid via MarkInstallmentPaid without actor (no settlement row yet).
-    $legacy->update(['stripe_checkout_session_id' => 'cs_legacy_800']);
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient($expireResponses('cs_legacy_800')));
-    app(MarkInstallmentPaid::class)($legacy->fresh(), SettledVia::Stripe, '2026-08-01', 'pi_legacy_800');
+    // 1. Genuine pre-v0.28.0 Checkout payment: paid without actor (no settlement row yet).
+    $legacy->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => '2026-08-01',
+        'paid_amount' => $legacy->amount,
+        'payment_reference' => 'pi_legacy_800',
+        'stripe_checkout_session_id' => 'cs_legacy_800',
+    ]);
+    AuditLog::create([
+        'tenant_id' => $legacy->tenant_id,
+        'event' => 'payment_installment.paid',
+        'actor_id' => null,
+        'subject' => $legacy->public_id,
+        'context' => ['method' => 'stripe', 'reference' => 'pi_legacy_800'],
+    ]);
 
-    // 2. Open Checkout session + manual partial Stripe booking before update.
-    $openPartial->update(['stripe_checkout_session_id' => 'cs_open_partial']);
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient($expireResponses('cs_open_partial')));
-    app(MarkInstallmentPaid::class)($openPartial->fresh(), SettledVia::Stripe, '2026-08-02', 'MAN-PART', actor: $admin, amount: 10_000);
+    // 2. Open Checkout session + historical manual partial Stripe row before update.
+    $openPartial->update([
+        'status' => PaymentInstallmentStatus::Partial,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => '2026-08-02',
+        'paid_amount' => 10_000,
+        'payment_reference' => 'MAN-PART',
+        'stripe_checkout_session_id' => 'cs_open_partial',
+    ]);
+    AuditLog::create([
+        'tenant_id' => $openPartial->tenant_id,
+        'event' => 'payment_installment.paid',
+        'actor_id' => $admin->id,
+        'subject' => $openPartial->public_id,
+        'context' => ['method' => 'stripe', 'reference' => 'MAN-PART'],
+    ]);
 
-    // 3. Open Checkout session + manual full Stripe booking with non-pi reference.
-    $openManualFull->update(['stripe_checkout_session_id' => 'cs_open_manual']);
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient($expireResponses('cs_open_manual')));
-    app(MarkInstallmentPaid::class)($openManualFull->fresh(), SettledVia::Stripe, '2026-08-02', 'MAN-FULL', actor: $admin);
+    // 3. Open Checkout session + historical manual full Stripe row with non-pi reference.
+    $openManualFull->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => '2026-08-02',
+        'paid_amount' => $openManualFull->amount,
+        'payment_reference' => 'MAN-FULL',
+        'stripe_checkout_session_id' => 'cs_open_manual',
+    ]);
+    AuditLog::create([
+        'tenant_id' => $openManualFull->tenant_id,
+        'event' => 'payment_installment.paid',
+        'actor_id' => $admin->id,
+        'subject' => $openManualFull->public_id,
+        'context' => ['method' => 'stripe', 'reference' => 'MAN-FULL'],
+    ]);
 
-    // 4. Open Checkout session + manual full Stripe booking where staff typed a pi_ string.
-    $openStaffPi->update(['stripe_checkout_session_id' => 'cs_open_staff_pi']);
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient($expireResponses('cs_open_staff_pi')));
-    app(MarkInstallmentPaid::class)($openStaffPi->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_typed_by_staff', actor: $admin);
+    // 4. Open Checkout session + historical manual full Stripe row where staff typed a pi_ string.
+    $openStaffPi->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => '2026-08-02',
+        'paid_amount' => $openStaffPi->amount,
+        'payment_reference' => 'pi_typed_by_staff',
+        'stripe_checkout_session_id' => 'cs_open_staff_pi',
+    ]);
+    AuditLog::create([
+        'tenant_id' => $openStaffPi->tenant_id,
+        'event' => 'payment_installment.paid',
+        'actor_id' => $admin->id,
+        'subject' => $openStaffPi->public_id,
+        'context' => ['method' => 'stripe', 'reference' => 'pi_typed_by_staff'],
+    ]);
 
     $migration = require database_path('migrations/2026_12_28_110000_backfill_legacy_stripe_checkout_settlements.php');
     $migration->up();
@@ -312,19 +371,28 @@ it('does not backfill a manual Stripe booking recorded via machine ApiToken with
     auric444cQuote($project, 100_000, 1900);
     $plan = app(CreatePaymentPlan::class)($project, 60_000, ['2026-09-01']);
     $rate = $plan->installments()->sole();
-    $rate->update(['stripe_checkout_session_id' => 'cs_open_machine_token']);
-
-    useSurface(Surface::API);
-    $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
-    $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'machine-pi-ref-1')
-        ->postJson("/api/payment-installments/{$rate->public_id}/paid", [
-            'paid_on' => '2026-08-10',
-            'method' => 'stripe',
-            'reference' => 'pi_manual_via_machine_token',
-        ])
-        ->assertOk();
-    useSurface(Surface::ADMIN);
+    $rate->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => '2026-08-10',
+        'paid_amount' => $rate->amount,
+        'payment_reference' => 'pi_manual_via_machine_token',
+        'stripe_checkout_session_id' => 'cs_open_machine_token',
+    ]);
+    AuditLog::create([
+        'tenant_id' => $rate->tenant_id,
+        'event' => 'payment_installment.paid',
+        'actor_id' => null,
+        'subject' => $rate->public_id,
+        'context' => ['method' => 'stripe', 'reference' => 'pi_manual_via_machine_token'],
+    ]);
+    AuditLog::create([
+        'tenant_id' => $rate->tenant_id,
+        'event' => 'api_token.call',
+        'actor_id' => null,
+        'subject' => 'machine-token',
+        'context' => ['method' => 'POST', 'path' => "api/payment-installments/{$rate->public_id}/paid"],
+    ]);
 
     $migration = require database_path('migrations/2026_12_28_110000_backfill_legacy_stripe_checkout_settlements.php');
     $migration->up();
@@ -347,7 +415,7 @@ it('exposes undoable in studio plan data and lets studio undo and redate an unin
             ->withHeader('Idempotency-Key', 'auric-800-uninvoiced-api')
             ->postJson("/api/payment-installments/{$installment->public_id}/paid", [
                 'paid_on' => '2026-08-10',
-                'method' => 'stripe',
+                'method' => 'transfer',
                 'reference' => 'API-UNINV',
             ])
             ->assertOk();
@@ -357,7 +425,7 @@ it('exposes undoable in studio plan data and lets studio undo and redate an unin
         CrmServer::tool($tool, [
             'installment' => $installment->public_id,
             'paid_on' => '2026-08-10',
-            'method' => 'stripe',
+            'method' => 'transfer',
             'reference' => 'MCP-UNINV',
         ])->assertOk();
     }
@@ -368,7 +436,7 @@ it('exposes undoable in studio plan data and lets studio undo and redate an unin
         ->firstWhere('id', $installment->public_id);
 
     expect($studioRate->invoiceId)->toBeNull()
-        ->and($studioRate->settledVia)->toBe('stripe')
+        ->and($studioRate->settledVia)->toBe('transfer')
         ->and($studioRate->undoable)->toBeTrue();
 
     $this->actingAs($admin, 'staff')
@@ -382,7 +450,7 @@ it('exposes undoable in studio plan data and lets studio undo and redate an unin
     $this->actingAs($admin, 'staff')
         ->post("/raten/{$installment->public_id}/bezahlt", [
             'paid_on' => '2026-08-15',
-            'method' => 'stripe',
+            'method' => 'transfer',
             'reference' => 'CORR-1',
         ])
         ->assertRedirect()

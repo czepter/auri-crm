@@ -132,7 +132,13 @@ it('exports every invoice when a rate was ticked before dates were stored, and l
 
 it('takes its own tick back and leaves recorded and Stripe payments alone', function (SettledVia $method) {
     [$project, $plan] = tickPlan();
-    app(MarkInstallmentPaid::class)(tickRow($plan, 0), $method, '2026-08-10', 'ref-1');
+    app(MarkInstallmentPaid::class)(
+        tickRow($plan, 0),
+        $method,
+        '2026-08-10',
+        'ref-1',
+        checkoutSessionId: $method === SettledVia::Stripe ? 'cs_tick_stripe_1' : null,
+    );
     tickInPlan($plan, [1 => 'paid'])->assertSessionHasNoErrors();
 
     tickInPlan($plan, [1 => 'scheduled'])->assertSessionHasNoErrors();

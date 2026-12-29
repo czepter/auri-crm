@@ -46,6 +46,8 @@ use App\Engagement\Data\ThreadData;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Data\InvoiceRowData;
+use App\Payments\Models\Invoice;
+use App\Payments\Screens\ReadInvoiceReminders;
 use App\Quotes\Actions\AcceptQuoteAndBook;
 use App\Quotes\Actions\ReadCaseQuote;
 use App\Quotes\Screens\ReadQuoteList;
@@ -517,11 +519,15 @@ class CaseController extends Controller
     {
         $this->authorize('managePaymentPlan', $case);
 
+        $invoices = $case->invoices()
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views'])
+            ->get();
+        $legacySent = ReadInvoiceReminders::legacySentMap($invoices);
+
         return Inertia::render('Projects/Invoices', [
             'header' => LiveUpdate::live($this->header($case)),
             'invoices' => LiveUpdate::live(InvoiceRowData::collect(
-                $case->invoices()->with(['installments', 'creditNotes', 'contact', 'case', 'views'])->get()
-                    ->map(InvoiceRowData::fromModel(...))
+                $invoices->map(fn (Invoice $invoice) => InvoiceRowData::fromModel($invoice, $legacySent))
             )),
         ]);
     }

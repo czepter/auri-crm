@@ -10891,7 +10891,13 @@
                                         "format": "date-time"
                                     },
                                     "method": {
-                                        "$ref": "#/components/schemas/SettledVia"
+                                        "type": "string",
+                                        "enum": [
+                                            "transfer",
+                                            "cash",
+                                            "paypal",
+                                            "manual"
+                                        ]
                                     },
                                     "reference": {
                                         "type": [
@@ -17516,16 +17522,6 @@
                 "type": "object",
                 "additionalProperties": {},
                 "title": "ServiceSuggestionData"
-            },
-            "SettledVia": {
-                "type": "string",
-                "description": "How an installment WAS settled, recorded once by App\\Payments\\Actions\\MarkInstallmentPaid \u2014 never how it is going to be. Nothing upstream ever asks \"how will this be paid\" and stores an answer in advance; the column this backs (payment_installments.settled_via) stays null until the moment a payment actually lands, whichever of these three ways it happened to arrive.\n",
-                "enum": [
-                    "stripe",
-                    "transfer",
-                    "manual"
-                ],
-                "title": "SettledVia"
             },
             "ShootReadData": {
                 "type": "object",

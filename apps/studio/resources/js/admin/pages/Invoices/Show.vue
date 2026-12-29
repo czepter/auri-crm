@@ -10,6 +10,7 @@ import Chip from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
+import InvoiceReminderDrawer from '@/admin/components/payments/InvoiceReminderDrawer.vue'
 import TickDateDialog from '@/admin/components/payments/TickDateDialog.vue'
 import InstallmentStornoDialog from '@/admin/components/payments/InstallmentStornoDialog.vue'
 import CreditNoteImportDialog from '@/admin/components/payments/CreditNoteImportDialog.vue'
@@ -51,7 +52,17 @@ const removeNote = (note: (typeof row.value.creditNotes)[number]) => {
   deleting.value = { url: `${noteUrl(note)}/hochgeladen`, kind: 'creditNote', number: note.number, hasFile: note.hasDocument }
 }
 
-const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/bezahlt`, { preserveScroll: true })
+const undoablePayments = computed(() =>
+  props.invoice.undoablePayments.length > 0
+    ? props.invoice.undoablePayments
+    : (props.invoice.undoablePaymentId
+        ? [{ id: props.invoice.undoablePaymentId, label: '', paidAmount: 0, paidOn: null }]
+        : []),
+)
+const undoInstallment = (id: string) => router.delete(`/raten/${id}/bezahlt`, { preserveScroll: true })
+const reminderOpen = ref(false)
+const paidOpen = ref(false)
+const remindable = computed(() => live.value && unpaid.value && !row.value.imported && !row.value.hasPendingStripePayment)
 </script>
 
 <template>
@@ -70,13 +81,32 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
             <Button v-if="live && unpaid && !row.imported" :as="Link" :variant="sendFirst ? 'default' : 'outline'" :href="`/rechnungen/${row.id}/versenden`">
               {{ $t(row.sentOn ? 'invoiceDetail.sendAgain' : 'invoicesOverview.send') }}
             </Button>
+            <Button
+              v-if="remindable && (row.status === 'overdue' || row.firstReminderSentAt || row.legacyReminded)"
+              :variant="row.status === 'overdue' && !row.firstReminderSentAt && !row.legacyReminded ? 'default' : 'outline'"
+              type="button"
+              @click="reminderOpen = true"
+            >
+              {{ row.firstReminderSentAt || row.legacyReminded ? $t('invoicesOverview.reminderStatus') : $t('invoicesOverview.remind') }}
+            </Button>
             <InstallmentPaidDialog
-              v-if="live && unpaid"
+              v-if="live && unpaid && !row.hasPendingStripePayment"
+              v-model:open="paidOpen"
+              :invoice-id="row.id"
               :installment-id="row.openInstallments[0].id"
               :subject="row.number"
-              :recipient="invoice.recipient"
-              :remaining="row.openInstallments[0].remaining"
-              :primary="!sendFirst"
+              :recipient="row.mailRecipientName ?? invoice.recipient"
+              :recipient-email="row.mailRecipientEmail"
+              :mail-blocker="row.mailBlocker"
+              :imported="row.imported"
+              :remaining="remaining"
+              :primary="!sendFirst && !(row.status === 'overdue' && !row.firstReminderSentAt && !row.legacyReminded)"
+            />
+            <InvoiceReminderDrawer
+              v-if="remindable"
+              v-model:open="reminderOpen"
+              :invoice="row"
+              @switch-to-payment="paidOpen = true"
             />
             <DropdownMenu v-if="row.imported && !row.creditNotes.some((note) => !note.imported)">
               <DropdownMenuTrigger as-child>
@@ -154,7 +184,7 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
               </dl>
             </section>
 
-            <template v-if="invoice.undoablePaymentId || invoice.undatedTickId || invoice.editableTicks.length" #status>
+            <template v-if="undoablePayments.length || invoice.undatedTickId || invoice.editableTicks.length" #status>
               <div class="flex flex-wrap items-center gap-2">
                 <template v-if="invoice.undatedTickId">
                   <Chip tone="warn">{{ $t('payments.tickUndated') }}</Chip>
@@ -167,7 +197,18 @@ const undo = () => router.delete(`/raten/${props.invoice.undoablePaymentId}/beza
                   :current-date="tick.paidOn"
                   :label="invoice.editableTicks.length > 1 ? $t('payments.tickDateEditFor', { label: tick.label }) : $t('payments.tickDateEdit')"
                 />
-                <Button v-if="invoice.undoablePaymentId" variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+                <Button v-if="undoablePayments.length === 1" variant="outline" type="button" @click="undoInstallment(undoablePayments[0].id)">{{ $t('common.undo') }}</Button>
+                <template v-else-if="undoablePayments.length > 1">
+                  <Button
+                    v-for="payment in undoablePayments"
+                    :key="payment.id"
+                    variant="outline"
+                    type="button"
+                    @click="undoInstallment(payment.id)"
+                  >
+                    {{ $t('payments.undoRate', { label: payment.label, amount: formatEuros(payment.paidAmount) }) }}
+                  </Button>
+                </template>
               </div>
             </template>
 

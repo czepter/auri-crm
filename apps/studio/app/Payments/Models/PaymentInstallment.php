@@ -42,6 +42,8 @@ class PaymentInstallment extends Model
         'payment_plan_id', 'amount', 'due_on', 'status', 'sort_order', 'title', 'note',
         'settled_via', 'paid_on', 'payment_reference', 'paid_amount', 'overdue_notified_at',
         'overdue_reason', 'overdue_reminders_sent', 'client_reminders_sent',
+        'first_reminder_sent_at', 'second_reminder_sent_at', 'last_reminded_at',
+        'reminder_automation_paused_at', 'reminder_escalated_at',
         'before_due_reminder_sent_at',
         'stripe_checkout_session_id',
         'invoice_id', 'cancelled_at', 'awaits_invoice', 'quote_id',
@@ -60,6 +62,11 @@ class PaymentInstallment extends Model
             'settled_via' => SettledVia::class,
             'paid_on' => 'date',
             'overdue_notified_at' => 'immutable_datetime',
+            'first_reminder_sent_at' => 'immutable_datetime',
+            'second_reminder_sent_at' => 'immutable_datetime',
+            'last_reminded_at' => 'immutable_datetime',
+            'reminder_automation_paused_at' => 'immutable_datetime',
+            'reminder_escalated_at' => 'immutable_datetime',
             'before_due_reminder_sent_at' => 'immutable_datetime',
             'overdue_reason' => OverdueReason::class,
             'cancelled_at' => 'immutable_datetime',
@@ -201,12 +208,18 @@ class PaymentInstallment extends Model
             : max(0, (int) $this->amount - (int) $this->paid_amount);
     }
 
+    /** Calendar date "today" in the studio's configured timezone, on the same midnight basis as date columns. */
+    public static function studioToday(): CarbonImmutable
+    {
+        return CarbonImmutable::parse(now(StudioSettings::current()->localTimezone())->toDateString());
+    }
+
     /** The one rule for "überfällig" in admin and portal: still owed, payable before today. */
     public function isLate(): bool
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
-            && $this->payableOn()->lt(today())
+            && $this->payableOn()->lt(self::studioToday())
             && ! $this->isCoveredByFreeInvoices();
     }
 
@@ -215,7 +228,7 @@ class PaymentInstallment extends Model
     {
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notAwaitingInvoice()
-            ->payable('<', today()->toDateString())
+            ->payable('<', self::studioToday()->toDateString())
             ->where(fn (Builder $rate) => $rate->whereNotNull('invoice_id')->orWhere(fn (Builder $open) => $open->notInvoiced()->notCoveredByFreeInvoices()));
     }
 
@@ -276,7 +289,7 @@ class PaymentInstallment extends Model
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! $this->isInvoiced()
-            && ! $this->due_on->gt(today())
+            && ! $this->due_on->gt(self::studioToday())
             && ! $this->isCoveredByFreeInvoices();
     }
 
@@ -285,7 +298,7 @@ class PaymentInstallment extends Model
     {
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notInvoiced()
-            ->whereDate('due_on', '<=', today()->toDateString());
+            ->whereDate('due_on', '<=', self::studioToday()->toDateString());
 
         $query->notCoveredByFreeInvoices();
     }
@@ -403,6 +416,45 @@ class PaymentInstallment extends Model
     public function isCancelled(): bool
     {
         return $this->cancelled_at !== null;
+    }
+
+    public function isReminderAutomationPaused(): bool
+    {
+        return $this->reminder_automation_paused_at !== null;
+    }
+
+    public function nextSecondReminderDate(?string $timezone = null): ?CarbonImmutable
+    {
+        if ($this->first_reminder_sent_at === null
+            || $this->second_reminder_sent_at !== null
+            || $this->reminder_automation_paused_at !== null
+            || $this->isCancelled()
+            || ! in_array($this->status, PaymentInstallmentStatus::open(), true)) {
+            return null;
+        }
+
+        $tz = $timezone ?? StudioSettings::current()->localTimezone();
+
+        return $this->first_reminder_sent_at->setTimezone($tz)->startOfDay()->addDays(7);
+    }
+
+    public function nextEscalationDate(?string $timezone = null): ?CarbonImmutable
+    {
+        if ($this->first_reminder_sent_at === null
+            || $this->reminder_escalated_at !== null
+            || $this->reminder_automation_paused_at !== null
+            || $this->isCancelled()
+            || ! in_array($this->status, PaymentInstallmentStatus::open(), true)) {
+            return null;
+        }
+
+        $tz = $timezone ?? StudioSettings::current()->localTimezone();
+
+        if ($this->second_reminder_sent_at !== null) {
+            return $this->second_reminder_sent_at->setTimezone($tz)->startOfDay()->addDays(7);
+        }
+
+        return $this->first_reminder_sent_at->setTimezone($tz)->startOfDay()->addDays(14);
     }
 
     /**

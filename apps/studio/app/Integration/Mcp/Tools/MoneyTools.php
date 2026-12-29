@@ -61,7 +61,7 @@ final class MoneyTools
                 schema: fn (JsonSchema $schema) => [
                     'installment' => $schema->string()->description('The payment installment public id')->required(),
                     'paid_on' => $schema->string()->description('YYYY-MM-DD, never in the future')->required(),
-                    'method' => $schema->string()->enum(['stripe', 'transfer', 'manual'])->required(),
+                    'method' => $schema->string()->enum(['transfer', 'cash', 'paypal', 'manual'])->required(),
                     'reference' => $schema->string()->max(255)->nullable(),
                     'amount' => $schema->integer()->min(1)->description('Cents; if given, must match the open remaining amount')->nullable(),
                     'expected_remaining' => $schema->integer()->min(0)->description('Cents; if given, rejects the call if the open remaining amount changed')->nullable(),
