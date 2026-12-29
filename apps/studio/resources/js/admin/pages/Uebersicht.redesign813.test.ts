@@ -298,4 +298,79 @@ describe('AURIC-813 Start in den Tag (Boards 30, 32, 33, 34, 35)', () => {
 
     app.unmount()
   })
+
+  it('gives each task checkbox a unique aria-label naming its task and renders thisWeek timed items without middot separators', async () => {
+    const taskA: App.Crm.Data.TaskRowData = {
+      id: 't-1',
+      title: 'Ablauf bestätigen',
+      description: null,
+      audience: 'internal',
+      dueOn: '2026-12-28',
+      isOverdue: false,
+      completedAt: null,
+      assignee: null,
+      projectId: 'p-1',
+      projectName: 'Meier & Kowalski',
+      contactId: null,
+      contactName: null,
+      blockedById: null,
+      blockedByTitle: null,
+      blocked: false,
+    }
+    const taskB: App.Crm.Data.TaskRowData = {
+      ...taskA,
+      id: 't-2',
+      title: 'Crew-Briefing verschicken',
+    }
+
+    const { root, app } = mountPage({
+      today: '2026-12-28',
+      hour: 9,
+      firstName: 'Christian',
+      state: 'no_shoot',
+      kpis: null,
+      day: { todayShoots: [], nextShoot: null, laterWork: [] },
+      todoItems: [
+        {
+          kind: 'task',
+          key: 'task:t-1',
+          highlighted: true,
+          title: taskA.title,
+          detail: 'Meier & Kowalski, heute fällig',
+          task: taskA,
+          canComplete: true,
+          href: '/auftraege/p-1/aufgaben',
+        },
+        {
+          kind: 'task',
+          key: 'task:t-2',
+          highlighted: false,
+          title: taskB.title,
+          detail: 'Meier & Kowalski, heute fällig',
+          task: taskB,
+          canComplete: true,
+          href: '/auftraege/p-1/aufgaben',
+        },
+      ],
+      sinceYesterday: [],
+      thisWeek: [
+        { date: '2026-12-29', items: [{ key: 'w-1', title: 'Hochzeitstag', time: '09:00', href: '/auftraege/p-1/shootings' }] },
+      ],
+      emptyPipeline: null,
+    })
+    await settle()
+
+    const checkboxes = [...root.querySelectorAll('[role="checkbox"]')]
+    const labels = checkboxes.map((el) => el.getAttribute('aria-label'))
+    expect(labels).toHaveLength(2)
+    expect(new Set(labels).size).toBe(2)
+    expect(labels[0]).toContain('Ablauf bestätigen')
+    expect(labels[1]).toContain('Crew-Briefing verschicken')
+
+    const weekSection = root.querySelector('section[aria-label="Diese Woche"]')
+    expect(weekSection?.textContent).toContain('09:00')
+    expect(weekSection?.textContent).not.toContain('·')
+
+    app.unmount()
+  })
 })

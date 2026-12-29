@@ -1,6 +1,8 @@
 <?php
 
 use App\Crm\Actions\CreateTask;
+use App\Crm\Actions\DeleteTask;
+use App\Crm\Actions\ReadDormantContacts;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
@@ -566,4 +568,381 @@ it('813-STATES & DSGVO: renders full / no_shoot states, hides DSGVO-erased conta
         ->and($propsNoShoot['day']['nextShoot']['time'])->toBe('14:00')
         ->and(collect($propsNoShoot['day']['laterWork'])->first()['assetCount'])->toBe(3)
         ->and(collect($propsNoShoot['day']['laterWork'])->first())->not->toHaveKey('targetAssetCount');
+});
+
+it('813-R2a: telefon-aufgabe creates a fresh call task without 500 after a prior call task was deleted and keeps double-clicks idempotent', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 09:00:00', 'Europe/Berlin'));
+    $admin = staffMember(StaffRole::Admin);
+
+    $project = bookedContactProject();
+    auric444cQuote($project, 90_000, 0);
+    $plan = app(CreatePaymentPlan::class)($project, 90_000, ['2026-12-20']);
+    $invoice = app(IssueInvoice::class)($plan->installments()->sole()->fresh())->fresh();
+    $invoice->update(['due_on' => '2026-12-20']);
+
+    $first = $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/telefon-aufgabe")
+        ->assertOk()
+        ->json();
+    $task1 = Task::query()->where('public_id', $first['taskId'])->firstOrFail();
+    $task1->forceFill(['completed_at' => now()])->save();
+
+    $second = $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/telefon-aufgabe")
+        ->assertOk()
+        ->json();
+    $task2 = Task::query()->where('public_id', $second['taskId'])->firstOrFail();
+
+    app(DeleteTask::class)($task1);
+    $task2->forceFill(['completed_at' => now()])->save();
+
+    $third = $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/telefon-aufgabe")
+        ->assertOk()
+        ->json();
+
+    $duplicate = $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/telefon-aufgabe")
+        ->assertOk()
+        ->json();
+
+    expect($third['created'])->toBeTrue()
+        ->and($duplicate['created'])->toBeFalse()
+        ->and($duplicate['taskId'])->toBe($third['taskId'])
+        ->and(Task::query()->where('case_id', $project->id)->open()->count())->toBe(1);
+});
+
+it('813-R2b: telefon-aufgabe refuses cancelled and fully paid invoices without creating a task', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 09:00:00', 'Europe/Berlin'));
+    $admin = staffMember(StaffRole::Admin);
+
+    $project = bookedContactProject();
+    auric444cQuote($project, 100_000, 0);
+    $plan = app(CreatePaymentPlan::class)($project, 100_000, ['2026-12-10', '2026-12-15']);
+    [$ratePaid, $rateCancelled] = $plan->installments()->orderBy('sort_order')->get()->all();
+    $ratePaid->update(['amount' => 50_000]);
+    $rateCancelled->update(['amount' => 50_000]);
+
+    $paidInvoice = app(IssueInvoice::class)($ratePaid->fresh())->fresh();
+    app(MarkInstallmentPaid::class)($ratePaid->fresh(), SettledVia::Transfer, '2026-12-12', 'PAID-1');
+
+    $cancelledInvoice = app(IssueInvoice::class)($rateCancelled->fresh())->fresh();
+    $cancelledInvoice->forceFill(['cancelled_at' => now()])->save();
+    $rateCancelled->fresh()->forceFill(['cancelled_at' => now()])->save();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$paidInvoice->public_id}/telefon-aufgabe")
+        ->assertUnprocessable();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$cancelledInvoice->public_id}/telefon-aufgabe")
+        ->assertUnprocessable();
+
+    expect(Task::query()->count())->toBe(0);
+});
+
+it('813-R3: ReadDormantContacts excludes repeat clients whose recent shoot belongs to a completed project', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 09:00:00', 'Europe/Berlin'));
+
+    $contact = Contact::factory()->create(['name' => 'Stammkunde Aktiv', 'email' => 'stamm@example.test']);
+
+    $oldCase = ClientCase::factory()->booked()->create(['name' => 'Hochzeit 2025']);
+    $oldCase->forceFill(['completed_at' => CarbonImmutable::parse('2025-09-01')])->save();
+    $oldCase->attachContact($contact, CaseContactRole::Primary);
+    Shoot::factory()->for($oldCase, 'case')->primary()->create(['date' => '2025-08-15']);
+
+    $recentCompleted = ClientCase::factory()->booked()->create(['name' => 'Herbstshooting 2026']);
+    $recentCompleted->forceFill(['completed_at' => CarbonImmutable::parse('2026-11-10')])->save();
+    $recentCompleted->attachContact($contact, CaseContactRole::Primary);
+    Shoot::factory()->for($recentCompleted, 'case')->primary()->create(['date' => '2026-10-29']);
+
+    $summary = app(ReadDormantContacts::class)->summary('Europe/Berlin');
+
+    expect($summary['count'])->toBe(0)
+        ->and($summary['yearLabel'])->toBeNull();
+});
+
+it('813-R4: Reader and Contributor never receive a dashboard link that returns 403', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 09:00:00', 'Europe/Berlin'));
+    $contributor = staffMember(StaffRole::Contributor);
+    $reader = staffMember(StaffRole::Reader);
+
+    $contact = Contact::factory()->create(['name' => 'Kontakt Aufgabe', 'email' => 'k-aufgabe@example.test']);
+    app(CreateTask::class)->forStudio([
+        'title' => 'Heute Kontakt anrufen',
+        'due_on' => '2026-12-28',
+        'assignee' => $contributor->public_id,
+        'contact' => $contact->public_id,
+    ]);
+    app(CreateTask::class)->forStudio([
+        'title' => 'Morgen Kontakt anrufen',
+        'due_on' => '2026-12-29',
+        'assignee' => $contributor->public_id,
+        'contact' => $contact->public_id,
+    ]);
+
+    $project = bookedContactProject();
+    $shoot = Shoot::factory()->for($project, 'case')->primary()->create(['date' => '2026-12-28', 'call_time' => '11:00']);
+    CrewAssignment::factory()->for($shoot)->create(['user_id' => $contributor->id]);
+
+    $draftGallery = Gallery::factory()->for($project, 'case')->create([
+        'title' => 'Galerie Entwurf',
+        'album_deadline_on' => '2026-12-30',
+    ]);
+    $set = $draftGallery->sets()->first();
+    Asset::factory()->create([
+        'gallery_id' => $draftGallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => 'r4/img-1.jpg',
+        'filename' => 'img-1.jpg',
+        'status' => AssetStatus::Ready,
+    ]);
+
+    $liveGallery = Gallery::factory()->for($project, 'case')->create([
+        'title' => 'Galerie Live',
+        'album_deadline_on' => '2026-12-31',
+    ]);
+    $liveSet = $liveGallery->sets()->first();
+    Asset::factory()->create([
+        'gallery_id' => $liveGallery->id,
+        'gallery_set_id' => $liveSet->id,
+        'key' => 'r4/live-1.jpg',
+        'filename' => 'live-1.jpg',
+        'status' => AssetStatus::Ready,
+    ]);
+    $version = $liveGallery->fresh()->publish();
+    AssetFavorite::create([
+        'gallery_version_id' => $version->id,
+        'asset_key' => 'r4/live-1.jpg',
+        'guest_identifier' => 'guest-r4',
+    ]);
+    GalleryList::create([
+        'gallery_id' => $liveGallery->id,
+        'contact_id' => $project->primaryContact()->id,
+        'name' => 'Auswahl',
+        'is_album' => true,
+        'sent_at' => now()->subHour(),
+    ]);
+
+    $collectInternalHrefs = function (array $props): array {
+        $hrefs = [];
+        $walk = function (mixed $node) use (&$walk, &$hrefs): void {
+            if (! is_array($node)) {
+                return;
+            }
+            foreach ($node as $key => $value) {
+                if (is_string($value) && in_array($key, ['href', 'projectHref', 'shotListHref', 'callTaskHref'], true) && str_starts_with($value, '/')) {
+                    $hrefs[] = $value;
+                } elseif (is_array($value)) {
+                    $walk($value);
+                }
+            }
+        };
+        $walk($props);
+
+        return array_values(array_unique($hrefs));
+    };
+
+    foreach ([$contributor, $reader] as $viewer) {
+        $props = $this->actingAs($viewer, 'staff')->get('/')->assertOk()->viewData('page')['props'];
+        $hrefs = $collectInternalHrefs($props);
+
+        expect($hrefs)->not->toBeEmpty();
+        foreach ($hrefs as $href) {
+            expect($this->actingAs($viewer, 'staff')->get($href)->getStatusCode())
+                ->not->toBe(403, "{$viewer->role->value} got 403 on {$href}");
+        }
+    }
+});
+
+it('813-R5: paymentSummaryForCase avoids double-counting free-invoice-covered rates, subtracts credit notes, and formats cents consistently with KPIs', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 09:00:00', 'Europe/Berlin'));
+    $admin = staffMember(StaffRole::Admin);
+
+    // Shoot 1 today: uninvoiced plan rate 80_000 covered by a paid free invoice 80_000 -> paid 80_000 (not partial 80_000/160_000).
+    $projectFree = ClientCase::factory()->booked()->create(['name' => 'Freie Rechnung Heute']);
+    $contactFree = Contact::factory()->create(['name' => 'Klara Frei', 'email' => 'klara-r5@example.test']);
+    $projectFree->attachContact($contactFree, CaseContactRole::Primary);
+    Shoot::factory()->for($projectFree, 'case')->primary()->create(['date' => '2026-12-28', 'call_time' => '10:00']);
+    $quoteFree = auric444cQuote($projectFree, 80_000, 0);
+    $quoteItemFree = $quoteFree->items()->sole();
+    $planFree = app(CreatePaymentPlan::class)($projectFree, 80_000, ['2026-12-10']);
+    $planFree->installments()->sole()->update(['quote_id' => $quoteFree->id]);
+
+    $freeInvoice = Invoice::query()->forceCreate([
+        'number' => 'RE-2026-R5-FREE',
+        'case_id' => $projectFree->id,
+        'contact_id' => $contactFree->id,
+        'issued_at' => now()->subDays(10),
+        'due_on' => '2026-12-20',
+    ]);
+    $freeInvoice->items()->create([
+        'title' => $quoteItemFree->title,
+        'quantity' => 1,
+        'unit_price' => 80_000,
+        'sort_order' => 0,
+        'quote_item_id' => $quoteItemFree->id,
+    ]);
+    $freeRate = PaymentInstallment::factory()->create([
+        'payment_plan_id' => null,
+        'invoice_id' => $freeInvoice->id,
+        'amount' => 80_000,
+        'due_on' => '2026-12-20',
+        'status' => 'invoiced',
+    ]);
+    app(MarkInstallmentPaid::class)($freeRate->fresh(), SettledVia::Transfer, '2026-12-18', 'FREE-PAID');
+
+    // Shoot 2 today: paid 100_000 minus credit note 20_000 -> paid 80_000.
+    $projectCredit = bookedContactProject();
+    Shoot::factory()->for($projectCredit, 'case')->primary()->create(['date' => '2026-12-28', 'call_time' => '14:00']);
+    auric444cQuote($projectCredit, 100_000, 0);
+    $planCredit = app(CreatePaymentPlan::class)($projectCredit, 100_000, ['2026-12-10']);
+    $rateCredit = $planCredit->installments()->sole();
+    $invCredit = app(IssueInvoice::class)($rateCredit->fresh())->fresh();
+    app(MarkInstallmentPaid::class)($rateCredit->fresh(), SettledVia::Transfer, '2026-12-15', 'CRED-PAID');
+    app(IssueCreditNote::class)($invCredit->fresh(), 20_000, 'Nachlass R5');
+
+    // Overdue invoice with cents: 124_950 -> "1.249,50 €" (not rounded "1.250 €").
+    $projectCents = ClientCase::factory()->booked()->create(['name' => 'Cent Betrag Projekt']);
+    $contactCents = Contact::factory()->create(['name' => 'Cora Cent', 'email' => 'cora-r5@example.test']);
+    $projectCents->attachContact($contactCents, CaseContactRole::Primary);
+    auric444cQuote($projectCents, 124_950, 0);
+    $planCents = app(CreatePaymentPlan::class)($projectCents, 124_950, ['2026-12-20']);
+    $invCents = app(IssueInvoice::class)($planCents->installments()->sole()->fresh())->fresh();
+    $invCents->update(['due_on' => '2026-12-20']);
+
+    $props = $this->actingAs($admin, 'staff')->get('/')->assertOk()->viewData('page')['props'];
+    $shootsByProject = collect($props['day']['todayShoots'])->keyBy('projectId');
+
+    expect($shootsByProject[$projectFree->public_id]['paymentSummary'])->toBe(['status' => 'paid', 'amount' => 80_000])
+        ->and($shootsByProject[$projectCredit->public_id]['paymentSummary'])->toBe(['status' => 'paid', 'amount' => 80_000])
+        ->and($props['todoItems'][0]['title'])->toContain('1.249,50');
+});
+
+it('813-R6: computes inquiry waitingDays in studio timezone across UTC midnight', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 09:00:00', 'Europe/Berlin'));
+    $admin = staffMember(StaffRole::Admin);
+
+    $case = ClientCase::factory()->create(['name' => 'Mitternacht Paar']);
+    $enteredAt = CarbonImmutable::parse('2026-12-28 00:30:00', 'Europe/Berlin')->utc(); // 2026-12-27 23:30 UTC
+    Lead::factory()->for($case, 'case')->create([
+        'stage' => LeadStage::New,
+        'stage_entered_at' => $enteredAt,
+        'captured_at' => $enteredAt,
+    ]);
+
+    $props = $this->actingAs($admin, 'staff')->get('/')->assertOk()->viewData('page')['props'];
+    $inquiry = collect($props['todoItems'])->firstWhere('caseId', $case->public_id);
+
+    $preview = $this->actingAs($admin, 'staff')
+        ->getJson("/anfragen/{$case->public_id}/antwort-vorschau")
+        ->assertOk()
+        ->json();
+
+    expect($inquiry['waitingDays'])->toBe(0)
+        ->and($inquiry['title'])->not->toContain('seit 1 Tag')
+        ->and($preview['lead']['waitingDays'])->toBe(0);
+});
+
+it('813-R7: introduces no middot separators in dashboard todo items or call task description', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 09:00:00', 'Europe/Berlin'));
+    $admin = staffMember(StaffRole::Admin);
+
+    $acceptedCase = ClientCase::factory()->create(['name' => 'Sophie Lang']);
+    Lead::factory()->for($acceptedCase, 'case')->create(['stage' => LeadStage::QuoteAccepted]);
+    $acceptedQuote = Quote::factory()->for($acceptedCase, 'case')->create(['status' => QuoteStatus::Draft]);
+    QuoteItem::factory()->for($acceptedQuote)->create(['quantity' => 1, 'unit_price' => 100_000]);
+    $acceptedQuote->recalculateTotal();
+    $acceptedQuote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $taskCase = bookedContactProject();
+    $taskCase->primaryContact()->update(['phone' => '+49 170 9876543']);
+    app(CreateTask::class)->forCase($taskCase, [
+        'title' => 'Ablauf bestätigen',
+        'audience' => TaskAudience::Internal,
+        'due_on' => '2026-12-28',
+    ]);
+
+    auric444cQuote($taskCase, 50_000, 0);
+    $plan = app(CreatePaymentPlan::class)($taskCase, 50_000, ['2026-12-20']);
+    $invoice = app(IssueInvoice::class)($plan->installments()->sole()->fresh())->fresh();
+    $invoice->update(['due_on' => '2026-12-20']);
+
+    $props = $this->actingAs($admin, 'staff')->get('/')->assertOk()->viewData('page')['props'];
+    $acceptedItem = collect($props['todoItems'])->firstWhere('kind', 'accepted_quote');
+    $taskItem = collect($props['todoItems'])->firstWhere('kind', 'task');
+
+    $call = $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/telefon-aufgabe")
+        ->assertOk()
+        ->json();
+    $callTask = Task::query()->where('public_id', $call['taskId'])->firstOrFail();
+
+    expect($acceptedItem['title'])->not->toContain('·')
+        ->and($taskItem['detail'])->not->toContain('·')
+        ->and((string) $callTask->description)->not->toContain('·');
+});
+
+it('813-R9 & R10: includes free invoices in sinceYesterday, excludes imported invoices and credit notes via own(), and respects workingDays for freeSaturdays', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-28 09:00:00', 'Europe/Berlin'));
+    $admin = staffMember(StaffRole::Admin);
+
+    // Paid free invoice without project (own) -> MUST appear in sinceYesterday and receivedThisMonth.
+    $freeContact = Contact::factory()->create(['name' => 'Freier Kunde', 'email' => 'frei@example.test']);
+    $freeInvoice = Invoice::query()->forceCreate([
+        'number' => 'RE-2026-FREE-NP',
+        'case_id' => null,
+        'contact_id' => $freeContact->id,
+        'issued_at' => now()->subDays(2),
+        'due_on' => '2026-12-27',
+    ]);
+    $freeRate = PaymentInstallment::factory()->create([
+        'payment_plan_id' => null,
+        'invoice_id' => $freeInvoice->id,
+        'amount' => 45_000,
+        'due_on' => '2026-12-27',
+        'status' => 'invoiced',
+    ]);
+    app(MarkInstallmentPaid::class)($freeRate->fresh(), SettledVia::Transfer, '2026-12-28', 'FREE-NP');
+
+    // Imported paid invoice & imported credit note in current month -> MUST be excluded via own().
+    $importedInvoice = Invoice::query()->forceCreate([
+        'number' => 'ALT-2026-01',
+        'case_id' => null,
+        'contact_id' => $freeContact->id,
+        'issued_at' => now()->subDay(),
+        'imported_at' => now()->subDay(),
+        'tax_lines' => [['rate' => 19, 'net' => 83_193, 'tax' => 15_807]],
+        'due_on' => '2026-12-27',
+    ]);
+    PaymentInstallment::factory()->create([
+        'payment_plan_id' => null,
+        'invoice_id' => $importedInvoice->id,
+        'amount' => 99_000,
+        'paid_amount' => 99_000,
+        'paid_on' => '2026-12-28',
+        'due_on' => '2026-12-27',
+        'status' => 'paid',
+        'settled_via' => SettledVia::Transfer,
+    ]);
+    CreditNote::query()->forceCreate([
+        'invoice_id' => $importedInvoice->id,
+        'number' => 'ALT-GS-01',
+        'issued_at' => now()->subHours(2),
+        'imported_at' => now()->subHours(2),
+        'amount' => 15_000,
+        'reason' => 'Importierte Gutschrift',
+    ]);
+
+    // Studio works Mon-Fri only (no Saturday 6).
+    app(UpdateStudioSetting::class)('working_days', [1, 2, 3, 4, 5], null);
+    Cache::store('redis')->flush();
+
+    $props = $this->actingAs($admin, 'staff')->get('/')->assertOk()->viewData('page')['props'];
+    $paymentsSinceYesterday = collect($props['sinceYesterday'])->where('kind', 'payment');
+
+    expect($props['kpis']['receivedThisMonth'])->toBe(45_000)
+        ->and($props['kpis']['receivedCount'])->toBe(1)
+        ->and($paymentsSinceYesterday->pluck('href')->all())->toBe(["/rechnungen/{$freeInvoice->public_id}"])
+        ->and($props['emptyPipeline']['freeSaturdays'])->toBe([]);
 });
