@@ -17,6 +17,11 @@ const settings: App.Settings.Data.GallerySettingsData = {
   homeMode: 'none',
   homeRedirectUrl: null,
   homeNoindex: true,
+  watermarkText: '© Nordlicht Fotografie',
+  watermarkPosition: 'tiled',
+  hasWatermarkLogo: false,
+  hasCustomWatermarkLogo: false,
+  watermarkLogoUrl: null,
 }
 
 const presets: App.Gallery.Data.GalleryPresetData[] = [
@@ -36,6 +41,7 @@ const presets: App.Gallery.Data.GalleryPresetData[] = [
       { name: 'Fotobox', access: 'guests' },
     ],
     viewMode: 'text',
+    watermarkText: null,
     downloadRule: 'after_payment',
     downloadSizes: ['original', 'web'],
     permissions: {
@@ -58,6 +64,7 @@ const presets: App.Gallery.Data.GalleryPresetData[] = [
     isDefault: false,
     sets: null,
     viewMode: null,
+    watermarkText: null,
     downloadRule: null,
     downloadSizes: null,
     permissions: null,
@@ -79,9 +86,6 @@ type Story = StoryObj<typeof meta>
 
 /** Der Normalfall: drei Galerien, eine davon noch unveröffentlicht. */
 export const MitGalerien: Story = {}
-
-/** Die Einstellungen offen auf den Vorlagen: Aufbau, Gestaltung, Freigabe, Ablauf, Versand. */
-export const Vorlagen: Story = { parameters: { url: '/galerien?einstellungen=vorlagen' } }
 
 /** Vor der ersten Galerie steht nur die Kopfzeile mit ihren Schaltflächen. */
 export const Leer: Story = { args: { galleries: [] } }

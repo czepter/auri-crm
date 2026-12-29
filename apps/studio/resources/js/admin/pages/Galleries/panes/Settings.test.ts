@@ -7,12 +7,14 @@ import de from '@/locales/de.json'
 const inertiaMocks = vi.hoisted(() => ({
   patch: vi.fn(),
   post: vi.fn(),
+  can: ['manage_settings'] as string[],
 }))
 
 vi.mock('@inertiajs/vue3', async () => {
   const { reactive } = await import('vue')
   return {
     Link: { template: '<a :href="href"><slot /></a>', props: ['href'] },
+    usePage: () => ({ props: { auth: { can: inertiaMocks.can } } }),
     router: {
       patch: inertiaMocks.patch,
       post: inertiaMocks.post,
@@ -138,5 +140,33 @@ describe('Board 52 single-page gallery settings (819-D3 & Ida UX decision)', () 
     pinInput.dispatchEvent(new Event('blur'))
     await settle()
     expect(inertiaMocks.patch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['admin', ['manage_settings'], true],
+    ['manager', ['manage_packages'], false],
+    ['contributor', [], false],
+    ['reader', [], false],
+  ])('gates the /einstellungen/galerie-vorlagen#startseite link by manage_settings for %s (M1)', async (_role, can, expectsLink) => {
+    inertiaMocks.can = can
+    const root = document.createElement('div')
+    document.body.append(root)
+    app = createApp(Settings, {
+      gallery: reactive(makeGallery({ listedOnHome: true, homeMode: 'none' })),
+      siblings: [],
+      settingsSection: 'zugang',
+      hasPresets: true,
+    })
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+    await settle()
+
+    const link = root.querySelector<HTMLAnchorElement>('a[href="/einstellungen/galerie-vorlagen#startseite"]')
+    if (expectsLink) {
+      expect(link).not.toBeNull()
+    } else {
+      expect(link).toBeNull()
+      expect(root.querySelector('#zugang')?.textContent).toContain(de.galleryRecord.homeOff)
+    }
   })
 })

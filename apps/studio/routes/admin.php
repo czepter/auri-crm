@@ -714,15 +714,18 @@ Route::middleware('audience:staff')->group(function () {
         Route::patch('/einstellungen/impressum-agb', [PortalSettingsController::class, 'updateImprintTerms'])
             ->name('settings.imprint-terms.update');
 
-        // G-14: die Vorgaben werden auf /galerien bedient, wie Stufen auf
-        // /auftraege. Ein Lesezeichen auf den alten Screen landet dort, wo sie
-        // jetzt stehen.
-        Route::redirect('/einstellungen/galerien', '/galerien?einstellungen=standardwerte')
+        Route::get('/einstellungen/galerien', [GallerySettingsController::class, 'edit'])
             ->name('settings.galleries.edit');
         Route::patch('/einstellungen/galerien', [GallerySettingsController::class, 'update'])
             ->name('settings.galleries.update');
+        Route::post('/einstellungen/galerien/wasserzeichen-logo', [GallerySettingsController::class, 'storeWatermarkLogo'])
+            ->name('settings.galleries.watermark-logo.store');
+        Route::get('/einstellungen/galerien/wasserzeichen-logo', [GallerySettingsController::class, 'watermarkLogo'])
+            ->name('settings.galleries.watermark-logo');
+        Route::delete('/einstellungen/galerien/wasserzeichen-logo', [GallerySettingsController::class, 'destroyWatermarkLogo'])
+            ->name('settings.galleries.watermark-logo.destroy');
 
-        Route::redirect('/einstellungen/galerie-vorlagen', '/galerien?einstellungen=vorlagen')
+        Route::get('/einstellungen/galerie-vorlagen', [GallerySettingsController::class, 'edit'])
             ->name('gallery-presets.index');
         Route::post('/einstellungen/galerie-vorlagen', [GalleryPresetController::class, 'store'])
             ->name('gallery-presets.store');

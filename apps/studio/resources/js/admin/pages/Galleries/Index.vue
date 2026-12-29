@@ -5,7 +5,6 @@ import { Link } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
 import Empty from '@/ui/page/Empty.vue'
-import GallerySettings from '@/admin/components/gallery/GallerySettings.vue'
 import GalleryExtendDialog from '@/admin/components/gallery/GalleryExtendDialog.vue'
 import Chip, { type ChipTone } from '@/ui/page/Chip.vue'
 import { Button } from '@/ui/button'
@@ -81,15 +80,6 @@ const views = computed(() => [
 
 const TONE: Record<string, ChipTone> = { draft: 'neutral', prerelease: 'info', published: 'success', withdrawn: 'neutral', expired: 'warn' }
 
-const query = new URLSearchParams(window.location.search)
-const section = query.get('einstellungen')
-const settingsOpen = ref(props.settings !== null && section !== null)
-
-function closeSettings() {
-  settingsOpen.value = false
-  window.history.replaceState({}, '', '/galerien')
-}
-
 const extending = ref<GalleryListRow | null>(null)
 const extendOpen = ref(false)
 
@@ -163,8 +153,8 @@ function noteClass(row: GalleryListRow): string {
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
-            <Button v-if="settings" type="button" variant="secondary" class="max-[640px]:h-11" @click="settingsOpen = true">
-              {{ $t('stages.entry') }}
+            <Button v-if="settings" :as="Link" variant="secondary" class="max-[640px]:h-11" href="/einstellungen/galerie-vorlagen">
+              {{ $t('galleryPresets.pageTitle') }}
             </Button>
             <Button :as="Link" variant="default" class="max-[640px]:h-11" href="/galerien/neu">
               {{ $t('galleries.create') }}
@@ -297,18 +287,6 @@ function noteClass(row: GalleryListRow): string {
             </Link>
           </div>
         </div>
-
-        <GallerySettings
-          v-if="settingsOpen && settings"
-          :gallery-host="galleryHost"
-          :presets="presets"
-          :mail-templates="mailTemplates"
-          :preset-id="query.get('vorlage')"
-          :preview-title="galleries[0]?.title ?? $page.props.brand"
-          :section="section === 'gestaltung' || section === 'vorlagen' || section === 'startseite' ? section : 'standardwerte'"
-          :settings="settings"
-          @close="closeSettings"
-        />
 
         <GalleryExtendDialog v-model:open="extendOpen" :gallery="extending" />
       </div>

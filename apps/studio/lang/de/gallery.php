@@ -44,6 +44,7 @@ return [
     'home_redirect_required' => 'Pflichtfeld',
     'home_redirect_scheme' => 'Nur http- und https-Adressen',
     'home_redirect_self' => 'Zeigt auf :host selbst',
+    'watermark_logo_raster_only' => 'Nur PNG oder WebP, kein SVG.',
     'favorites_task' => 'Auswahl bearbeiten: :title',
     'album_sent_task' => 'Album-Auswahl gesendet: :count Bilder',
     'prerelease_suffix' => 'Vorabversion',

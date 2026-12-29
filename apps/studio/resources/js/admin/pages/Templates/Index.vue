@@ -92,7 +92,7 @@ const rows = computed<Record<Kind, Row[]>>(() => ({
       : t(`galleryPresets.mode_${preset.expiryMode}`),
     note: '',
     active: true,
-    href: '/galerien?einstellungen=vorlagen',
+    href: '/einstellungen/galerie-vorlagen',
   })),
 }))
 
