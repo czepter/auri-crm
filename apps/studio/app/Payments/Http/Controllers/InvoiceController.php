@@ -11,13 +11,16 @@ use App\Catalog\Data\PackageData;
 use App\Catalog\Models\CatalogItem;
 use App\Catalog\Models\Package;
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\CreateTask;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Data\ContactSuggestionData;
 use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
+use App\Crm\Models\Task;
 use App\Crm\Support\MailRecipient;
 use App\Documents\Actions\SeedStarterTemplates;
 use App\Documents\Data\MailTemplateData;
@@ -1130,6 +1133,80 @@ class InvoiceController extends Controller
             $undo($invoice, auth('staff')->user());
         } catch (DomainException) {
             throw ValidationException::withMessages(['installment' => __('payments.undoRefused')]);
+        }
+
+        return back();
+    }
+
+    public function createCallTask(Request $request, Invoice $invoice, CreateTask $createTask): JsonResponse|RedirectResponse
+    {
+        self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
+
+        if ($invoice->case !== null) {
+            $this->authorize('manageTasks', $invoice->case);
+        } else {
+            $this->authorize('create', Task::class);
+        }
+
+        $actor = $request->user('staff');
+        $prefix = "overdue-call:{$invoice->public_id}";
+
+        $result = DB::transaction(function () use ($invoice, $actor, $prefix, $createTask): array {
+            $locked = Invoice::query()
+                ->with(['case', 'contact', 'installments'])
+                ->lockForUpdate()
+                ->findOrFail($invoice->id);
+
+            abort_if($locked->isCancelled() || $locked->openAmount() === 0, 422);
+
+            $existing = Task::query()
+                ->open()
+                ->whereNotNull('workflow_effect_key')
+                ->where(fn ($q) => $q
+                    ->where('workflow_effect_key', $prefix)
+                    ->orWhere('workflow_effect_key', 'like', "{$prefix}:%"))
+                ->first();
+
+            if ($existing !== null) {
+                return [
+                    'taskId' => $existing->public_id,
+                    'created' => false,
+                    'title' => $existing->title,
+                    'href' => $locked->case !== null ? "/auftraege/{$locked->case->public_id}/aufgaben" : '/aufgaben',
+                ];
+            }
+
+            $effectKey = "{$prefix}:".Str::lower((string) Str::ulid());
+            $contact = $locked->contact !== null && ! $locked->contact->isDsgvoErased() ? $locked->contact : null;
+            $title = __('dashboard.callTaskTitle', ['number' => $locked->number]);
+            $description = $contact !== null && filled($contact->phone)
+                ? "{$contact->name}, {$contact->phone}"
+                : $contact?->name;
+
+            $task = $createTask([
+                'case_id' => $locked->case_id,
+                'contact_id' => $locked->case_id === null ? $contact?->id : null,
+                'title' => $title,
+                'description' => $description,
+                'audience' => TaskAudience::Internal,
+                'due_on' => PaymentInstallment::studioToday()->toDateString(),
+                'assignee_id' => $actor->id,
+                'workflow_effect_key' => $effectKey,
+            ]);
+
+            return [
+                'taskId' => $task->public_id,
+                'created' => true,
+                'title' => $task->title,
+                'href' => $locked->case !== null ? "/auftraege/{$locked->case->public_id}/aufgaben" : '/aufgaben',
+            ];
+        }, 3);
+
+        LiveUpdate::publish();
+
+        if ($request->expectsJson()) {
+            return response()->json($result);
         }
 
         return back();

@@ -7,6 +7,7 @@ use App\Catalog\Enums\PortalPriceMode;
 use App\Catalog\Models\Package;
 use App\Catalog\Models\ServiceSuggestion;
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\ReadDormantContacts;
 use App\Crm\Actions\UpdateContact;
 use App\Crm\Data\ContactRowData;
 use App\Crm\Data\ContactSuggestionData;
@@ -106,12 +107,22 @@ class ContactController extends Controller
         ];
     }
 
-    public function index(): Response
+    public function index(Request $request, ReadDormantContacts $dormantContacts): Response
     {
         $this->authorize('viewAny', Contact::class);
 
+        $filter = $request->query('filter') === 'inaktiv' ? 'inaktiv' : null;
+        $rows = $filter === 'inaktiv'
+            ? $dormantContacts->query(StudioSettings::current()->localTimezone())
+                ->with('cases.primaryShoot')
+                ->orderBy('name')
+                ->get()
+                ->map(ContactRowData::fromContact(...))
+            : $this->rows();
+
         return Inertia::render('Contacts/Index', [
-            'contacts' => LiveUpdate::live($this->rows()),
+            'contacts' => LiveUpdate::live($rows),
+            'filter' => $filter,
         ]);
     }
 

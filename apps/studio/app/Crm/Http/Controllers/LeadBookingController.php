@@ -14,9 +14,11 @@ use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Models\ClientCase;
 use App\Crm\Notifications\BookingConfirmed;
+use App\Crm\Screens\ReadBookingPreview;
 use App\Crm\Support\MailRecipient;
 use App\Documents\Actions\SeedStarterTemplates;
 use App\Documents\Support\StarterTemplateCatalog;
+use App\Enums\Capability;
 use App\Enums\ContractMode;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
@@ -69,6 +71,25 @@ class LeadBookingController extends Controller
         $stored = Cache::get(self::resultCacheKey($user, $case));
 
         return is_array($stored) ? $stored : null;
+    }
+
+    public function preview(Request $request, ClientCase $case, ReadBookingPreview $readPreview): JsonResponse
+    {
+        $this->authorize('view', $case);
+        abort_if($case->isBooked(), 404);
+
+        $booking = $readPreview($case);
+        abort_if($booking === null, 404);
+
+        $viewer = $request->user('staff');
+
+        return response()->json([
+            'leadId' => $case->public_id,
+            'leadName' => $case->name,
+            'canBook' => $viewer->can('book', $case),
+            'canManageSettings' => $viewer->can(Capability::ManageSettings->value),
+            'booking' => $booking,
+        ]);
     }
 
     public function store(Request $request, ClientCase $case): JsonResponse|RedirectResponse

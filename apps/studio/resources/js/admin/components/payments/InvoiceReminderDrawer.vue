@@ -63,6 +63,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   switchToPayment: []
+  updated: []
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
@@ -259,6 +260,7 @@ async function sendReminder() {
       escalateOn: data.escalateOn,
     }
     justSent.value = true
+    emit('updated')
     router.reload({ only: ['invoices', 'invoice'] })
   } catch {
     error.value = t('invoiceReminder.loadError')
@@ -298,6 +300,7 @@ async function toggleAutomation() {
       nextReminderOn: data.nextReminderOn,
       escalateOn: data.escalateOn,
     }
+    emit('updated')
     router.reload({ only: ['invoices', 'invoice'] })
   } catch {
     error.value = t('invoiceReminder.loadError')

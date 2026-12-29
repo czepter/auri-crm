@@ -781,9 +781,13 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/anfragen/{case}/kontakte/{contact}', [LeadContactController::class, 'destroy'])
             ->name('leads.contacts.destroy');
         // AURIC-814: Direktantwort auf eine Anfrage.
+        Route::get('/anfragen/{case}/antwort-vorschau', [LeadCaseController::class, 'replyPreview'])
+            ->name('leads.reply-preview');
         Route::post('/anfragen/{case}/antworten', [LeadCaseController::class, 'reply'])
             ->name('leads.reply');
         // AURIC-815: Angenommenes Angebot in einem Schritt buchen.
+        Route::get('/anfragen/{case}/buchung-vorschau', [LeadBookingController::class, 'preview'])
+            ->name('leads.booking-preview');
         Route::post('/anfragen/{case}/buchen', [LeadBookingController::class, 'store'])
             ->name('leads.book');
         Route::post('/anfragen/{case}/schliessen', [LeadStageController::class, 'close'])
@@ -1203,6 +1207,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::post('/rechnungen/{invoice}/versenden', [InvoiceController::class, 'send'])->name('invoices.send');
         Route::get('/rechnungen/{invoice}/erinnerung', [InvoiceController::class, 'reminderPreview'])->name('invoices.reminder.preview');
         Route::post('/rechnungen/{invoice}/erinnern', [InvoiceController::class, 'sendReminder'])->name('invoices.reminder.send');
+        Route::post('/rechnungen/{invoice}/telefon-aufgabe', [InvoiceController::class, 'createCallTask'])->name('invoices.call-task');
         Route::post('/rechnungen/{invoice}/zahlung', [InvoiceController::class, 'recordPayment'])->name('invoices.record-payment');
         Route::delete('/rechnungen/{invoice}/zahlung', [InvoiceController::class, 'undoPayment'])->name('invoices.undo-payment');
 
