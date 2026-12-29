@@ -5,8 +5,10 @@ use App\Models\AuditLog;
 use App\Models\User;
 use App\Staff\Notifications\StaffOwnershipTransferred;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -90,4 +92,50 @@ it('tells each side of the transfer something different', function () {
 
     expect((string) $mail->toMail($nina)->render())->toContain('hat dir die Inhaberschaft')
         ->and((string) $mail->toMail($owner)->render())->toContain('bist jetzt Manager');
+});
+
+it('rejects ownership transfer from non-admin roles including manager and reader', function (StaffRole $role) {
+    Notification::fake();
+
+    $owner = owner();
+    $caller = staffMember($role);
+
+    $this->actingAs($caller, 'staff')
+        ->post("/team/{$owner->public_id}/inhaber", ['current_password' => 'correct-horse'])
+        ->assertNotFound();
+
+    expect($owner->fresh()->role)->toBe(StaffRole::Admin)
+        ->and($caller->fresh()->role)->toBe($role);
+    Notification::assertNothingSent();
+})->with([
+    StaffRole::Manager,
+    StaffRole::Contributor,
+    StaffRole::Reader,
+]);
+
+it('rejects ownership transfer to a user in another tenant', function () {
+    Notification::fake();
+
+    $owner = owner();
+    $foreignPublicId = strtolower(Str::random(24));
+
+    DB::table('users')->insert([
+        'tenant_id' => (string) Str::uuid(),
+        'public_id' => $foreignPublicId,
+        'name' => 'Fremder Nutzer',
+        'email' => 'fremd-owner@other.test',
+        'password' => Hash::make('secret'),
+        'role' => StaffRole::Contributor->value,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $this->actingAs($owner, 'staff')
+        ->post("/team/{$foreignPublicId}/inhaber", ['current_password' => 'correct-horse'])
+        ->assertNotFound();
+
+    expect($owner->fresh()->role)->toBe(StaffRole::Admin)
+        ->and(DB::table('users')->where('public_id', $foreignPublicId)->value('role'))
+        ->toBe(StaffRole::Contributor->value);
+    Notification::assertNothingSent();
 });

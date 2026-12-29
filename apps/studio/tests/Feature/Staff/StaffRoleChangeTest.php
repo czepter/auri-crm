@@ -5,6 +5,7 @@ use App\Enums\StaffRole;
 use App\Models\AuditLog;
 use App\Models\StaffInvitation;
 use App\Models\User;
+use App\Staff\Actions\ChangeStaffRole;
 use App\Staff\Notifications\StaffAdminGranted;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -207,4 +209,43 @@ it('does not require current_password or send admin notice for non-admin role ch
 
     expect($member->fresh()->role)->toBe(StaffRole::Manager);
     Notification::assertNothingSent();
+});
+
+it('re-checks actor ManageStaff inside the row lock when actor lost admin concurrently', function () {
+    $adminA = staffMember(StaffRole::Admin);
+    $staleAdminB = staffMember(StaffRole::Admin);
+
+    // Prime the cached role/permission on $staleAdminB, then demote only in the database
+    // to simulate Tab 1 committing before Tab 2 acquires lockForUpdate().
+    expect($staleAdminB->can(Capability::ManageStaff->value))->toBeTrue();
+    DB::table('users')->where('id', $staleAdminB->id)->update(['role' => StaffRole::Manager->value]);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $this->actingAs($staleAdminB, 'staff')
+        ->patch("/team/{$adminA->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertForbidden();
+
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    DB::disableQueryLog();
+
+    expect($queries->contains(fn (string $sql) => str_contains(strtolower($sql), 'for update')))->toBeTrue()
+        ->and($adminA->fresh()->role)->toBe(StaffRole::Admin);
+});
+
+it('rejects demoting the sole remaining admin inside the locked transaction', function () {
+    $soleAdmin = staffMember(StaffRole::Admin);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    expect(fn () => app(ChangeStaffRole::class)($soleAdmin, StaffRole::Manager))
+        ->toThrow(ValidationException::class, 'Mindestens ein Admin muss im Studio bleiben.');
+
+    $queries = collect(DB::getQueryLog())->pluck('query');
+    DB::disableQueryLog();
+
+    expect($queries->contains(fn (string $sql) => str_contains(strtolower($sql), 'for update')))->toBeTrue()
+        ->and($soleAdmin->fresh()->role)->toBe(StaffRole::Admin);
 });
