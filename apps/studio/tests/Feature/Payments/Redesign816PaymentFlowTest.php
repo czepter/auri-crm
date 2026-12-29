@@ -749,3 +749,76 @@ it('816-Data: exposes 2-stage reminder status in InvoiceRowData and ReadInvoiceR
     $timeline = app(ReadInvoiceReminders::class)($invoice->fresh('installments'));
     expect(collect($timeline)->where('kind', 'reminded')->count())->toBe(1);
 });
+
+it('816-Stripe-Webhook: drafts 2nd reminder for studio approval instead of auto-sending when an open or uncheckable Stripe session exists, while rates without open session still auto-remind', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    // Rate A: client opened Stripe Checkout and paid on time, but webhook never arrived (session stays unresolved in DB).
+    [, $contactA, $invoiceA, [$rateA]] = setup816Invoice([39_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_816_missing_wh', 'open', 'unpaid', 39_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateA->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateA->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+
+    // Rate B: Stripe disabled with open session (uncheckable) -> must also become a draft without auto-sending.
+    [, $contactB, $invoiceB, [$rateB]] = setup816Invoice([25_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_816_uncheckable', 'open', 'unpaid', 25_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateB->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateB->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+
+    // Rate C: no Stripe session at all -> must still receive automatic 2nd reminder as in #816.
+    [, $contactC, , [$rateC]] = setup816Invoice([18_000]);
+    $rateC->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+
+    StudioSettings::query()->first()->update(['payments_stripe_enabled' => false]);
+    StudioSettings::forgetCurrent();
+
+    // Two daily runs must be idempotent: zero auto-mails for A & B, one draft each, automatic 2nd mail for C.
+    app(DraftPaymentReminders::class)();
+    app(DraftPaymentReminders::class)();
+
+    Notification::assertNotSentTo($contactA, PaymentReminderMail::class);
+    Notification::assertNotSentTo($contactB, PaymentReminderMail::class);
+    Notification::assertSentToTimes($contactC, PaymentReminderMail::class, 1);
+
+    expect($rateA->fresh()->second_reminder_sent_at)->toBeNull()
+        ->and($rateA->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and($rateB->fresh()->second_reminder_sent_at)->toBeNull()
+        ->and($rateC->fresh()->second_reminder_sent_at)->not->toBeNull();
+
+    $draftA = AutomationRun::query()
+        ->whereMorphedTo('anchorable', $rateA)
+        ->where('status', AutomationRunStatus::AwaitingApproval)
+        ->sole();
+    $draftB = AutomationRun::query()
+        ->whereMorphedTo('anchorable', $rateB)
+        ->where('status', AutomationRunStatus::AwaitingApproval)
+        ->sole();
+
+    expect(AutomationRun::awaitingFor($admin)->pluck('id')->all())
+        ->toContain($draftA->id, $draftB->id);
+
+    // Studio verifies B was not paid and approves/sends the draft explicitly.
+    $this->actingAs($admin, 'staff')
+        ->post("/posteingang/entwuerfe/{$draftB->public_id}/versenden", [
+            'subject' => $draftB->subject,
+            'message' => $draftB->body,
+        ])
+        ->assertRedirect('/posteingang/entwuerfe')
+        ->assertSessionHasNoErrors();
+
+    Notification::assertSentToTimes($contactB, PaymentReminderMail::class, 1);
+    expect($rateB->fresh()->second_reminder_sent_at)->not->toBeNull()
+        ->and($draftB->fresh()->status)->toBe(AutomationRunStatus::Sent);
+
+    // Studio sees A was paid in Stripe and discards the draft; subsequent runs neither recreate nor auto-send it.
+    $this->actingAs($admin, 'staff')
+        ->post("/posteingang/entwuerfe/{$draftA->public_id}/verwerfen")
+        ->assertRedirect('/posteingang/entwuerfe')
+        ->assertSessionHasNoErrors();
+
+    app(DraftPaymentReminders::class)();
+    Notification::assertNotSentTo($contactA, PaymentReminderMail::class);
+    expect($draftA->fresh()->status)->toBe(AutomationRunStatus::Skipped)
+        ->and($rateA->fresh()->second_reminder_sent_at)->toBeNull();
+});
