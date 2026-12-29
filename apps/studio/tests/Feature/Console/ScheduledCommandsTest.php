@@ -171,8 +171,11 @@ it('excludes closed cases and stops after 80 days in RemindClientTasks', functio
 });
 
 it('advances overdue counters via the data migration so the first scheduled run sends no historic backlog', function () {
+    // Freeze inside 23:00-00:00 UTC where Europe/Berlin is already on the next calendar day.
+    $this->travelTo('2026-12-28 23:30:00');
     Notification::fake();
 
+    $today = now('Europe/Berlin');
     $staff = staffMember();
     app(NotificationPreferences::class)->setMode($staff, TasksDue::class, NotificationMode::Immediate);
     app(NotificationPreferences::class)->setMode($staff, LeadStalled::class, NotificationMode::Immediate);
@@ -181,23 +184,23 @@ it('advances overdue counters via the data migration so the first scheduled run 
     $openCase = ClientCase::factory()->create(['portal_visible' => true]);
     $openCase->attachContact($client, CaseContactRole::Primary);
 
-    $overdueClientTask = Task::factory()->due(now()->subDays(10)->toDateString())->create([
+    $overdueClientTask = Task::factory()->due($today->copy()->subDays(10)->toDateString())->create([
         'case_id' => $openCase->id,
         'audience' => TaskAudience::Client,
         'client_reminders_sent' => 0,
     ]);
-    $ancientClientTask = Task::factory()->due(now()->subDays(90)->toDateString())->create([
+    $ancientClientTask = Task::factory()->due($today->copy()->subDays(90)->toDateString())->create([
         'case_id' => $openCase->id,
         'audience' => TaskAudience::Client,
         'client_reminders_sent' => 0,
     ]);
-    $overdueInternalTask = Task::factory()->due(now()->subDays(5)->toDateString())->create([
+    $overdueInternalTask = Task::factory()->due($today->copy()->subDays(5)->toDateString())->create([
         'assignee_id' => $staff->id,
         'audience' => TaskAudience::Internal,
         'reminders_sent' => 0,
         'title' => 'Overdue internal task',
     ]);
-    $dueTodayInternalTask = Task::factory()->due(now()->toDateString())->create([
+    $dueTodayInternalTask = Task::factory()->due($today->toDateString())->create([
         'assignee_id' => $staff->id,
         'audience' => TaskAudience::Internal,
         'reminders_sent' => 0,
@@ -221,6 +224,9 @@ it('advances overdue counters via the data migration so the first scheduled run 
         ->and($dueTodayInternalTask->fresh()->reminders_sent)->toBe(0)
         ->and($stalledLead->fresh()->stalled_reminders_sent)->toBe(3)
         ->and($ancientLead->fresh()->stalled_reminders_sent)->toBe(0);
+
+    // Scheduled run fires at 06:30 Europe/Berlin (05:30 UTC), when UTC and Berlin share the date.
+    $this->travelTo('2026-12-29 05:30:00');
 
     $this->artisan('tasks:remind-due')->assertSuccessful();
     $this->artisan('leads:remind-stalled')->assertSuccessful();
