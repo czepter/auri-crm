@@ -96,11 +96,19 @@ class GalleryVisitor
             return collect();
         }
 
-        return GalleryList::query()
+        $lists = GalleryList::query()
             ->where('gallery_id', $gallery->id)
             ->where('contact_id', $contact->id)
+            ->where('is_album', false)
             ->with('items')
-            ->get()
+            ->get();
+
+        $album = GalleryList::findAlbumFor($gallery, $contact);
+        if ($album !== null) {
+            $lists->push($album);
+        }
+
+        return $lists
             ->sortBy(fn (GalleryList $list) => [$list->name === null ? 0 : ($list->is_album ? 1 : 2), $list->id])
             ->values();
     }

@@ -2,6 +2,7 @@
 
 namespace App\Gallery\Models;
 
+use App\Automation\Models\AutomationRun;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
@@ -64,7 +65,8 @@ class Gallery extends Model
         'permissions', 'intro_enabled',
         'view_mode', 'watermark_text', 'download_rule', 'download_invoice_id', 'download_sizes', 'expiry_reminder',
         'gallery_preset_id', 'copy_source_id', 'copy_total', 'copy_asset_ids',
-        'listed_on_home', 'home_pinned', 'project_type_id', 'album_limit',
+        'listed_on_home', 'home_pinned', 'project_type_id',
+        'album_limit', 'album_deadline_on', 'album_extra_price_cents', 'album_reminder_after_days',
     ];
 
     protected $attributes = [
@@ -113,6 +115,8 @@ class Gallery extends Model
             'requires_verified_email' => 'boolean',
             'expires_at' => 'immutable_datetime',
             'event_date' => 'immutable_date',
+            'album_deadline_on' => 'immutable_date',
+            'album_reminder_sent_at' => 'immutable_datetime',
             'unpublished_at' => 'immutable_datetime',
             'prerelease_at' => 'immutable_datetime',
         ];
@@ -299,6 +303,14 @@ class Gallery extends Model
         return $this->hasMany(GalleryList::class);
     }
 
+    public function hasLockedAlbum(): bool
+    {
+        return $this->lists()
+            ->where('is_album', true)
+            ->where(fn (Builder $query) => $query->whereNotNull('sent_at')->orWhereNotNull('accepted_at'))
+            ->exists();
+    }
+
     /** Kopierte Bilder gegen die Zahl, die die Kopie bekommen soll; null, wenn die Galerie keine Kopie ist oder fertig. */
     public function copyProgress(): ?array
     {
@@ -385,6 +397,24 @@ class Gallery extends Model
     {
         return $this->expires_at !== null
             && $this->expires_at->utc()->toDateString() < now(StudioSettings::current()->localTimezone())->toDateString();
+    }
+
+    public function isAlbumDeadlinePassed(): bool
+    {
+        return $this->album_deadline_on !== null
+            && $this->album_deadline_on->toDateString() < now(StudioSettings::current()->localTimezone())->toDateString();
+    }
+
+    public function albumExtraCount(int $selected): int
+    {
+        return $this->album_limit === null ? 0 : max(0, $selected - $this->album_limit);
+    }
+
+    public function albumSurchargeCents(int $selected): int
+    {
+        return $this->album_extra_price_cents === null
+            ? 0
+            : $this->albumExtraCount($selected) * $this->album_extra_price_cents;
     }
 
     public function expiringWithinDays(int $threshold = RemindGalleryExpiry::DAYS_AHEAD): ?int
@@ -655,6 +685,15 @@ class Gallery extends Model
     /** An external gallery (X-02) links to assets hosted elsewhere and owns no set to put them in. */
     protected static function booted(): void
     {
+        static::deleting(function (Gallery $gallery): void {
+            AutomationRun::query()
+                ->where('anchorable_type', $gallery->getMorphClass())
+                ->where('anchorable_id', $gallery->id)
+                ->where('status', 'awaiting_approval')
+                ->whereNull('automation_rule_id')
+                ->delete();
+        });
+
         // lists_enabled und comments_enabled bleiben als Summe der Matrix
         // stehen, damit jeder Leser der alten Spalten dasselbe sieht. Wer nur
         // eine Spalte schreibt (Vorlagen, API, MCP), setzt die Aktion für

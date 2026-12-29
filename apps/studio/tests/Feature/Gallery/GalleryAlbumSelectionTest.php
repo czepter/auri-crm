@@ -73,7 +73,7 @@ it('sends the album over the limit, records who and when, and gives the studio a
     pick($gallery, 'c');
 
     test()->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden")->assertRedirect();
-    test()->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden");
+    test()->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden")->assertStatus(409);
 
     $album = GalleryList::query()->where('is_album', true)->sole();
     $task = Task::query()->sole();
@@ -84,9 +84,9 @@ it('sends the album over the limit, records who and when, and gives the studio a
         ->and($task->title)->toBe('Album-Auswahl gesendet: 3 Bilder')
         ->and($task->gallery_list_id)->toBe($album->id);
 
-    // Until the studio has accepted, the couple can still swap.
-    pick($gallery, 'c');
-    expect($album->fresh()->items()->count())->toBe(2);
+    // AURIC-821: once sent, the couple's album selection is locked immediately.
+    test()->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/bild", ['key' => 'galleries/g/c.jpg'])->assertStatus(409);
+    expect($album->fresh()->items()->count())->toBe(3);
 });
 
 it('locks the album once the studio accepts it, on the server', function () {

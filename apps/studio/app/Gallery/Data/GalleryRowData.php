@@ -54,6 +54,7 @@ class GalleryRowData extends Data
         $albumLists = GalleryList::query()
             ->whereIn('gallery_id', $galleryIds)
             ->where('is_album', true)
+            ->orderBy('id')
             ->with('items')
             ->get()
             ->groupBy('gallery_id');
@@ -81,12 +82,10 @@ class GalleryRowData extends Data
         $status = $gallery->lifecycle();
         $expiringWithinDays = $gallery->expiringWithinDays();
 
-        $lists = $albumLists ?? $gallery->lists()->where('is_album', true)->with('items')->get();
+        $lists = $albumLists ?? $gallery->lists()->where('is_album', true)->orderBy('id')->with('items')->get();
         $lists->each->setRelation('gallery', $gallery);
 
-        $album = $lists->first(fn (GalleryList $list) => $list->accepted_at !== null)
-            ?? $lists->first(fn (GalleryList $list) => $list->sent_at !== null)
-            ?? $lists->first();
+        $album = GalleryList::pickActive($lists);
 
         $albumListStatus = match (true) {
             $album?->accepted_at !== null => 'accepted',

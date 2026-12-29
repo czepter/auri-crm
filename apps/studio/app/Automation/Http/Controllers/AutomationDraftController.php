@@ -120,7 +120,7 @@ class AutomationDraftController extends Controller
         $project = AutomationRun::projectOf($run->anchorable);
         if ($project !== null) {
             $this->authorize('manageMessages', $project);
-            abort_unless($run->paymentDraftOpenFor(auth('staff')->user(), $project), 403);
+            abort_unless($run->draftOpenFor(auth('staff')->user(), $project), 403);
         }
     }
 }

@@ -15,6 +15,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /**
  * P-06 (#225). What the couple may do to their own gallery: rename and
@@ -89,59 +90,71 @@ class GalleryController extends Controller
 
         abort_unless($this->hasAsset($found, $key), 404);
 
-        $target = match ($list) {
-            'herz' => GalleryList::unnamedFor($found, auth('portal')->user()),
-            'album' => GalleryList::albumFor($found, auth('portal')->user()),
-            default => $this->ownList($found, $list),
-        };
+        $on = DB::transaction(function () use ($found, $list, $key, $input): bool {
+            Gallery::query()->whereKey($found->id)->lockForUpdate()->firstOrFail();
 
-        abort_if($target->isLocked(), 409);
+            $target = match ($list) {
+                'herz' => GalleryList::unnamedFor($found, auth('portal')->user()),
+                'album' => GalleryList::albumFor($found, auth('portal')->user()),
+                default => $this->resolveListForWrite($found, $list),
+            };
 
-        $existing = $target->items()->where('asset_key', $key)->first();
-        $on = isset($input['on']) ? (bool) $input['on'] : $existing === null;
+            abort_if($target->isLocked() || ($target->is_album && $found->hasLockedAlbum()), 409);
 
-        if (! $on) {
-            $existing?->delete();
+            $existing = $target->items()->where('asset_key', $key)->first();
+            $on = isset($input['on']) ? (bool) $input['on'] : $existing === null;
 
-            if ($target->name === null) {
-                AssetFavorite::query()->where($this->heartMark($found, $key))->delete();
-            }
-        } else {
-            if ($existing === null) {
-                try {
-                    GalleryListItem::create([
-                        'gallery_list_id' => $target->id,
-                        'asset_key' => $key,
-                        'position' => (int) $target->items()->max('position') + 1,
-                    ]);
-                } catch (UniqueConstraintViolationException) {
-                    // A retry raced its first attempt; the row stands.
+            if (! $on) {
+                $existing?->delete();
+
+                if ($target->name === null) {
+                    AssetFavorite::query()->where($this->heartMark($found, $key))->delete();
+                }
+            } else {
+                if ($existing === null) {
+                    try {
+                        GalleryListItem::create([
+                            'gallery_list_id' => $target->id,
+                            'asset_key' => $key,
+                            'position' => (int) $target->items()->max('position') + 1,
+                        ]);
+                    } catch (UniqueConstraintViolationException) {
+                        // A retry raced its first attempt; the row stands.
+                    }
+                }
+
+                // The studio's activity, counts and notification read AssetFavorite;
+                // the heart is a list item only for the client's own screen.
+                if ($target->name === null) {
+                    $mark = AssetFavorite::query()->firstOrCreate(
+                        $this->heartMark($found, $key),
+                        ['contact_id' => $target->contact_id],
+                    );
+
+                    if ($mark->wasRecentlyCreated) {
+                        ($this->notifyStudio)(new AssetFavorited($found, $mark));
+                    }
                 }
             }
 
-            // The studio's activity, counts and notification read AssetFavorite;
-            // the heart is a list item only for the client's own screen.
-            if ($target->name === null) {
-                $mark = AssetFavorite::query()->firstOrCreate(
-                    $this->heartMark($found, $key),
-                    ['contact_id' => $target->contact_id],
-                );
-
-                if ($mark->wasRecentlyCreated) {
-                    ($this->notifyStudio)(new AssetFavorited($found, $mark));
-                }
-            }
-        }
+            return $on;
+        });
 
         return $request->expectsJson() ? response()->json(['on' => $on]) : back();
     }
 
-    /** AURIC-134: the album selection goes to the studio. Over the limit is allowed; the studio sorts out extra pages. */
-    public function sendList(string $gallery, SendGalleryList $send): RedirectResponse
+    public function sendList(Request $request, string $gallery, SendGalleryList $send): RedirectResponse
     {
         $found = $this->find($gallery);
+        $validated = $request->validate([
+            'submitted_note' => ['nullable', 'string', 'max:2000'],
+        ]);
 
-        $send(GalleryList::albumFor($found, auth('portal')->user()), auth('portal')->user());
+        $send(
+            GalleryList::albumFor($found, auth('portal')->user()),
+            auth('portal')->user(),
+            $validated['submitted_note'] ?? null,
+        );
 
         return back();
     }
@@ -174,6 +187,24 @@ class GalleryController extends Controller
         abort_if($found === null, 404);
 
         return $found;
+    }
+
+    private function resolveListForWrite(Gallery $gallery, string $list): GalleryList
+    {
+        $found = $this->visitor->lists($gallery)->firstWhere('public_id', $list);
+        if ($found !== null) {
+            return $found;
+        }
+
+        $legacyAlbum = GalleryList::query()
+            ->where('gallery_id', $gallery->id)
+            ->where('public_id', $list)
+            ->where('is_album', true)
+            ->first();
+
+        abort_if($legacyAlbum === null, 404);
+
+        return $legacyAlbum;
     }
 
     /**

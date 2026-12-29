@@ -117,7 +117,7 @@ async function post(path: string, payload: Record<string, string>) {
 // The same checkbox set the grid tile opens, so a picture lands on a list
 // from wherever the client happens to be looking at it.
 function toggleList(list: List) {
-  if (!asset.value) return
+  if (!asset.value || list.locked) return
 
   router.post(
     `${base.value}/eure-auswahl/listen/${list.id}/bild`,
@@ -256,7 +256,7 @@ function onKey(event: KeyboardEvent) {
     if (props.needsEmailVerification && props.lists === null) emit('requestEmail')
     else emit('favorite', asset.value.key)
   }
-  if (intent === 'list' && listButton.value === 'album') toggleList(album.value!)
+  if (intent === 'list' && listButton.value === 'album' && !album.value!.locked) toggleList(album.value!)
   if (intent === 'list' && listButton.value === 'menu') listsOpen.value = !listsOpen.value
   if (intent === 'private' && privateOffered.value) togglePrivate()
 }

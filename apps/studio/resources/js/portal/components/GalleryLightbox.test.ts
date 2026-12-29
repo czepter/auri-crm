@@ -5,12 +5,14 @@ import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import GalleryLightbox from './GalleryLightbox.vue'
 
+import { router } from '@inertiajs/vue3'
+
 vi.mock('@inertiajs/vue3', () => ({
   router: { post: vi.fn(), reload: vi.fn() },
 }))
 
 function mountLightbox(options: {
-  lists?: { id: string; name: string | null; keys: string[] }[] | null
+  lists?: { id: string; name: string | null; keys: string[]; limit?: number | null; locked?: boolean }[] | null
   comments?: { key: string; body: string; author: string; own: boolean; studio?: boolean; createdAt: string }[]
   needsEmailVerification?: boolean
   onRequestEmail?: () => void
@@ -175,6 +177,62 @@ describe('GalleryLightbox guest engagement & studio replies', () => {
     await nextTick()
     expect(requested).toHaveBeenCalledTimes(1)
 
+    mounted.unmount()
+  })
+
+  it('requests guest email on f key when gate is active and blocks album toggle on l key when album is locked', async () => {
+    vi.mocked(router.post).mockClear()
+    const requested = vi.fn()
+    const guestMounted = mountLightbox({
+      lists: null,
+      needsEmailVerification: true,
+      onRequestEmail: requested,
+    })
+    await guestMounted.openFirst()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true }))
+    await nextTick()
+    expect(requested).toHaveBeenCalledTimes(1)
+    guestMounted.unmount()
+
+    const clientMounted = mountLightbox({
+      lists: [
+        { id: 'herz', name: null, keys: [] },
+        { id: 'album', name: 'Album', keys: ['g/a.jpg'], limit: 20, locked: true },
+      ],
+    })
+    await clientMounted.openFirst()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }))
+    await nextTick()
+    expect(router.post).not.toHaveBeenCalled()
+
+    const albumBtn = Array.from(clientMounted.container.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Im Album'))
+    expect(albumBtn?.disabled).toBe(true)
+    clientMounted.unmount()
+  })
+
+  it('disables locked album checkbox in list menu mode when album has no limit', async () => {
+    vi.mocked(router.post).mockClear()
+    const mounted = mountLightbox({
+      lists: [
+        { id: 'herz', name: null, keys: [] },
+        { id: 'album', name: 'Album', keys: ['g/a.jpg'], limit: null, locked: true },
+      ],
+    })
+    await mounted.openFirst()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'l', bubbles: true }))
+    await nextTick()
+
+    const checkbox = mounted.container.querySelector<HTMLButtonElement>('[role="checkbox"]')
+    expect(checkbox).not.toBeNull()
+    expect(checkbox?.hasAttribute('disabled') || checkbox?.getAttribute('data-disabled') !== null).toBe(true)
+
+    checkbox?.click()
+    await nextTick()
+    expect(router.post).not.toHaveBeenCalled()
     mounted.unmount()
   })
 })

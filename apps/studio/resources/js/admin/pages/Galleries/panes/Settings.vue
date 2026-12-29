@@ -25,7 +25,7 @@ import {
   type SettingsAnchor,
 } from '@/admin/lib/gallerySummary'
 import { shortDate } from '@/admin/lib/dates'
-import { formatEuros } from '@/lib/money'
+import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
 
 const page = usePage()
 const canManageSettings = computed(() =>
@@ -63,6 +63,8 @@ const props = withDefaults(defineProps<{
     isExpired?: boolean
     preset?: GalleryPresetStatus | null
     albumLimit: number | null
+    albumDeadlineOn?: string | null
+    albumExtraPriceCents?: number | null
     invoices: { id: string; number: string; status: string; openAmount?: number }[]
     followsPlan: boolean
     listedOnHome: boolean
@@ -123,7 +125,23 @@ const downloadPin = useForm({ download_pin: props.gallery.downloadPin ?? '' })
 const home = useForm({ listed_on_home: props.gallery.listedOnHome, home_pinned: props.gallery.homePinned })
 const category = useForm({ project_type_id: props.gallery.categoryId ?? NO_CATEGORY })
 const reminder = useForm({ expiry_reminder: props.gallery.expiryReminder })
-const album = useForm({ album_limit: props.gallery.albumLimit === null ? '' : String(props.gallery.albumLimit) })
+function formatPriceField(cents: number | null | undefined): string {
+  return cents == null ? '' : centsToEuros(cents).replace('.', ',')
+}
+
+function parsePriceField(raw: string): number | string | null {
+  const trimmed = raw.trim()
+  if (trimmed === '') return null
+  if (!/^\d+([.,]\d{1,2})?$/.test(trimmed)) return trimmed
+
+  return eurosToCents(trimmed)
+}
+
+const album = useForm({
+  album_limit: props.gallery.albumLimit === null ? '' : String(props.gallery.albumLimit),
+  album_deadline_on: props.gallery.albumDeadlineOn ?? '',
+  album_extra_price: formatPriceField(props.gallery.albumExtraPriceCents),
+})
 const external = useForm({
   external_url: props.gallery.externalUrl ?? '',
   external_password: props.gallery.externalPassword ?? '',
@@ -153,6 +171,9 @@ watch(() => props.gallery.downloadSizes, (v) => (downloadSizes.value = [...v]))
 watch(() => props.gallery.permissions, (v) => (permissions.value = clonePermissions(v)), { deep: true })
 watch(() => props.gallery.introEnabled, (v) => (introEnabled.value = v))
 watch(() => props.gallery.expiresAt, (v) => (general.expires_at = v ?? ''))
+watch(() => props.gallery.albumLimit, (v) => (album.album_limit = v === null ? '' : String(v)))
+watch(() => props.gallery.albumDeadlineOn, (v) => (album.album_deadline_on = v ?? ''))
+watch(() => props.gallery.albumExtraPriceCents, (v) => (album.album_extra_price = formatPriceField(v)))
 
 const passwordTooShort = computed(() => pinValidationState(viewPasswordForm.view_password) === 'tooShort')
 const pinTooShort = computed(() => pinValidationState(downloadPin.download_pin) === 'tooShort')
@@ -209,8 +230,20 @@ function saveReminder(checked: boolean | 'indeterminate') {
 
 function saveAlbum() {
   album
-    .transform((data) => ({ album_limit: data.album_limit === '' ? null : Number(data.album_limit) }))
+    .transform((data) => ({
+      album_limit: data.album_limit === '' ? null : Number(data.album_limit),
+      album_deadline_on: data.album_deadline_on === '' ? null : data.album_deadline_on,
+      album_extra_price_cents: parsePriceField(data.album_extra_price),
+    }))
     .patch(`/galerien/${props.gallery.id}`, { preserveScroll: true })
+}
+
+function saveAlbumDeadlineOnBlur(text: string) {
+  const decision = decideExpiryOnBlur(text)
+  if (!decision.save) return
+
+  album.album_deadline_on = decision.value ?? ''
+  saveAlbum()
 }
 
 function saveExternal() {
@@ -606,17 +639,45 @@ const segmentClass = (active: boolean) => [
           </div>
         </div>
 
-        <div v-if="!gallery.isExternal" class="flex max-w-[200px] flex-col gap-2">
-          <Label for="gallery-album-limit">{{ $t('galleryRecord.albumLimit') }}</Label>
-          <Input
-            id="gallery-album-limit"
-            v-model="album.album_limit"
-            type="number"
-            min="1"
-            inputmode="numeric"
-            @blur="saveAlbum"
-          />
-          <p v-if="album.errors.album_limit" class="m-0 text-small text-destructive">{{ album.errors.album_limit }}</p>
+        <div v-if="!gallery.isExternal" class="grid grid-cols-3 gap-4 max-[640px]:grid-cols-1">
+          <div class="flex min-w-0 flex-col gap-2">
+            <Label for="gallery-album-limit">{{ $t('galleryRecord.albumLimit') }}</Label>
+            <Input
+              id="gallery-album-limit"
+              v-model="album.album_limit"
+              type="number"
+              min="1"
+              inputmode="numeric"
+              @blur="saveAlbum"
+            />
+            <p v-if="album.errors.album_limit" class="m-0 text-small text-destructive">{{ album.errors.album_limit }}</p>
+          </div>
+
+          <div class="flex min-w-0 flex-col gap-2">
+            <Label for="gallery-album-deadline">{{ $t('galleryRecord.albumDeadline') }}</Label>
+            <DatePicker
+              id="gallery-album-deadline"
+              :model-value="album.album_deadline_on"
+              class="w-full"
+              @blur="saveAlbumDeadlineOnBlur"
+            />
+            <p v-if="album.errors.album_deadline_on" class="m-0 text-small text-destructive">{{ album.errors.album_deadline_on }}</p>
+          </div>
+
+          <div class="flex min-w-0 flex-col gap-2">
+            <Label for="gallery-album-extra-price">{{ $t('galleryRecord.albumExtraPrice') }}</Label>
+            <Input
+              id="gallery-album-extra-price"
+              v-model="album.album_extra_price"
+              type="text"
+              inputmode="decimal"
+              placeholder="0,00"
+              @blur="saveAlbum"
+            />
+            <p v-if="(album.errors as Record<string, string | undefined>).album_extra_price_cents" class="m-0 text-small text-destructive">
+              {{ (album.errors as Record<string, string | undefined>).album_extra_price_cents }}
+            </p>
+          </div>
         </div>
 
         <div class="flex items-center gap-2">

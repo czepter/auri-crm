@@ -42,6 +42,7 @@ bookedCount: number,
 showcaseCount: number,
 galleryPresetId: string | null,
 albumLimit: number | null,
+albumExtraPriceCents: number | null,
 };
 export type PackageItemData = {
 id: string,

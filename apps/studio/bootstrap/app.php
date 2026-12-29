@@ -2,6 +2,7 @@
 
 use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
+use App\Automation\Console\Commands\RemindAlbumSelectionCommand;
 use App\Automation\Console\Commands\RunStudioWorkflowsCommand;
 use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
 use App\Automation\Console\Commands\TickWorkflowRunsCommand;
@@ -80,6 +81,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ListOrphanedFiles::class,
         ImportLegacyGalleriesCommand::class,
         RemindGalleryExpiryCommand::class,
+        RemindAlbumSelectionCommand::class,
         PurgeRemovedImagesCommand::class,
         CutoverSnapshotCommand::class,
         CutoverRestoreCommand::class,

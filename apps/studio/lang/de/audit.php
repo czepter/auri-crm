@@ -53,6 +53,7 @@ return [
     'gallery.guest_code_issued' => 'Galerie: Gästecode ausgestellt',
     'gallery.guest_confirmed' => 'Galerie: Gast bestätigt',
     'gallery.list.accepted' => 'Album-Auswahl übernommen',
+    'gallery.list.reopened' => 'Album-Auswahl wieder geöffnet',
     'gallery.list.sent' => 'Album-Auswahl gesendet',
     'gallery.prerelease_started' => 'Vorabversion gestartet',
     'gallery.prerelease_stopped' => 'Vorabversion beendet',

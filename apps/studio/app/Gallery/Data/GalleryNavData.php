@@ -5,6 +5,7 @@ namespace App\Gallery\Data;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Models\GalleryVersion;
 use Illuminate\Support\Collection;
@@ -44,6 +45,9 @@ class GalleryNavData extends Data
         // nichts; die Sets tragen ihre eigenen Zähler.
         $published = $version === null ? null : count($version->assets ?? []);
 
+        $activeAlbum = GalleryList::activeAlbumFor($gallery);
+        $albumCount = $activeAlbum !== null && $activeAlbum->pictureCount() > 0 ? $activeAlbum->pictureCount() : null;
+
         return new self(
             cover: $gallery->coverAsset === null
                 ? null
@@ -59,6 +63,7 @@ class GalleryNavData extends Data
                     'countTo' => $published !== null && $published !== $draft ? $draft : null,
                     'children' => self::sets($gallery, $sets),
                 ],
+                ['key' => 'auswahl', 'label' => 'galleryRecord.tab.auswahl', 'href' => "{$base}/auswahl", 'count' => $albumCount, 'countTo' => null, 'children' => []],
                 ['key' => 'gestaltung', 'label' => 'galleryRecord.tab.gestaltung', 'href' => "{$base}/gestaltung", 'count' => null, 'countTo' => null, 'children' => []],
                 ['key' => 'einstellungen', 'label' => 'galleryRecord.tab.einstellungen', 'href' => "{$base}/einstellungen/zugang", 'count' => null, 'countTo' => null, 'children' => []],
                 [

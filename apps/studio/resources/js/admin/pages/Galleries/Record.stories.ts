@@ -89,6 +89,7 @@ const nav: App.Gallery.Data.GalleryNavData = {
         description: null,
       })),
     },
+    { key: 'auswahl', label: 'galleryRecord.tab.auswahl', href: '/galerien/g-rahn/auswahl', count: 54, countTo: null, children: [] },
     { key: 'gestaltung', label: 'galleryRecord.tab.gestaltung', href: '/galerien/g-rahn/gestaltung', count: null, countTo: null, children: [] },
     { key: 'einstellungen', label: 'galleryRecord.tab.einstellungen', href: '/galerien/g-rahn/einstellungen/zugang', count: null, countTo: null, children: [] },
     { key: 'aktivitaet', label: 'galleryRecord.tab.aktivitaet', href: '/galerien/g-rahn/aktivitaet', count: 96, countTo: null, children: [] },
