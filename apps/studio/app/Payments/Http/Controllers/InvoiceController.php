@@ -64,6 +64,7 @@ use App\Payments\Support\PdfFilename;
 use App\Payments\Support\QuoteDeviation;
 use App\Payments\Support\QuoteLines;
 use App\Payments\Support\StoredPdf;
+use App\Portal\Support\PortalSettings;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Settings\Data\StudioSettingsData;
@@ -1033,7 +1034,9 @@ class InvoiceController extends Controller
             'reminderEscalatedAt' => $target?->reminder_escalated_at?->setTimezone($timezone)->toIso8601String(),
             'nextReminderOn' => $target?->nextSecondReminderDate($timezone)?->toDateString(),
             'escalateOn' => $target?->nextEscalationDate($timezone)?->toDateString(),
-            'portalVisible' => (bool) $invoice->case?->portal_visible,
+            'portalVisible' => (bool) $invoice->case?->portal_visible
+                && ! (bool) StudioSettings::current()->portal_maintenance_enabled
+                && app(PortalSettings::class)->paymentStatusEnabled($recipient->contact),
             'installments' => $openRates->map(fn (PaymentInstallment $row) => [
                 'id' => $row->public_id,
                 'label' => PaymentPlanData::labelForInstallment($row),
@@ -1098,17 +1101,12 @@ class InvoiceController extends Controller
 
         $validated = $request->validate([
             'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
-            'method' => ['required', Rule::in([
-                SettledVia::Transfer->value,
-                SettledVia::Cash->value,
-                SettledVia::Paypal->value,
-                SettledVia::Manual->value,
-            ])],
+            'method' => ['required', Rule::in(SettledVia::manualValues())],
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],
             'expected_remaining' => ['required', 'integer', 'min:0'],
             'send_thanks' => ['sometimes', 'boolean'],
-        ]);
+        ], $request->input('method') === SettledVia::Stripe->value ? ['method.in' => __('payments.stripeManualNotAllowed')] : []);
 
         $recordPayment(
             $invoice,

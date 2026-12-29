@@ -52,12 +52,14 @@ const removeNote = (note: (typeof row.value.creditNotes)[number]) => {
   deleting.value = { url: `${noteUrl(note)}/hochgeladen`, kind: 'creditNote', number: note.number, hasFile: note.hasDocument }
 }
 
-const undo = () => {
-  const url = props.invoice.undoablePaymentCount > 1
-    ? `/rechnungen/${row.value.id}/zahlung`
-    : `/raten/${props.invoice.undoablePaymentId}/bezahlt`
-  router.delete(url, { preserveScroll: true })
-}
+const undoablePayments = computed(() =>
+  props.invoice.undoablePayments.length > 0
+    ? props.invoice.undoablePayments
+    : (props.invoice.undoablePaymentId
+        ? [{ id: props.invoice.undoablePaymentId, label: '', paidAmount: 0, paidOn: null }]
+        : []),
+)
+const undoInstallment = (id: string) => router.delete(`/raten/${id}/bezahlt`, { preserveScroll: true })
 const reminderOpen = ref(false)
 const paidOpen = ref(false)
 const remindable = computed(() => live.value && unpaid.value && !row.value.imported && !row.value.hasPendingStripePayment)
@@ -182,7 +184,7 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
               </dl>
             </section>
 
-            <template v-if="invoice.undoablePaymentId || invoice.undatedTickId || invoice.editableTicks.length" #status>
+            <template v-if="undoablePayments.length || invoice.undatedTickId || invoice.editableTicks.length" #status>
               <div class="flex flex-wrap items-center gap-2">
                 <template v-if="invoice.undatedTickId">
                   <Chip tone="warn">{{ $t('payments.tickUndated') }}</Chip>
@@ -195,7 +197,18 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
                   :current-date="tick.paidOn"
                   :label="invoice.editableTicks.length > 1 ? $t('payments.tickDateEditFor', { label: tick.label }) : $t('payments.tickDateEdit')"
                 />
-                <Button v-if="invoice.undoablePaymentId" variant="outline" type="button" @click="undo">{{ $t('common.undo') }}</Button>
+                <Button v-if="undoablePayments.length === 1" variant="outline" type="button" @click="undoInstallment(undoablePayments[0].id)">{{ $t('common.undo') }}</Button>
+                <template v-else-if="undoablePayments.length > 1">
+                  <Button
+                    v-for="payment in undoablePayments"
+                    :key="payment.id"
+                    variant="outline"
+                    type="button"
+                    @click="undoInstallment(payment.id)"
+                  >
+                    {{ $t('payments.undoRate', { label: payment.label, amount: formatEuros(payment.paidAmount) }) }}
+                  </Button>
+                </template>
               </div>
             </template>
 

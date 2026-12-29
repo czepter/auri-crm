@@ -91,11 +91,11 @@ class PaymentController extends Controller
     {
         $validated = $request->validate([
             'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
-            'method' => ['required', Rule::enum(SettledVia::class)],
+            'method' => ['required', Rule::in(SettledVia::manualValues())],
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],
             'expected_remaining' => ['nullable', 'integer', 'min:0'],
-        ]);
+        ], $request->input('method') === SettledVia::Stripe->value ? ['method.in' => __('payments.stripeManualNotAllowed')] : []);
 
         $markPaid(
             $installment,

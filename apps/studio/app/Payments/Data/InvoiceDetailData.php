@@ -42,7 +42,8 @@ class InvoiceDetailData extends Data
         // Portal-Route existiert im Admin-Prozess nicht.
         public ?string $portalUrl,
         public array $editableTicks = [],
-        public int $undoablePaymentCount = 0,
+        /** @var list<array{id: string, label: string, paidAmount: int, paidOn: ?string}> */
+        public array $undoablePayments = [],
     ) {}
 
     /**
@@ -76,7 +77,7 @@ class InvoiceDetailData extends Data
 
         $undoableRates = $invoice->installments
             ->filter(fn (PaymentInstallment $row) => UndoInstallmentPayment::allowed($row))
-            ->sortByDesc('paid_on')
+            ->sortBy(fn (PaymentInstallment $row) => [$row->sort_order, $row->due_on?->format('Y-m-d') ?? '', $row->id])
             ->values();
 
         return new self(
@@ -101,13 +102,18 @@ class InvoiceDetailData extends Data
             vatRate: $figures->rateLabel(),
             taxLines: $figures->rates,
             timeline: self::timeline($invoice, $reminders),
-            undoablePaymentId: $undoableRates->first()?->public_id,
+            undoablePaymentId: $undoableRates->count() === 1 ? $undoableRates->first()->public_id : null,
             undatedTickId: $invoice->installments->first->isUndatedTick()?->public_id,
             portalUrl: ! $invoice->isImported() && $invoice->case?->portal_visible
                 ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
                 : null,
             editableTicks: $editableTicks,
-            undoablePaymentCount: $undoableRates->count(),
+            undoablePayments: $undoableRates->map(fn (PaymentInstallment $row) => [
+                'id' => $row->public_id,
+                'label' => PaymentPlanData::labelForInstallment($row),
+                'paidAmount' => (int) $row->paid_amount,
+                'paidOn' => $row->paid_on?->format('Y-m-d'),
+            ])->all(),
         );
     }
 

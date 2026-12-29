@@ -1824,6 +1824,7 @@
     "markPaidThanksTo": "Mail an {recipient}",
     "markPaidThanksPartial": "Mail an {recipient}: Eingang {paid}, Rest {remaining}",
     "markPaidNoMail": "Keine Mail",
+    "undoRate": "Rückgängig: {label} ({amount})",
     "settledVia": "Bezahlt via {method}, am {date}",
     "issueInvoice": "Rechnung stellen",
     "issueTitle": "{label} in Rechnung stellen?",

@@ -65,6 +65,8 @@ class InvoiceRowData extends Data
         public ?string $mailRecipientEmail = null,
         public ?string $mailBlocker = null,
         public bool $legacyReminded = false,
+        public ?string $automationInstallmentId = null,
+        public ?string $automationPausedAt = null,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -95,6 +97,10 @@ class InvoiceRowData extends Data
             ?? $openRates->first($isReminded)
             ?? $openRates->first()
             ?? $invoice->installments->first($isReminded);
+
+        $automationRate = $openRates->first(
+            fn (PaymentInstallment $row) => $row->first_reminder_sent_at !== null && $row->reminder_escalated_at === null,
+        );
 
         $legacyAt = $reminderRate !== null ? ($legacySent[$reminderRate->id] ?? null) : null;
         $lastReminded = $reminderRate?->last_reminded_at ?? $legacyAt;
@@ -163,6 +169,8 @@ class InvoiceRowData extends Data
             mailRecipientEmail: $recipient?->blocker === null ? $recipient?->contact?->email : null,
             mailBlocker: $recipient?->blocker,
             legacyReminded: $legacyReminded,
+            automationInstallmentId: $automationRate?->public_id,
+            automationPausedAt: $automationRate?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
         );
     }
 }

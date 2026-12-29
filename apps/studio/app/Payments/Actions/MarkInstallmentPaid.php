@@ -8,6 +8,7 @@ use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
@@ -59,6 +60,10 @@ class MarkInstallmentPaid
         bool $exactAmount = false,
         bool $sendThanks = false,
     ): PaymentInstallment {
+        if ($checkoutSessionId === null && $method === SettledVia::Stripe) {
+            throw ValidationException::withMessages(['method' => __('payments.stripeManualNotAllowed')]);
+        }
+
         $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
 
         $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId, $expectedRemaining, $exactAmount) {
@@ -199,11 +204,7 @@ class MarkInstallmentPaid
                     ? $current->invoice->installments
                     : collect([$current]);
 
-                if ($method === SettledVia::Stripe) {
-                    if ($siblings->contains(fn (PaymentInstallment $row) => $row->hasRecordedPayment() && $row->settled_via !== SettledVia::Stripe)) {
-                        throw ValidationException::withMessages(['method' => __('payments.manualBlockedByStripe')]);
-                    }
-                } elseif ($siblings->contains(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe)) {
+                if ($siblings->contains(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe)) {
                     throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByStripe')]);
                 }
             }
@@ -300,6 +301,7 @@ class MarkInstallmentPaid
             if ($recipient->blocker === null) {
                 $link = $invoice->case !== null
                     && $invoice->case->portal_visible
+                    && ! (bool) StudioSettings::current()->portal_maintenance_enabled
                     && app(PortalSettings::class)->paymentStatusEnabled($recipient->contact)
                     ? app(IssueClientDeepLink::class)($recipient->contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id)
                     : null;

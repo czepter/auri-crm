@@ -313,7 +313,7 @@ it('F3a: blocks method=stripe on /rechnungen/{invoice}/zahlung and blocks mixing
     $admin = staffMember(StaffRole::Admin);
     [, , $invoice, [$rate]] = review816Invoice([39_000]);
 
-    // 1) /rechnungen/{invoice}/zahlung never accepts method=stripe.
+    // 1) /rechnungen/{invoice}/zahlung and /raten/{rate}/bezahlt never accept manual method=stripe.
     $this->actingAs($admin, 'staff')
         ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
             'amount' => 15_000,
@@ -324,7 +324,6 @@ it('F3a: blocks method=stripe on /rechnungen/{invoice}/zahlung and blocks mixing
         ->assertStatus(422)
         ->assertJsonValidationErrors('method');
 
-    // 2) Manual partial stripe on /raten/{id}/bezahlt followed by cash/paypal -> blocked (no mix with Stripe).
     $this->actingAs($admin, 'staff')
         ->postJson("/raten/{$rate->public_id}/bezahlt", [
             'amount' => 15_000,
@@ -332,23 +331,29 @@ it('F3a: blocks method=stripe on /rechnungen/{invoice}/zahlung and blocks mixing
             'method' => 'stripe',
             'expected_remaining' => 39_000,
         ])
-        ->assertRedirect();
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('method');
+
+    // 2) Real Stripe Checkout settlement blocks cash/paypal on Studio routes.
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([review816StripeSession('cs_f3a_settled', 39_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    review816Webhook('checkout.session.completed', 'cs_f3a_settled', 39_000, 'paid');
 
     $this->actingAs($admin, 'staff')
         ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
-            'amount' => 24_000,
+            'amount' => 10_000,
             'paid_on' => today()->toDateString(),
             'method' => 'cash',
-            'expected_remaining' => 24_000,
+            'expected_remaining' => 0,
         ])
         ->assertStatus(422);
 
     $this->actingAs($admin, 'staff')
         ->postJson("/raten/{$rate->public_id}/bezahlt", [
-            'amount' => 24_000,
+            'amount' => 10_000,
             'paid_on' => today()->toDateString(),
             'method' => 'paypal',
-            'expected_remaining' => 24_000,
+            'expected_remaining' => 0,
         ])
         ->assertStatus(422);
 
@@ -370,7 +375,8 @@ it('F3a: blocks method=stripe on /rechnungen/{invoice}/zahlung and blocks mixing
             'method' => 'stripe',
             'expected_remaining' => 24_000,
         ])
-        ->assertStatus(422);
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('method');
 
     useSurface(Surface::API);
     $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
@@ -383,7 +389,8 @@ it('F3a: blocks method=stripe on /rechnungen/{invoice}/zahlung and blocks mixing
             'amount' => 24_000,
             'expected_remaining' => 24_000,
         ])
-        ->assertStatus(422);
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('method');
 
     useSurface(Surface::ADMIN);
     expect((int) $rate2->fresh()->paid_amount)->toBe(15_000)
@@ -495,16 +502,29 @@ it('F4: handles multi-rate reminder preview amount, reminding rate 2 after rate 
 
     expect($r2->fresh()->payment_reference)->toBe('QUITTUNG-1');
 
-    // Invoice-level undo reverts BOTH r1 and r2 atomically.
+    // Invoice-level undo rejects multi-rate payments (H2); each rate is undone individually via /raten/{id}/bezahlt.
     $this->actingAs($admin, 'staff')
-        ->delete("/rechnungen/{$invoice->public_id}/zahlung")
+        ->deleteJson("/rechnungen/{$invoice->public_id}/zahlung")
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('installment');
+
+    $this->actingAs($admin, 'staff')
+        ->delete("/raten/{$r2->public_id}/bezahlt")
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and((int) $r1->fresh()->paid_amount)->toBe(10_000)
+        ->and($r2->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and((int) $r2->fresh()->paid_amount)->toBe(0);
+
+    $this->actingAs($admin, 'staff')
+        ->delete("/raten/{$r1->public_id}/bezahlt")
         ->assertRedirect()
         ->assertSessionHasNoErrors();
 
     expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
-        ->and((int) $r1->fresh()->paid_amount)->toBe(0)
-        ->and($r2->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
-        ->and((int) $r2->fresh()->paid_amount)->toBe(0);
+        ->and((int) $r1->fresh()->paid_amount)->toBe(0);
 });
 
 // --- F5 (Hoch): Altbestand mit gesendeter Alt-Erinnerung wird als erinnert angezeigt + Migration down/up ---

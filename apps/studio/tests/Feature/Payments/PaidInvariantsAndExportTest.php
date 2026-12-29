@@ -106,7 +106,7 @@ it('rejects a 0-cent rate with manual method=stripe in Studio, API and MCP', fun
             'paid_on' => '2026-08-19',
             'method' => 'stripe',
         ])
-        ->assertSessionHasErrors('amount');
+        ->assertSessionHasErrors('method');
 
     useSurface(Surface::API);
     $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
@@ -118,7 +118,7 @@ it('rejects a 0-cent rate with manual method=stripe in Studio, API and MCP', fun
             'method' => 'stripe',
         ])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('amount');
+        ->assertJsonValidationErrors('method');
 
     request()->headers->set('Authorization', $bearer);
     $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'record_payment'));

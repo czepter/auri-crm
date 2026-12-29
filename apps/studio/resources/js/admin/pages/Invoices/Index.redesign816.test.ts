@@ -237,6 +237,8 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
       mailRecipientEmail: 'lena.meier@example.com',
       mailBlocker: null,
       legacyReminded: false,
+      automationInstallmentId: null,
+      automationPausedAt: null,
     }
 
     const root = document.createElement('div')

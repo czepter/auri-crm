@@ -7,6 +7,7 @@ use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
@@ -65,7 +66,7 @@ class RecordInvoicePayment
             $lockedInvoice->setRelation('installments', $installments);
 
             if ($method === SettledVia::Stripe) {
-                throw ValidationException::withMessages(['method' => __('payments.manualBlockedByStripe')]);
+                throw ValidationException::withMessages(['method' => __('payments.stripeManualNotAllowed')]);
             }
 
             if ($installments->contains(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled() || $row->settled_via === SettledVia::Stripe)) {
@@ -179,6 +180,7 @@ class RecordInvoicePayment
                 if ($recipient->blocker === null) {
                     $link = $freshInvoice->case !== null
                         && $freshInvoice->case->portal_visible
+                        && ! (bool) StudioSettings::current()->portal_maintenance_enabled
                         && $this->portalSettings->paymentStatusEnabled($recipient->contact)
                         ? ($this->issueLink)($recipient->contact, $freshInvoice->case, DeepLinkTarget::Invoice, $freshInvoice->public_id)
                         : null;

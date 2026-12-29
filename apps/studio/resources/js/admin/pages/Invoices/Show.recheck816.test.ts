@@ -43,7 +43,6 @@ describe('AURIC-816 Recheck UI', () => {
     const multiRate = {
       ...base,
       undoablePaymentId: null,
-      // @ts-expect-error undoablePayments added in fix commit
       undoablePayments: [
         { id: 'ra-1', label: 'Anzahlung', paidAmount: 10_000, paidOn: '2026-06-01' },
         { id: 'ra-2', label: 'Restbetrag', paidAmount: 5_000, paidOn: '2026-08-20' },

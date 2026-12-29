@@ -82,6 +82,8 @@ function makeInvoiceRow(overrides: Partial<App.Payments.Data.InvoiceRowData> = {
     mailRecipientEmail: 'lena.meier@example.com',
     mailBlocker: null,
     legacyReminded: false,
+    automationInstallmentId: null,
+    automationPausedAt: null,
     ...overrides,
   }
 }
@@ -385,7 +387,6 @@ describe('AURIC-816 Review Fixes UI', () => {
     const multiRateRow = makeInvoiceRow({
       reminderInstallmentId: 'ra-2',
       firstReminderSentAt: null,
-      // @ts-expect-error automationInstallmentId added in fix commit
       automationInstallmentId: 'ra-1',
       automationPausedAt: null,
     })

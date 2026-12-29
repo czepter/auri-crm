@@ -228,10 +228,12 @@ function standInfo(invoice: Invoice): { chip?: { text: string; tone: 'danger' | 
 }
 
 function togglePause(invoice: Invoice) {
-  if (!invoice.reminderInstallmentId) return
+  const targetId = invoice.automationInstallmentId ?? invoice.reminderInstallmentId
+  if (!targetId) return
+  const isPaused = invoice.automationInstallmentId ? invoice.automationPausedAt : invoice.reminderPausedAt
   router.patch(
-    `/raten/${invoice.reminderInstallmentId}/erinnerung-automatik`,
-    { paused: !invoice.reminderPausedAt },
+    `/raten/${targetId}/erinnerung-automatik`,
+    { paused: !isPaused },
     { preserveScroll: true },
   )
 }
@@ -400,10 +402,10 @@ const shown = computed(() =>
                             {{ invoice.firstReminderSentAt || invoice.legacyReminded ? $t('invoicesOverview.reminderStatus') : $t('invoicesOverview.remind') }}
                           </DropdownMenuItem>
                           <DropdownMenuItem
-                            v-if="unpaid(invoice) && invoice.firstReminderSentAt && invoice.reminderInstallmentId && !invoice.reminderEscalatedAt"
+                            v-if="unpaid(invoice) && (invoice.automationInstallmentId || (invoice.firstReminderSentAt && invoice.reminderInstallmentId && !invoice.reminderEscalatedAt))"
                             @select="togglePause(invoice)"
                           >
-                            {{ invoice.reminderPausedAt ? $t('invoicesOverview.resumeAutomation') : $t('invoicesOverview.pauseAutomation') }}
+                            {{ (invoice.automationInstallmentId ? invoice.automationPausedAt : invoice.reminderPausedAt) ? $t('invoicesOverview.resumeAutomation') : $t('invoicesOverview.pauseAutomation') }}
                           </DropdownMenuItem>
                           <DropdownMenuItem v-if="unpaid(invoice) && !invoice.hasPendingStripePayment && quick(invoice) !== 'paid'" @select="dialog = `paid:${invoice.id}`">
                             {{ $t('payments.markPaid') }}

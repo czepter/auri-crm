@@ -21,6 +21,17 @@ enum SettledVia: string
     case Paypal = 'paypal';
     case Manual = 'manual';
 
+    /** @return list<string> */
+    public static function manualValues(): array
+    {
+        return [
+            self::Transfer->value,
+            self::Cash->value,
+            self::Paypal->value,
+            self::Manual->value,
+        ];
+    }
+
     public function label(): string
     {
         return match ($this) {

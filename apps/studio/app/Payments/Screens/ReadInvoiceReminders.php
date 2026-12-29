@@ -67,11 +67,15 @@ class ReadInvoiceReminders
 
         $entries = [];
         $installmentsWithNewStage = [];
+        $remindedInstallments = [];
 
         foreach ($invoice->installments as $installment) {
             if ($installment->first_reminder_sent_at !== null) {
                 $installmentsWithNewStage[$installment->id] = true;
+                $remindedInstallments[$installment->id] = true;
                 $entries[] = TimelineEntryData::at('reminded', $installment->first_reminder_sent_at);
+            } elseif ($installment->last_reminded_at !== null) {
+                $remindedInstallments[$installment->id] = true;
             }
 
             if ($installment->second_reminder_sent_at !== null) {
@@ -85,6 +89,8 @@ class ReadInvoiceReminders
 
         // Legacy sent drafts that were not transitioned as part of the new 1st reminder.
         foreach ($runs->where('status', AutomationRunStatus::Sent) as $run) {
+            $remindedInstallments[$run->anchorable_id] = true;
+
             if (isset($installmentsWithNewStage[$run->anchorable_id])) {
                 continue;
             }
@@ -94,7 +100,7 @@ class ReadInvoiceReminders
 
         $draft = $invoice->isCancelled()
             ? null
-            : $runs->first(fn (AutomationRun $run) => $run->status === AutomationRunStatus::AwaitingApproval && ! isset($installmentsWithNewStage[$run->anchorable_id]));
+            : $runs->first(fn (AutomationRun $run) => $run->status === AutomationRunStatus::AwaitingApproval && ! isset($remindedInstallments[$run->anchorable_id]));
 
         return $draft === null
             ? $entries

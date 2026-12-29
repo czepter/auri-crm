@@ -64,7 +64,9 @@ class PaymentThankYouMail extends Notification implements Transactional
 
         if ($this->link !== null) {
             $message->action('Rechnung ansehen', $this->link->url)->line($this->link->validityLine());
-        } elseif ($project?->portal_visible && app(PortalSettings::class)->paymentStatusEnabled($notifiable)) {
+        } elseif ($project?->portal_visible
+            && ! (bool) StudioSettings::current()->portal_maintenance_enabled
+            && app(PortalSettings::class)->paymentStatusEnabled($notifiable)) {
             $message->action(
                 'Rechnung ansehen',
                 config('portal.url')."/projekte/{$project->public_id}/zahlungen/{$this->invoice->public_id}",

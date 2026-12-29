@@ -10,8 +10,13 @@ use App\Payments\Models\PaymentInstallment;
 use App\Support\AuditLogger;
 use DomainException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
-/** Takes back every manually recorded payment on a multi-rate invoice atomically. */
+/**
+ * Takes back a manually recorded payment on an invoice only when a single rate
+ * carries a payment; invoices with payments across multiple rates must be undone
+ * per installment so earlier payments on other rates are never wiped.
+ */
 class UndoInvoicePayment
 {
     public function __invoke(Invoice $invoice, ?User $actor = null): Invoice
@@ -41,34 +46,38 @@ class UndoInvoicePayment
                 fn (PaymentInstallment $row) => in_array($row->status, [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial], true),
             );
 
-            if ($recorded->isEmpty() || $recorded->contains(fn (PaymentInstallment $row) => ! UndoInstallmentPayment::allowed($row))) {
+            if ($recorded->count() > 1) {
+                throw ValidationException::withMessages(['installment' => __('payments.undoInvoiceMultipleRates')]);
+            }
+
+            $current = $recorded->first();
+
+            if ($current === null || ! UndoInstallmentPayment::allowed($current)) {
                 throw new DomainException("Payments on invoice {$lockedInvoice->public_id} cannot be undone.");
             }
 
-            foreach ($recorded as $current) {
-                $context = [
-                    'method' => $current->settled_via?->value,
-                    'paid_on' => $current->paid_on?->format('Y-m-d'),
-                    'reference' => $current->payment_reference,
-                    'amount' => (int) $current->paid_amount,
-                ];
+            $context = [
+                'method' => $current->settled_via?->value,
+                'paid_on' => $current->paid_on?->format('Y-m-d'),
+                'reference' => $current->payment_reference,
+                'amount' => (int) $current->paid_amount,
+            ];
 
-                $current->update([
-                    'status' => PaymentInstallmentStatus::Invoiced,
-                    'paid_amount' => 0,
-                    'paid_on' => null,
-                    'settled_via' => null,
-                    'payment_reference' => null,
-                ]);
+            $current->update([
+                'status' => PaymentInstallmentStatus::Invoiced,
+                'paid_amount' => 0,
+                'paid_on' => null,
+                'settled_via' => null,
+                'payment_reference' => null,
+            ]);
 
-                AuditLogger::record(
-                    event: 'payment_installment.payment_undone',
-                    actor: $actor,
-                    context: $context,
-                    subject: $current->public_id,
-                    projectId: $current->case()?->id,
-                );
-            }
+            AuditLogger::record(
+                event: 'payment_installment.payment_undone',
+                actor: $actor,
+                context: $context,
+                subject: $current->public_id,
+                projectId: $current->case()?->id,
+            );
         }, 3);
 
         return $invoice->fresh('installments');

@@ -5,6 +5,7 @@ use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\PaymentReminderMail;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Documents\Support\DocumentMergeData;
@@ -70,7 +71,7 @@ afterEach(fn () => ApiRequestor::setHttpClient(null));
 
 /**
  * @param  list<int>  $amounts
- * @return array{0: \App\Crm\Models\ClientCase, 1: Contact, 2: Invoice, 3: list<PaymentInstallment>}
+ * @return array{0: ClientCase, 1: Contact, 2: Invoice, 3: list<PaymentInstallment>}
  */
 function recheck816Invoice(array $amounts = [39_000], int $dueDaysOffset = -5): array
 {
@@ -288,7 +289,7 @@ it('H2: refuses invoice-level undo across multiple paid rates, undoes only the c
     // Studio row, Portal invoice & plan, and rendered PDF all show consistent amounts.
     $freshInvoice = $invoice->fresh(['items.installment', 'installments.plan', 'installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views']);
     $row = InvoiceRowData::fromModel($freshInvoice);
-    expect($row->status)->toBe('partial')
+    expect($row->status)->toBe('overdue')
         ->and($row->paidAmount)->toBe(10_000)
         ->and($row->openAmount)->toBe(20_000);
 
@@ -304,7 +305,7 @@ it('H2: refuses invoice-level undo across multiple paid rates, undoes only the c
     useSurface(Surface::ADMIN);
 
     $pdfHtml = app(RenderInvoicePdf::class)->forInvoice($freshInvoice);
-    expect($portalInvoice['invoice']['statusLabel'])->toBe('Teilzahlung')
+    expect($portalInvoice['invoice']['statusLabel'])->toBe('Überfällig')
         ->and($portalInvoice['invoice']['summaryRows'])->toContain(['Gesamtbetrag', DocumentMergeData::money(30_000), true])
         ->and($pdfHtml)->toContain(DocumentMergeData::money(30_000));
 

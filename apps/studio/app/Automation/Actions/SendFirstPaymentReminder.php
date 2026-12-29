@@ -184,7 +184,7 @@ class SendFirstPaymentReminder
             context: [
                 'number' => $lockedInvoice->number,
                 'installment' => $target->public_id,
-                'contact_id' => $contact->public_id,
+                'contact' => $contact->public_id,
             ],
             subject: $target->public_id,
             projectId: $lockedInvoice->case_id,
@@ -205,7 +205,22 @@ class SendFirstPaymentReminder
             return $open->firstWhere('public_id', $installmentPublicId);
         }
 
-        return $open->first(fn (PaymentInstallment $row) => $row->isLate() && $row->first_reminder_sent_at === null && $row->last_reminded_at === null)
+        $legacySentIds = $open->isEmpty()
+            ? []
+            : AutomationRun::query()
+                ->where('anchorable_type', (new PaymentInstallment)->getMorphClass())
+                ->whereIn('anchorable_id', $open->pluck('id'))
+                ->where('status', AutomationRunStatus::Sent)
+                ->pluck('anchorable_id')
+                ->flip()
+                ->all();
+
+        $isUnreminded = fn (PaymentInstallment $row): bool => $row->first_reminder_sent_at === null
+            && $row->last_reminded_at === null
+            && ! isset($legacySentIds[$row->id]);
+
+        return $open->first(fn (PaymentInstallment $row) => $row->isLate() && $isUnreminded($row))
+            ?? $open->first($isUnreminded)
             ?? $open->first(fn (PaymentInstallment $row) => $row->isLate())
             ?? $open->first();
     }

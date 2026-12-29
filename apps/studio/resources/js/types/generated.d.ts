@@ -1073,7 +1073,12 @@ id: string,
 label: string,
 paidOn: string,
 }[],
-undoablePaymentCount: number,
+undoablePayments: {
+id: string,
+label: string,
+paidAmount: number,
+paidOn: string | null,
+}[],
 };
 export type InvoiceRowData = {
 id: string,
@@ -1128,6 +1133,8 @@ mailRecipientName: string | null,
 mailRecipientEmail: string | null,
 mailBlocker: string | null,
 legacyReminded: boolean,
+automationInstallmentId: string | null,
+automationPausedAt: string | null,
 };
 export type PaymentInstallmentData = {
 id: string,

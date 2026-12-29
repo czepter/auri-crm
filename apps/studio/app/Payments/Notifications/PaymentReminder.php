@@ -36,7 +36,11 @@ class PaymentReminder
         $invoice = $this->installment->invoice;
         $project = $this->installment->case();
 
-        if ($invoice === null || $project === null || ! $project->portal_visible || ! app(PortalSettings::class)->paymentStatusEnabled($contact)) {
+        if ($invoice === null
+            || $project === null
+            || ! $project->portal_visible
+            || (bool) StudioSettings::current()->portal_maintenance_enabled
+            || ! app(PortalSettings::class)->paymentStatusEnabled($contact)) {
             return $body;
         }
 
@@ -76,7 +80,10 @@ class PaymentReminder
         ];
 
         $default = MailDefaults::resolve('payment_reminder', $data);
-        $portalTail = $project !== null && $project->portal_visible
+        $portalTail = $project !== null
+            && $project->portal_visible
+            && ! (bool) StudioSettings::current()->portal_maintenance_enabled
+            && app(PortalSettings::class)->paymentStatusEnabled($contact)
             ? "\n\n".self::paymentsUrl($project->public_id)
             : '';
 
@@ -110,7 +117,10 @@ class PaymentReminder
             ? "{$greeting}\n\nzu {$ref} sind noch {$amount} offen (fällig am {$dueOn}). Bitte gleichen Sie den offenen Betrag zeitnah aus."
             : "{$greeting}\n\nzu {$ref} sind noch {$amount} offen (fällig am {$dueOn}). Bitte überweise den offenen Betrag zeitnah.";
 
-        if ($project !== null && $project->portal_visible) {
+        if ($project !== null
+            && $project->portal_visible
+            && ! (bool) StudioSettings::current()->portal_maintenance_enabled
+            && app(PortalSettings::class)->paymentStatusEnabled($contact)) {
             $body .= "\n\n".self::paymentsUrl($project->public_id);
         }
 

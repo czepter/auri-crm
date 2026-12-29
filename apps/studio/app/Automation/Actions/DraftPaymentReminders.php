@@ -181,7 +181,7 @@ class DraftPaymentReminders
                 context: [
                     'number' => $locked->invoice->number,
                     'installment' => $locked->public_id,
-                    'contact_id' => $contact->public_id,
+                    'contact' => $contact->public_id,
                 ],
                 subject: $locked->public_id,
                 projectId: $locked->case()?->id,
