@@ -37,6 +37,7 @@ enum WorkflowReason: string implements HasLabel
     case LegacySent = 'legacy_sent';
     case StepOff = 'step_off';
     case CaseBooked = 'case_booked';
+    case BookingConfirmed = 'booking_confirmed';
     case Retried = 'retried';
     case ErrorStop = 'error_stop';
     case ContactErased = 'contact_erased';
@@ -80,6 +81,7 @@ enum WorkflowReason: string implements HasLabel
             self::LegacySent => 'Schon vom alten System erzeugt',
             self::StepOff => 'Schritt ausgeschaltet',
             self::CaseBooked => 'Projekt gebucht',
+            self::BookingConfirmed => 'Buchungsbestätigung bereits über Buchung behandelt',
             self::Retried => 'Nach Fehler erneut ausgeführt',
             self::ErrorStop => 'Workflow wegen Fehlern gestoppt',
             self::ContactErased, self::ContactErasedUnnamed => 'Mit Kontakt gelöscht',

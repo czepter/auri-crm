@@ -51,10 +51,11 @@ class BookCase
         ?User $actor = null,
         BookedVia $via = BookedVia::Manual,
         ?CarbonInterface $at = null,
+        bool $suppressWorkflowConfirmation = false,
     ): ?ClientCase {
         $booked = $this->stages->anchored(StagePipeline::Project, StageAnchor::Booked);
 
-        $done = DB::transaction(function () use ($project, $actor, $via, $booked, $at) {
+        $done = DB::transaction(function () use ($project, $actor, $via, $booked, $at, $suppressWorkflowConfirmation) {
             // Conditional rather than checked first: P-05b adds a second entry
             // point, and of two triggers racing on one project only the first
             // update finds booked_at still null.
@@ -89,7 +90,13 @@ class BookCase
                 occurredAt: $at,
             );
 
-            WorkflowEvent::record(WorkflowEventType::CaseBooked, $project->id, ['via' => $via->value]);
+            $eventPayload = ['via' => $via->value];
+
+            if ($suppressWorkflowConfirmation) {
+                $eventPayload['confirmation_handled'] = true;
+            }
+
+            WorkflowEvent::record(WorkflowEventType::CaseBooked, $project->id, $eventPayload);
 
             return true;
         });

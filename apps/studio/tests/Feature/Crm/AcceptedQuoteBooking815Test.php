@@ -348,7 +348,7 @@ it('815-V1: shows partial success on SMTP failure and sends once on retry withou
         ->assertJsonPath('steps.declineDrafts.created', 0)
         ->assertJsonPath('steps.declineDrafts.existing', 1);
 
-    expect(AuditLog::query()->where('event', 'project.booked')->where('project_id', $case->id)->count())->toBe(1)
+    expect(AuditLog::query()->where('event', 'project.booked')->where('case_id', $case->id)->count())->toBe(1)
         ->and(PaymentPlan::query()->where('case_id', $case->id)->count())->toBe(1)
         ->and(Invoice::query()->where('case_id', $case->id)->count())->toBe(1)
         ->and($invoice->fresh()->sent_at)->not->toBeNull()
@@ -520,7 +520,7 @@ it('815-IDEMP: creates nothing twice on double click / repeated submit', functio
         ->assertJsonPath('steps.declineDrafts.created', 0)
         ->assertJsonPath('steps.declineDrafts.existing', 1);
 
-    expect(AuditLog::query()->where('event', 'project.booked')->where('project_id', $case->id)->count())->toBe(1)
+    expect(AuditLog::query()->where('event', 'project.booked')->where('case_id', $case->id)->count())->toBe(1)
         ->and(PaymentPlan::query()->where('case_id', $case->id)->count())->toBe(1)
         ->and(PaymentInstallment::query()->count())->toBe(2)
         ->and(Invoice::query()->where('case_id', $case->id)->count())->toBe(1)
