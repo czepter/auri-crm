@@ -148,6 +148,18 @@ what: string,
 who: string | null,
 projectId: string | null,
 };
+export type CaseDocumentData = {
+id: string,
+kind: string,
+title: string,
+status: string,
+viewedAt: string | null,
+lastViewedAt: string | null,
+viewCount: number,
+href: string,
+answeredCount: number | null,
+questionCount: number | null,
+};
 export type CaseHistoryData = {
 rows: App.Crm.Data.CaseHistoryRowData[],
 next: string | null,

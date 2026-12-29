@@ -5,6 +5,7 @@ namespace App\Crm\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Enums\FormFieldType;
+use App\Documents\Models\DocumentView;
 use Database\Factories\Crm\FormInstanceFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -79,6 +80,11 @@ class FormInstance extends Model
     public function fields(): HasMany
     {
         return $this->hasMany(FormInstanceField::class)->orderBy('sort_order');
+    }
+
+    public function views(): HasMany
+    {
+        return $this->hasMany(DocumentView::class);
     }
 
     /**

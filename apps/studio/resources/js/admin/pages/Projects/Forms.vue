@@ -21,10 +21,20 @@ import { Switch } from '@/ui/switch'
 import { Textarea } from '@/ui/textarea'
 import Chip from '@/ui/page/Chip.vue'
 import Empty from '@/ui/page/Empty.vue'
+import DocumentViews from '@/admin/components/DocumentViews.vue'
+import { formatOpened } from '@/admin/lib/caseDocuments'
+
+type FormViewsSummary = {
+  viewedAt: string | null
+  lastViewedAt: string | null
+  viewCount: number
+  views: App.Documents.Data.DocumentViewData[]
+}
 
 const props = defineProps<{
   header: App.Crm.Screens.CaseHeaderData
   formInstances: App.Crm.Data.FormInstanceData[]
+  viewsByForm?: Record<string, FormViewsSummary>
   formTemplates: { value: string; label: string }[]
   fieldTypes: { value: string; label: string }[]
 }>()
@@ -249,9 +259,24 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
   const questions = instance.fields.filter((field) => field.type !== 'section')
   const answered = questions.filter(isAnswered).length
 
-  return answered === questions.length && answered > 0
+  const progress = answered === questions.length && answered > 0
     ? t('formInstances.complete')
     : t('formInstances.progress', { answered, total: questions.length })
+
+  const stats = props.viewsByForm?.[instance.id]
+  if (!stats) return progress
+
+  const opened = formatOpened(
+    {
+      status: instance.closedAt ? 'closed' : instance.sharedAt ? 'shared' : 'draft',
+      viewedAt: stats.viewedAt,
+      lastViewedAt: stats.lastViewedAt,
+      viewCount: stats.viewCount,
+    },
+    t,
+  )
+
+  return opened ? `${progress}, ${opened}` : progress
 }
 </script>
 
@@ -311,6 +336,10 @@ function summary(instance: App.Crm.Data.FormInstanceData): string {
           </template>
 
           <div class="grid grid-cols-2 gap-x-4 gap-y-4 max-[640px]:grid-cols-1">
+            <details v-if="viewsByForm?.[instance.id]?.views.length" class="col-span-full border-b border-border pb-4">
+              <summary class="cursor-pointer text-small text-ink-2">{{ $t('documentViews.title') }}</summary>
+              <DocumentViews :views="viewsByForm[instance.id].views" />
+            </details>
             <template v-for="field in instance.fields" :key="field.id">
               <div v-if="field.type === 'section'" class="col-span-full mt-2 border-b border-border pb-2">
                 <h3 class="text-body  font-semibold">{{ field.label }}</h3>

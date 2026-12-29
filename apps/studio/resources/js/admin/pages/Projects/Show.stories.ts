@@ -97,6 +97,7 @@ const meta = {
         shootOptions: [{ value: 's-rahn', label: 'Hochzeit · 13.09.2026' }],
         staffOptions: [{ value: 'u1', label: 'Christian Zepter' }],
         anchors: [],
+        documents: [],
         quote,
         supersededQuotes: [],
         scope: { items: scopeItems, delta: 0, hasDraft: false },

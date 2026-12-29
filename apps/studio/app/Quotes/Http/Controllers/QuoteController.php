@@ -32,6 +32,7 @@ use App\Quotes\Actions\CreatePackageFromQuote;
 use App\Quotes\Actions\CreateQuote;
 use App\Quotes\Actions\DeleteQuote;
 use App\Quotes\Actions\DuplicateQuote;
+use App\Quotes\Actions\ExtendQuoteValidity;
 use App\Quotes\Actions\FollowUpQuote;
 use App\Quotes\Actions\MarkQuoteSent;
 use App\Quotes\Actions\RenderQuotePdf;
@@ -47,6 +48,7 @@ use App\Quotes\Models\QuoteItem;
 use App\Quotes\Models\QuotePaymentStage;
 use App\Quotes\Notifications\QuoteFollowUp;
 use App\Quotes\Notifications\QuoteSent;
+use App\Quotes\Screens\ReadQuoteReminder;
 use App\Quotes\Screens\ReadQuoteWorkspace;
 use App\Quotes\Support\QuoteTimeline;
 use App\Settings\Data\PortalSettingsData;
@@ -54,6 +56,7 @@ use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterval;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -101,7 +104,9 @@ class QuoteController extends Controller
         $quote->loadMissing(['items', 'predecessor', 'paymentStages', 'case', 'recipientContact']);
 
         if ($quote->isImported()) {
-            return Inertia::render('Quotes/Show', [
+            $plannedReminder = app(ReadQuoteReminder::class)($quote);
+
+        return Inertia::render('Quotes/Show', [
                 'projectId' => $quote->case->public_id,
                 'projectName' => LiveUpdate::live($quote->case->name),
                 'projectIsBooked' => LiveUpdate::live($quote->case->isBooked()),
@@ -117,6 +122,7 @@ class QuoteController extends Controller
                 'recipientName' => LiveUpdate::live($quote->case->primaryContact()?->name),
                 'views' => [],
                 'timeline' => [],
+                'plannedReminder' => null,
                 'acceptances' => [],
                 'canManageImport' => LiveUpdate::live($viewer->can('manageContracts', $quote->case)),
             ]);
@@ -124,6 +130,8 @@ class QuoteController extends Controller
 
         $plan = $viewer->can('managePaymentPlan', $quote->case) ? $quote->case->paymentPlan : null;
         $rateOffer = $plan === null ? null : collect(QuotePayments::offers($plan))->firstWhere('id', $quote->public_id);
+
+        $plannedReminder = app(ReadQuoteReminder::class)($quote);
 
         return Inertia::render('Quotes/Show', [
             'projectId' => $quote->case->public_id,
@@ -148,7 +156,11 @@ class QuoteController extends Controller
             // name itself.
             'recipientName' => LiveUpdate::live($quote->recipientContact?->name),
             'views' => LiveUpdate::live($quote->views()->latest('viewed_at')->get()->map(DocumentViewData::fromModel(...))),
-            'timeline' => LiveUpdate::live((new QuoteTimeline)($quote)),
+            'plannedReminder' => LiveUpdate::live($plannedReminder),
+            'timeline' => LiveUpdate::live((new QuoteTimeline)(
+                $quote,
+                $plannedReminder === null ? null : CarbonImmutable::parse($plannedReminder['at']),
+            )),
             'acceptances' => LiveUpdate::live($quote->acceptances()->latest('accepted_at')->latest('id')->get()->map(QuoteAcceptanceData::fromModel(...))),
         ]);
     }
@@ -246,6 +258,27 @@ class QuoteController extends Controller
         $followUp($quote, auth('staff')->user(), $validated['subject'], $validated['message']);
 
         return redirect("/anfragen/{$quote->case->public_id}")->with('status', __('quotes.followed_up'));
+    }
+
+    public function extendValidity(Request $request, Quote $quote, ExtendQuoteValidity $extend): RedirectResponse
+    {
+        $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
+
+        $validated = $request->validate([
+            'valid_until' => ['required', 'date_format:Y-m-d'],
+            'expected_valid_until' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $extend(
+            $quote,
+            $validated['valid_until'],
+            auth('staff')->user(),
+            array_key_exists('expected_valid_until', $validated),
+            $validated['expected_valid_until'] ?? null,
+        );
+
+        return back();
     }
 
     /** The Übersicht's wizard: the project or inquiry first, then the workspace its Angebote tab shows. */

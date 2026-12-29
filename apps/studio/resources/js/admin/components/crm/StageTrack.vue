@@ -1,43 +1,43 @@
 <script setup lang="ts">
-/*
- * The way from inquiry to delivery in one row, in the head of every project
- * tab. ReadStageTrack decides the steps and where the project stands.
- *
- * Only the current step is named; thirteen names in a column this wide ran
- * into each other, and naming the next one beside it read as two current
- * phases.
- */
-import { computed } from "vue"
+import { computed } from 'vue'
 
 const props = defineProps<{
-    steps: { key: string; label: string; pipeline: string; state: string }[]
+  steps: { key: string; label: string; pipeline: string; state: string }[]
 }>()
 
-const at = computed(() => props.steps.findIndex((step) => step.state === "current"))
+const at = computed(() => props.steps.findIndex((step) => step.state === 'current'))
+const showSegmentLabels = computed(() => props.steps.length <= 5)
 </script>
 
 <template>
-    <div>
-        <ol class="m-0 flex list-none items-center gap-1 p-0" :aria-label="$t('project.track')">
-            <template v-for="(step, index) in steps" :key="`${step.pipeline}-${step.key}`">
-                <li
-                    v-if="index > 0 && step.pipeline !== steps[index - 1].pipeline"
-                    aria-hidden="true"
-                    class="mx-1 h-3 w-px flex-none bg-rule"
-                />
-                <li
-                    class="h-1.5 flex-none rounded-full"
-                    :class="index === at ? 'w-6 bg-action' : ['w-1.5', step.state === 'done' ? 'bg-action' : 'bg-rule']"
-                    :title="step.label"
-                    :aria-current="index === at ? 'step' : undefined"
-                >
-                    <span class="sr-only">{{ step.label }}</span>
-                </li>
-            </template>
-        </ol>
-        <p v-if="at >= 0" class="mt-2 truncate text-small">
-            <span class="font-semibold text-foreground">{{ steps[at].label }}</span>
-            <span class="text-faint"> · {{ $t('project.trackStep', { at: at + 1, total: steps.length }) }}</span>
-        </p>
-    </div>
+  <div v-if="steps.length">
+    <ol
+      class="m-0 grid list-none gap-2 p-0"
+      :style="{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }"
+      :aria-label="$t('project.track')"
+    >
+      <li
+        v-for="(step, index) in steps"
+        :key="`${step.pipeline}-${step.key}`"
+        class="min-w-0 border-t-4 pt-2 text-small"
+        :class="[
+          step.state === 'done' || index === at ? 'border-ring' : 'border-line-hover',
+          index === at ? 'font-semibold text-foreground' : 'text-ink-2',
+        ]"
+        :title="step.label"
+        :aria-current="index === at ? 'step' : undefined"
+      >
+        <span v-if="showSegmentLabels" class="block truncate max-[640px]:hidden">{{ step.label }}</span>
+        <span class="sr-only">{{ step.label }}</span>
+      </li>
+    </ol>
+    <p
+      v-if="at >= 0"
+      class="m-0 mt-2 flex items-baseline gap-2 truncate text-small"
+      :class="showSegmentLabels && 'hidden max-[640px]:flex'"
+    >
+      <span class="truncate font-semibold text-foreground">{{ steps[at].label }}</span>
+      <span class="flex-none text-ink-2">{{ $t('project.trackStep', { at: at + 1, total: steps.length }) }}</span>
+    </p>
+  </div>
 </template>

@@ -16,6 +16,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Screens\CaseHeaderData;
 use App\Crm\Support\MailRecipient;
+use App\Documents\Data\DocumentViewData;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentBlockCatalog;
@@ -81,6 +82,7 @@ class ContractController extends Controller
                 ->values()),
             'contract' => LiveUpdate::live($current === null ? null : $this->contractData($current, $case)),
             'versions' => LiveUpdate::live($versions->map(fn (Contract $c) => $this->contractData($c, $case))->values()),
+            'views' => LiveUpdate::live($current === null ? [] : $current->views->sortByDesc('viewed_at')->map(DocumentViewData::fromModel(...))->values()->all()),
             'timeline' => LiveUpdate::live((new ContractTimeline)($versions)),
             // Only contacts who are not already on the current Fassung — the
             // add-signer select offers what can still be added, nothing else.
@@ -303,7 +305,7 @@ class ContractController extends Controller
     {
         return Contract::query()
             ->where('case_id', $case->id)
-            ->with(['template', 'signers.contact'])
+            ->with(['template', 'signers.contact', 'views'])
             ->orderByDesc('version')
             ->get();
     }

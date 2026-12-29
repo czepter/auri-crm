@@ -314,7 +314,7 @@ class AppServiceProvider extends ServiceProvider
             }
         });
         Quote::saved(function (Quote $quote) {
-            if ($quote->wasChanged('status')) {
+            if ($quote->wasChanged(['status', 'valid_until'])) {
                 app(RescheduleWaitingRuns::class)($quote->case, 'quote_valid_until');
             }
         });
