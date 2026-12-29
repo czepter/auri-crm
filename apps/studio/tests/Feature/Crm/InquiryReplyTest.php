@@ -1154,11 +1154,26 @@ it('N-1 (partial failure retries): never double-sends after text edit, reload, c
     $failed1 = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case1->id))->sole();
     Cache::flush();
 
+    // Editing text while reusing the partial-failure send_token must NOT silently discard the edit.
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$case1->public_id}")
         ->post("/anfragen/{$case1->public_id}/antworten", [
             'subject' => 'Geänderter Betreff nach Korrektur',
             'body' => 'Geänderter Text im Editor.',
+            'send_token' => 'edit-tok-1',
+            'expected_latest_message_id' => $failed1->public_id,
+        ])
+        ->assertSessionHasErrors('reply');
+
+    expect($sent1)->toBe([$first1->id])
+        ->and($failed1->fresh()->delivery_state)->toBe('failed');
+
+    // Retrying with the original text and same send_token finishes delivery to $second1 only.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'Ursprünglicher Betreff',
+            'body' => 'Ursprünglicher Text.',
             'send_token' => 'edit-tok-1',
             'expected_latest_message_id' => $failed1->public_id,
         ])
@@ -1849,3 +1864,119 @@ it('F1: resumes partial MCP reply_inquiry retries without double-sending and del
             ['contact_id' => $d2->id, 'subject' => 'Neu MCP', 'body' => 'Neuer MCP Text'],
         ]);
 })->with([false, true]);
+
+it('F2: hides sending-only threads on booked project messages and unfiled inbox, and replaces unsent thread subject on a new follow-up reply', function () {
+    // Part A: worker crashes before first delivery -> inquiry is booked -> /auftraege/{case}/nachrichten must NOT leak unsent thread subject.
+    [$case1, , $contact1] = openInquiry(email: 'f2-booked@example.test');
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(fn () => Fiber::suspend());
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case1,
+        $this->staff,
+        'UNVERSENDETER PROJEKT-BETREFF',
+        'Unversendeter Text vor Buchung',
+        'f2-crash-booked-tok',
+    )))->start();
+
+    markBooked($case1);
+
+    $projectMessages = $this->actingAs($this->staff, 'staff')
+        ->get("/auftraege/{$case1->public_id}/nachrichten")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($projectMessages['thread'])->toBeNull()
+        ->and(json_encode($projectMessages, JSON_UNESCAPED_UNICODE))->not->toContain('UNVERSENDETER PROJEKT-BETREFF');
+
+    // Part B: unfiled sending-only thread must not appear in Posteingang unfiled list.
+    $unfiled = Thread::factory()->create(['case_id' => null, 'subject' => 'UNVERSENDETER UNFILED BETREFF']);
+    $unfiledMsg = $unfiled->messages()->create(['author_id' => $this->staff->id, 'subject' => 'UNVERSENDETER UNFILED BETREFF', 'body' => 'Unversendet']);
+    $unfiledMsg->forceFill(['delivery_state' => 'sending'])->save();
+
+    $inbox = $this->actingAs($this->staff, 'staff')
+        ->get('/posteingang')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect(json_encode($inbox['unfiled'], JSON_UNESCAPED_UNICODE))
+        ->not->toContain('UNVERSENDETER UNFILED BETREFF');
+
+    // Part C: crash before first delivery -> reload (new send_token + new subject) -> thread subject MUST become the new subject, never leaking the crashed one.
+    [$case2, , $contact2] = openInquiry(email: 'f2-followup@example.test');
+    $crashed = false;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function () use (&$crashed) {
+            if (! $crashed) {
+                $crashed = true;
+                Fiber::suspend();
+            }
+        });
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case2,
+        $this->staff,
+        'GEHEIMER ABSTURZ-BETREFF',
+        'Nie versendeter Entwurf',
+        'f2-crash-tok-1',
+    )))->start();
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'NEUER GÜLTIGER BETREFF',
+            'body' => 'Tatsächlich gesendete Antwort.',
+            'send_token' => 'f2-fresh-tok-2',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $thread = $case2->latestThread()->firstOrFail();
+    $dsgvo = json_encode((new ExportContactDsgvoData)($contact2), JSON_UNESCAPED_UNICODE);
+
+    expect($thread->subject)->toBe('NEUER GÜLTIGER BETREFF')
+        ->and($dsgvo)->toContain('NEUER GÜLTIGER BETREFF')
+        ->and($dsgvo)->not->toContain('GEHEIMER ABSTURZ-BETREFF');
+});
+
+it('F3: rejects reusing a sent send_token with a different message body or subject instead of silently discarding the new reply', function () {
+    [$case, , $contact] = openInquiry(email: 'f3@example.test');
+
+    // Initial send with then=create_quote consumes the send_token.
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Erste Antwort',
+            'body' => 'Euer Termin ist frei.',
+            'send_token' => 'f3-sent-tok',
+            'then' => 'create_quote',
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect("/angebote/neu?projekt={$case->public_id}");
+
+    Notification::assertSentToTimes($contact, StaffReplyPosted::class, 1);
+
+    // Exact double-click with identical subject & body still deduplicates cleanly.
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Erste Antwort',
+            'body' => 'Euer Termin ist frei.',
+            'send_token' => 'f3-sent-tok',
+        ])
+        ->assertSessionHasNoErrors();
+
+    Notification::assertSentToTimes($contact, StaffReplyPosted::class, 1);
+
+    // Browser-Back with cached send_token and a newly typed message MUST NOT silently discard with 302.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Nachfrage zum Ablauf',
+            'body' => 'Noch eine wichtige Frage, die nicht verschwinden darf.',
+            'send_token' => 'f3-sent-tok',
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('reply')
+        ->assertSessionHasInput('body', 'Noch eine wichtige Frage, die nicht verschwinden darf.');
+
+    Notification::assertSentToTimes($contact, StaffReplyPosted::class, 1);
+});
