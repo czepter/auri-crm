@@ -458,3 +458,47 @@ it('exposes undoable in studio plan data and lets studio undo and redate an unin
 
     expect($installment->fresh()->paid_on?->toDateString())->toBe('2026-08-15');
 })->with(['api', 'mcp']);
+
+it('exposes undoable in studio plan data and lets studio undo an uninvoiced legacy settled_via=stripe row', function () {
+    $installment = invoiceablePlan();
+    $plan = $installment->plan;
+    $admin = staffMember(StaffRole::Admin);
+
+    $installment->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => '2026-08-10',
+        'paid_amount' => $installment->amount,
+        'payment_reference' => 'LEGACY-STRIPE-UNINV',
+    ]);
+
+    $studioRate = collect(PaymentPlanData::fromModel($plan->fresh('installments'))->installments)
+        ->firstWhere('id', $installment->public_id);
+
+    expect($studioRate->invoiceId)->toBeNull()
+        ->and($studioRate->settledVia)->toBe('stripe')
+        ->and($studioRate->undoable)->toBeTrue();
+
+    $this->actingAs($admin, 'staff')
+        ->delete("/raten/{$installment->public_id}/bezahlt")
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $fresh = $installment->fresh();
+    expect($fresh->status)->toBe(PaymentInstallmentStatus::Scheduled)
+        ->and($fresh->settled_via)->toBeNull()
+        ->and((int) $fresh->paid_amount)->toBe(0)
+        ->and($fresh->paid_on)->toBeNull();
+
+    $this->actingAs($admin, 'staff')
+        ->post("/raten/{$installment->public_id}/bezahlt", [
+            'paid_on' => '2026-08-15',
+            'method' => 'transfer',
+            'reference' => 'CORR-LEGACY',
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($installment->fresh()->paid_on?->toDateString())->toBe('2026-08-15')
+        ->and($installment->fresh()->settled_via)->toBe(SettledVia::Transfer);
+});
