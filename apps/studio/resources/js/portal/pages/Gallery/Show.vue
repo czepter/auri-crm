@@ -585,6 +585,7 @@ function noteHeart(text: string) {
 
 async function heart(key: string) {
   if (!props.lists && props.needsEmailVerification) {
+    slideshow.value = null
     emailSheetOpen.value = true
 
     return
@@ -973,6 +974,7 @@ const COVER_INPUT = [
         :label="slideshowLabel"
         :favorites="offers.lists"
         :hearted="isFavourite"
+        :paused="emailSheetOpen || sheetOpen"
         @favorite="heart"
         @end="endSlideshow"
       />
