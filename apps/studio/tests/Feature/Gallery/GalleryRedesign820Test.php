@@ -1,7 +1,6 @@
 <?php
 
 use App\Crm\Models\ClientCase;
-use App\Crm\Models\ProjectType;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryPreset;
@@ -64,10 +63,18 @@ function regionDiffCount(GdImage $a, GdImage $b, int $x0, int $y0, int $x1, int 
 
 // ---------- Zugriffsmatrix: Board 56 und Wasserzeichen-Endpunkte sind nur für Admins ----------
 
-it('restricts the standalone gallery presets page to admins (404 for non-admins)', function (StaffRole $role, int $status) {
-    $this->actingAs(staffMember($role), 'staff')
+it('restricts the standalone gallery presets page to admins (404 with forbidden settings state for non-admins)', function (StaffRole $role, int $status) {
+    $response = $this->actingAs(staffMember($role), 'staff')
         ->get('/einstellungen/galerie-vorlagen')
         ->assertStatus($status);
+
+    if ($status === 404) {
+        $page = $response->viewData('page');
+        expect($page['component'])->toBe('Error')
+            ->and($page['props']['forbidden'])->toBeTrue()
+            ->and($page['props']['area'])->toBe('settings')
+            ->and($page['props'])->not->toHaveKeys(['settings', 'presets', 'galleryHost']);
+    }
 })->with([
     'admin' => [StaffRole::Admin, 200],
     'manager' => [StaffRole::Manager, 404],

@@ -126,6 +126,38 @@ describe('Board 53 gallery design preview & explicit save/reset (820-D3)', () =>
     expect(FONTS.modern.family).toContain('Avenir')
   })
 
+  it('matches the real guest gallery layout on cover=rahmen and bar actions instead of mockup chrome', async () => {
+    const design = reactive({
+      cover: 'rahmen',
+      type: 'serif',
+      colour: 'hell',
+      size: 'mittel',
+      spacing: 'eng',
+      flow: 'zeilen',
+    })
+
+    const mounted = mountComponent(GalleryPreview, {
+      design,
+      offers: { downloads: true, lists: true, comments: false },
+      title: 'Lena & Jonas',
+      url: 'https://bilder.nordlicht-foto.de/lena-jonas',
+    })
+    app = mounted.app
+    await settle()
+
+    // Real guest gallery: cover=rahmen frames the cover photo card (margin + radius), NOT a white border box around the title text
+    const coverEl = mounted.root.querySelector<HTMLElement>('[data-preview-cover]')!
+    expect(coverEl.className).toContain('m-4')
+    const titleWrap = mounted.root.querySelector<HTMLElement>('[data-preview-cover-text]')!
+    expect(titleWrap.className).not.toContain('border')
+
+    // Real guest gallery scroll cue & action bar reflecting offers.downloads
+    expect(mounted.root.textContent).toContain('Bilder ansehen')
+    const bar = mounted.root.querySelector<HTMLElement>('[data-preview-bar]')
+    expect(bar).not.toBeNull()
+    expect(bar!.textContent).toContain('Herunterladen')
+  })
+
   it('updates live phone preview on font and colour change without auto-PATCH, resets without server write, and saves explicitly (820-D3)', async () => {
     const mounted = mountComponent(Record, {
       gallery: {

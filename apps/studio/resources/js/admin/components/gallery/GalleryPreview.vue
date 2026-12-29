@@ -38,6 +38,9 @@ const tiles = computed(() =>
 )
 
 const titleStyle = computed(() => ({ fontFamily: font.value.family, fontWeight: font.value.weight }))
+const coverOverlayStyle = computed(() => ({
+  background: `linear-gradient(0deg, ${scheme.value.bg} 0%, transparent 18%), linear-gradient(rgba(12,10,9,.42), rgba(12,10,9,.42))`,
+}))
 
 const deviceBtnClass = (active: boolean) => [
   'inline-flex min-h-8 cursor-pointer items-center rounded-lg border px-3 py-1 text-small transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[640px]:min-h-11',
@@ -96,15 +99,16 @@ const deviceBtnClass = (active: boolean) => [
         :class="phone ? 'min-h-[600px]' : 'min-h-[420px]'"
         :style="{ background: scheme.bg, color: scheme.ink }"
       >
-        <!-- Titelbild: zentriert, links, rahmen -->
+        <!-- Titelbild: zentriert, links, rahmen (wie echte Gäste-Galerie) -->
         <div
           v-if="look.cover !== 'geteilt'"
           data-preview-cover
-          class="relative grid overflow-hidden py-6"
+          class="relative flex flex-col overflow-hidden py-6"
           :class="[
-            phone ? 'min-h-[260px]' : 'min-h-[180px]',
-            look.cover === 'links' ? 'items-end justify-items-start' : 'place-items-center',
-            look.cover === 'rahmen' && 'm-4 rounded-xl',
+            phone ? 'min-h-[260px]' : 'min-h-[196px]',
+            look.cover === 'zentriert' && 'justify-center',
+            look.cover === 'links' && 'justify-end',
+            look.cover === 'rahmen' && 'm-4 justify-end rounded-xl',
           ]"
           :style="{ background: scheme.hero }"
         >
@@ -115,23 +119,24 @@ const deviceBtnClass = (active: boolean) => [
             class="absolute inset-0 size-full object-cover"
             :style="{ objectPosition: photos.focal ? `${photos.focal.x}% ${photos.focal.y}%` : '50% 38%' }"
           >
-          <div class="absolute inset-0 bg-[radial-gradient(115%_85%_at_50%_46%,rgba(12,10,9,.42)_0%,rgba(12,10,9,.72)_62%,rgba(12,10,9,.88)_100%)]" />
+          <div class="absolute inset-0" :style="coverOverlayStyle" />
           <div
-            class="relative px-6"
-            :class="[
-              look.cover === 'links' ? 'text-left' : 'text-center',
-              look.cover === 'rahmen' && 'border border-white/75 px-6 py-4',
-            ]"
+            data-preview-cover-text
+            class="relative px-6 pb-4"
+            :class="look.cover === 'links' ? 'text-left' : 'text-center'"
           >
-            <div class="text-small font-semibold uppercase text-white/85">
-              {{ $page.props.brand }}
-            </div>
-            <div data-preview-title class="mt-2 break-words text-title text-white" :style="titleStyle">
+            <div data-preview-title class="break-words text-title text-white" :style="titleStyle">
               {{ title }}
             </div>
-            <span class="mt-4 inline-block border border-white/85 px-3 py-1 text-small text-white">
-              {{ $t('galleryRecord.openLive') }}
-            </span>
+            <div class="mt-1 text-small text-white/80">
+              {{ $t('galleryRecord.imageCount', { count: 128 }, 128) }}
+            </div>
+          </div>
+          <div class="relative mt-2 flex items-center justify-center gap-1 text-small font-semibold uppercase text-white/85">
+            <span>{{ $t('gallery.scrollCue') }}</span>
+            <svg aria-hidden="true" class="size-3 fill-none stroke-current stroke-[1.6]" viewBox="0 0 24 24">
+              <path d="M12 5v14M6 13l6 6 6-6" />
+            </svg>
           </div>
         </div>
 
@@ -140,7 +145,7 @@ const deviceBtnClass = (active: boolean) => [
           v-else
           data-preview-cover
           class="flex items-stretch"
-          :class="phone ? 'min-h-[260px] flex-col' : 'min-h-[180px]'"
+          :class="phone ? 'min-h-[260px] flex-col' : 'min-h-[196px]'"
         >
           <div class="flex-none overflow-hidden" :class="phone ? 'h-[140px]' : 'w-[48%]'" :style="{ background: scheme.hero }">
             <img
@@ -151,15 +156,39 @@ const deviceBtnClass = (active: boolean) => [
               :style="{ objectPosition: photos.focal ? `${photos.focal.x}% ${photos.focal.y}%` : '50% 38%' }"
             >
           </div>
-          <div class="flex min-w-0 flex-1 flex-col justify-center px-6 py-4">
-            <div class="text-small font-semibold uppercase" :style="{ color: scheme.muted }">
-              {{ $page.props.brand }}
-            </div>
-            <div data-preview-title class="mt-2 break-words text-title" :style="titleStyle">
+          <div data-preview-cover-text class="flex min-w-0 flex-1 flex-col justify-center px-6 py-4">
+            <div data-preview-title class="break-words text-title" :style="titleStyle">
               {{ title }}
             </div>
-            <div class="mt-4 h-px w-8" :style="{ background: scheme.line }" />
+            <div class="mt-1 text-small" :style="{ color: scheme.muted }">
+              {{ $t('galleryRecord.imageCount', { count: 128 }, 128) }}
+            </div>
+            <div class="mt-4 inline-flex items-center gap-1 text-small font-semibold uppercase" :style="{ color: scheme.muted }">
+              <span>{{ $t('gallery.scrollCue') }}</span>
+            </div>
           </div>
+        </div>
+
+        <!-- Aktionsleiste wie in der echten Galerie (.bar) -->
+        <div
+          data-preview-bar
+          class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2"
+          :style="{ borderColor: scheme.line }"
+        >
+          <span v-if="!phone" class="min-w-0 truncate text-small font-semibold" :style="{ color: scheme.ink }">
+            {{ title }}
+          </span>
+          <span class="flex items-center gap-4 text-small" :style="{ color: scheme.muted }">
+            <span>{{ $t('galleryRecord.permission.share') }}</span>
+            <span v-if="offers.lists">{{ $t('galleryRecord.permission.favorites') }}</span>
+          </span>
+          <span
+            v-if="offers.downloads"
+            class="inline-flex items-center gap-1 rounded-md px-3 py-1 text-small font-semibold"
+            :style="{ background: scheme.ink, color: scheme.bg }"
+          >
+            {{ $t('gallery.download') }}
+          </span>
         </div>
 
         <!-- Raster: zeilen oder spalten -->
