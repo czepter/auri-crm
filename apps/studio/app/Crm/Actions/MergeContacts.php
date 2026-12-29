@@ -233,45 +233,67 @@ class MergeContacts
      */
     private function mergeGalleryLists(Contact $survivor, Contact $duplicate): void
     {
-        $lists = fn (int $contact) => DB::table('gallery_lists')->where('tenant_id', config('tenancy.tenant_id'))->where('contact_id', $contact)->orderBy('id')->get();
+        $tenantId = config('tenancy.tenant_id');
+        $lists = fn (int $contact) => DB::table('gallery_lists')->where('tenant_id', $tenantId)->where('contact_id', $contact)->orderBy('id')->get();
         $unnamed = fn ($list) => $list->name === null && ! $list->is_album;
         $kept = $lists($survivor->id);
-        $rank = fn ($list): array => match (true) {
-            $list->accepted_at !== null => [3, 0],
-            $list->sent_at !== null => [2, 0],
-            $list->reopened_at !== null => [1, strtotime((string) $list->reopened_at) ?: 0],
-            default => [0, 0],
-        };
 
         foreach ($lists($duplicate->id) as $theirs) {
-            $mine = $kept->first(fn ($list) => $list->gallery_id === $theirs->gallery_id
-                && ($theirs->is_album ? $list->is_album : $unnamed($list)));
-
-            if ($mine === null || (! $theirs->is_album && ! $unnamed($theirs))) {
+            if (! $unnamed($theirs)) {
                 continue;
             }
 
-            if ($unnamed($theirs)) {
-                $position = (int) DB::table('gallery_list_items')->where('gallery_list_id', $mine->id)->max('position');
-
-                DB::table('gallery_list_items')
-                    ->where('gallery_list_id', $theirs->id)
-                    ->whereNotIn('asset_key', DB::table('gallery_list_items')->where('gallery_list_id', $mine->id)->select('asset_key'))
-                    ->orderBy('position')->orderBy('id')->get(['id'])
-                    ->each(fn ($item, int $index) => DB::table('gallery_list_items')->where('id', $item->id)->update(['gallery_list_id' => $mine->id, 'position' => $position + $index + 1]));
-
-                DB::table('tasks')->where('gallery_list_id', $theirs->id)->update(['gallery_list_id' => $mine->id]);
-                DB::table('gallery_lists')->where('id', $theirs->id)->delete();
-
+            $mine = $kept->first(fn ($list) => $list->gallery_id === $theirs->gallery_id && $unnamed($list));
+            if ($mine === null) {
                 continue;
             }
 
-            $loser = $rank($theirs) > $rank($mine) ? $mine : $theirs;
+            $position = (int) DB::table('gallery_list_items')->where('gallery_list_id', $mine->id)->max('position');
 
-            DB::table('gallery_lists')->where('id', $loser->id)->update([
-                'is_album' => false, 'sent_at' => null, 'sent_by_contact_id' => null, 'accepted_at' => null, 'accepted_by_user_id' => null, 'submitted_note' => null, 'reopened_at' => null,
-            ]);
+            DB::table('gallery_list_items')
+                ->where('gallery_list_id', $theirs->id)
+                ->whereNotIn('asset_key', DB::table('gallery_list_items')->where('gallery_list_id', $mine->id)->select('asset_key'))
+                ->orderBy('position')->orderBy('id')->get(['id'])
+                ->each(fn ($item, int $index) => DB::table('gallery_list_items')->where('id', $item->id)->update(['gallery_list_id' => $mine->id, 'position' => $position + $index + 1]));
+
+            DB::table('tasks')->where('gallery_list_id', $theirs->id)->update(['gallery_list_id' => $mine->id]);
+            DB::table('gallery_lists')->where('id', $theirs->id)->delete();
         }
+
+        $rank = fn ($list): array => [
+            match (true) {
+                $list->accepted_at !== null => 3,
+                $list->sent_at !== null => 2,
+                $list->reopened_at !== null => 1,
+                default => 0,
+            },
+            $list->reopened_at !== null ? (strtotime((string) $list->reopened_at) ?: 0) : 0,
+            $list->contact_id === $survivor->id ? 1 : 0,
+            -$list->id,
+        ];
+
+        DB::table('gallery_lists')
+            ->where('tenant_id', $tenantId)
+            ->whereIn('contact_id', [$survivor->id, $duplicate->id])
+            ->where('is_album', true)
+            ->orderBy('id')
+            ->get()
+            ->groupBy('gallery_id')
+            ->filter(fn ($group) => $group->count() > 1)
+            ->each(function ($group) use ($rank): void {
+                $winner = $group->sortByDesc($rank)->first();
+                $loserIds = $group->where('id', '!=', $winner->id)->pluck('id')->all();
+
+                DB::table('gallery_lists')->whereIn('id', $loserIds)->update([
+                    'is_album' => false,
+                    'sent_at' => null,
+                    'sent_by_contact_id' => null,
+                    'accepted_at' => null,
+                    'accepted_by_user_id' => null,
+                    'submitted_note' => null,
+                    'reopened_at' => null,
+                ]);
+            });
     }
 
     /** On a case both sit on, the survivor keeps one row, with the more significant role. */

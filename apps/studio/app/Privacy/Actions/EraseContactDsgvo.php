@@ -136,6 +136,7 @@ class EraseContactDsgvo
             }
 
             $this->handDetachedAlbumsOverFrom($contact, $handledProjectIds);
+            $this->scrubAlbumNotesMentioning($contact);
 
             $this->purgeLegacyDocuments($contact);
             $this->scrubImportedFileNames($contact);
@@ -390,9 +391,9 @@ class EraseContactDsgvo
 
     /**
      * Hands the couple's shared (or locked/reopened legacy) album selection on a
-     * shared project over to an eligible remaining contact (client-side roles
-     * first, never voucher recipients or revoked contacts) before personal
-     * GalleryLists are deleted, while scrubbing any sender link or note PII.
+     * shared project over to a remaining non-erased client contact (active
+     * contacts first, then client-side roles) before personal GalleryLists are
+     * deleted, while scrubbing any sender link or note PII.
      */
     private function handSharedAlbumsOverFrom(ClientCase $project, Contact $leaving): void
     {
@@ -404,7 +405,7 @@ class EraseContactDsgvo
         $remaining = $project->clientContacts()
             ->whereKeyNot($leaving->id)
             ->whereNull('contacts.dsgvo_erased_at')
-            ->whereNull('contacts.portal_access_revoked_at')
+            ->orderByRaw('CASE WHEN contacts.portal_access_revoked_at IS NULL THEN 0 ELSE 1 END')
             ->orderByRaw(
                 'CASE case_contacts.role WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END',
                 [CaseContactRole::Primary->value, CaseContactRole::Partner->value, CaseContactRole::Payer->value],
@@ -510,6 +511,42 @@ class EraseContactDsgvo
             ->orderBy('id')
             ->get()
             ->each(fn (ClientCase $project) => $this->handSharedAlbumsOverFrom($project, $leaving));
+    }
+
+    /**
+     * Clears album submission notes tenant-wide when they carry the erased
+     * contact's full name or email (covers projects the contact was previously
+     * detached from; other notes and free texts stay untouched).
+     */
+    private function scrubAlbumNotesMentioning(Contact $leaving): void
+    {
+        $fullName = str($leaving->name)->squish()->toString();
+        $email = trim((string) $leaving->email);
+        $hasName = mb_strlen($fullName) > 1 && $fullName !== '[gelöscht]';
+        $hasEmail = $email !== '';
+
+        if (! $hasName && ! $hasEmail) {
+            return;
+        }
+
+        $occurs = fn (string $term, string $text): bool => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/iu', $text) === 1;
+
+        $ids = GalleryList::query()
+            ->where('is_album', true)
+            ->whereNotNull('submitted_note')
+            ->lockForUpdate()
+            ->get(['id', 'submitted_note'])
+            ->filter(function (GalleryList $album) use ($hasName, $fullName, $hasEmail, $email, $occurs): bool {
+                $note = (string) $album->submitted_note;
+
+                return ($hasName && $occurs($fullName, str($note)->squish()->toString()))
+                    || ($hasEmail && $occurs($email, $note));
+            })
+            ->pluck('id');
+
+        if ($ids->isNotEmpty()) {
+            GalleryList::query()->whereIn('id', $ids)->update(['submitted_note' => null]);
+        }
     }
 
     /** @return Closure(string): bool */
