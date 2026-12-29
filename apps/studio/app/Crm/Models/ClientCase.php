@@ -14,6 +14,7 @@ use App\Crm\Enums\CaseNameOrigin;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
+use App\Crm\Events\CaseContactAttached;
 use App\Crm\Support\CrmVocabulary;
 use App\Engagement\Models\Thread;
 use App\Enums\Capability;
@@ -209,12 +210,18 @@ class ClientCase extends Model
      */
     public function attachContact(Contact $contact, CaseContactRole|string $role): void
     {
+        $normalized = $role instanceof CaseContactRole ? $role->value : CaseContactRole::normalize($role);
+
         $this->contacts()->attach($contact, [
-            'role' => $role instanceof CaseContactRole ? $role->value : CaseContactRole::normalize($role),
+            'role' => $normalized,
             'tenant_id' => config('tenancy.tenant_id'),
             'public_id' => (string) new Cuid2,
         ]);
         $this->unsetRelation('contacts');
+
+        if ($normalized !== Voucher::RECIPIENT_ROLE) {
+            CaseContactAttached::dispatch($this, $contact);
+        }
     }
 
     public function setContactRole(Contact $contact, string $role): void
@@ -380,6 +387,41 @@ class ClientCase extends Model
     public function latestThread(): HasOne
     {
         return $this->hasOne(Thread::class)->latestOfMany();
+    }
+
+    /** The newest conversation somebody is still on: where the studio writes and records. */
+    public function activeThread(): HasOne
+    {
+        return $this->hasOne(Thread::class)->ofMany(
+            ['id' => 'max'],
+            fn (Builder $query) => $query->whereHas(
+                'participants',
+                fn (Builder $participants) => $participants->whereNotNull('contact_id')->active(),
+            ),
+        );
+    }
+
+    /** Starts a fresh conversation for remaining active non-voucher contacts when prior threads only have removed ones. */
+    public function openThreadForActiveContacts(): ?Thread
+    {
+        $contacts = $this->contacts()
+            ->wherePivot('role', '!=', 'Beschenkt')
+            ->whereNull('contacts.dsgvo_erased_at')
+            ->get();
+
+        if ($contacts->isEmpty()) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($contacts) {
+            $thread = Thread::create(['case_id' => $this->id, 'subject' => $this->name]);
+
+            foreach ($contacts as $contact) {
+                $thread->participants()->firstOrCreate(['contact_id' => $contact->id]);
+            }
+
+            return $thread;
+        });
     }
 
     /** The one the studio works on: the newest version not yet replaced, drafts included. */

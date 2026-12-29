@@ -3,7 +3,7 @@ import { ref, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import PaperSheet from '@/admin/components/quote/PaperSheet.vue'
 import { ChoiceGroup } from '@/ui/choice-group'
-import { buildQuotePayload, type QuoteDraft, type VatSettings } from './quotePayload'
+import { buildQuotePayload, validateQuoteDraft, type QuoteDraft, type VatSettings } from './quotePayload'
 import QuotePortalPreview from './QuotePortalPreview.vue'
 
 // Server-rendered only — unlike DocumentPreviewPane there is no local instant
@@ -31,6 +31,17 @@ const fit = ref(true)
 let requestId = 0
 
 const refreshFromServer = useDebounceFn(async () => {
+  const invalid = validateQuoteDraft(
+    props.draft,
+    { amount: 'invalid', discount: 'invalid' },
+    { includeSlider: props.draft.pricingMode === 'choice', includeStages: true },
+  )
+
+  if (Object.keys(invalid).length > 0) {
+    stale.value = true
+    return
+  }
+
   const id = ++requestId
   const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? ''
   const body = buildQuotePayload(props.draft, { canManageCatalog: props.canManageCatalog ?? false })

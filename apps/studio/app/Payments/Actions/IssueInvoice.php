@@ -17,16 +17,17 @@ use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteLines;
+use App\Quotes\Enums\DiscountType;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -131,6 +132,18 @@ class IssueInvoice
             if ($row->isInvoiced()) {
                 throw ValidationException::withMessages(['items' => __('payments.alreadyInvoiced')]);
             }
+
+            if ($row->hasUnclearQuote()) {
+                throw ValidationException::withMessages(['items' => __('payments.unclearQuoteNotIssuable')]);
+            }
+
+            if ($row->hasBlockingUnclearInvoicedSiblings()) {
+                throw ValidationException::withMessages(['items' => __('payments.unclearInvoicedSiblingNotIssuable')]);
+            }
+
+            if ($row->hasBlockingUnclearSiblings()) {
+                throw ValidationException::withMessages(['items' => __('payments.unclearSiblingNotIssuable')]);
+            }
         }
 
         if ($picked->map(fn (array $position) => $position['installment']->quoteGroupKey())->unique()->count() > 1) {
@@ -155,7 +168,7 @@ class IssueInvoice
 
         return $this->issue(
             ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $issuedAt->toDateString(), ...$attributes],
-            function (Invoice $invoice) use ($positions, $dueOn) {
+            function (Invoice $invoice) use ($positions, $free, $dueOn) {
                 $smallBusiness = $invoice->vat_mode === 'small_business';
                 $defaultRate = $smallBusiness ? 0 : ($invoice->vat_rate ?? StudioSettings::current()->effectiveVatRate());
 
@@ -168,7 +181,7 @@ class IssueInvoice
                         'quantity' => $row === null ? ($position['quantity'] ?? 1) : 1,
                         'unit_price' => $row === null
                             ? ($position['unit_price'] ?? 0)
-                            : InvoiceFigures::forInstallment($row, $position['vat_rate'] ?? null, $smallBusiness, $defaultRate, $invoice)->net,
+                            : InvoiceFigures::forInstallment($row, $position['vat_rate'] ?? null, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null)->net,
                         'discount_type' => $row === null ? ($position['discount_type'] ?? null) : null,
                         'discount_value' => $row === null ? ($position['discount_value'] ?? null) : null,
                         'vat_rate' => $position['vat_rate'] ?? null,
@@ -204,7 +217,7 @@ class IssueInvoice
                 }
             },
             $actor,
-            function () use ($project, $positions, $picked, $free, $issuedAt, $dueOn) {
+            function () use ($project, $positions, $picked, $free, $issuedAt, $dueOn, $attributes) {
                 self::ensureQuotePartsOpen($project, $positions);
 
                 $invoiceDueOn = self::dueOn($issuedAt, $picked->pluck('installment'), $dueOn);
@@ -213,12 +226,15 @@ class IssueInvoice
                     throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
                 }
 
+                $wasFinal = self::ensureFinalComplete($positions);
+                self::ensureNonZeroRateInvoice($picked, $free, $wasFinal, $attributes);
+
                 return [
                     'due_on' => $invoiceDueOn ?? $issuedAt->toDateString(),
-                    'was_final' => self::ensureFinalComplete($positions),
+                    'was_final' => $wasFinal,
                 ];
             },
-            $free->isEmpty() ? ($picked->first()['installment'] ?? null)?->acceptedQuote() : null,
+            $free->isEmpty() ? ($picked->first()['installment'] ?? null)?->assignedQuote() : null,
         );
     }
 
@@ -263,6 +279,7 @@ class IssueInvoice
     private static function lockRates(Collection $rates): void
     {
         $current = PaymentInstallment::query()->whereKey($rates->pluck('id')->all())
+            ->with('plan.case')
             ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
         foreach ($rates as $rate) {
@@ -271,6 +288,9 @@ class IssueInvoice
             $refusal = match (true) {
                 $row === null || $row->isCancelled() => 'payments.cancelledNotIssuable',
                 $row->isInvoiced() => 'payments.alreadyInvoiced',
+                $row->hasUnclearQuote() => 'payments.unclearQuoteNotIssuable',
+                $row->hasBlockingUnclearInvoicedSiblings() => 'payments.unclearInvoicedSiblingNotIssuable',
+                $row->hasBlockingUnclearSiblings() => 'payments.unclearSiblingNotIssuable',
                 default => null,
             };
 
@@ -304,39 +324,49 @@ class IssueInvoice
             ])]);
         }
 
-        foreach ($final as $rate) {
-            $quote = $rate->assignedQuote() ?? $rate->acceptedQuote();
+        return $final->isNotEmpty();
+    }
 
-            if ($quote === null) {
-                continue;
-            }
-
-            $freeInvoices = QuoteLines::freeInvoiceBilling($quote)->pluck('invoice');
-
-            if ($freeInvoices->isEmpty()) {
-                continue;
-            }
-
-            $numbers = $freeInvoices->pluck('number')->implode(', ');
-            $allCancellable = $freeInvoices->every(fn (Invoice $inv) => ! $inv->isCancelled()
-                && $inv->paidAmount() === 0
-                && ! $inv->installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid || $row->isUndatedTick()));
-            $hasEarlierPlanInvoice = $rate->groupRows()
-                ->reject(fn (PaymentInstallment $row) => $ids->contains($row->id))
-                ->contains(fn (PaymentInstallment $row) => $row->isInvoiced());
-            $hasUnbilledLines = ! $hasEarlierPlanInvoice
-                && (QuoteLines::unbilled(new EloquentCollection([$quote->loadMissing('items')]))->first()?->isNotEmpty() ?? false);
-
-            $key = match (true) {
-                $allCancellable => 'payments.finalBlockedFreeInvoiceCancel',
-                $hasUnbilledLines => 'payments.finalBlockedFreeInvoiceNew',
-                default => 'payments.finalBlockedFreeInvoiceManual',
-            };
-
-            throw ValidationException::withMessages(['items' => __($key, ['numbers' => $numbers])]);
+    /**
+     * @param  Collection<int, array<string, mixed>>  $picked
+     * @param  Collection<int, array<string, mixed>>  $free
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function ensureNonZeroRateInvoice(Collection $picked, Collection $free, bool $wasFinal, array $attributes): void
+    {
+        if ($picked->isEmpty()) {
+            return;
         }
 
-        return $final->isNotEmpty();
+        $totalGross = (int) $picked->sum(fn (array $position) => (int) $position['installment']->amount);
+
+        if ($free->isNotEmpty()) {
+            $freeItems = $free->map(fn (array $position) => new InvoiceItem([
+                'title' => $position['title'],
+                'quantity' => $position['quantity'] ?? 1,
+                'unit_price' => $position['unit_price'] ?? 0,
+                'discount_type' => $position['discount_type'] ?? null,
+                'discount_value' => $position['discount_value'] ?? null,
+                'vat_rate' => $position['vat_rate'] ?? null,
+            ]));
+            $totalGross += InvoiceFigures::forPositions(
+                $freeItems,
+                isset($attributes['discount_type']) ? DiscountType::tryFrom((string) $attributes['discount_type']) : null,
+                $attributes['discount_value'] ?? null,
+            )->gross;
+        }
+
+        if ($totalGross > 0) {
+            return;
+        }
+
+        $probe = new Invoice;
+        $probe->setRelation('installments', $picked->pluck('installment')->values());
+        $hasDeposits = $wasFinal && InvoiceFigures::deposits($probe)->sum(fn (array $deposit) => $deposit['figures']->gross) > 0;
+
+        if (! $hasDeposits) {
+            throw ValidationException::withMessages(['items' => __('payments.zeroRateInvoiceBlocked')]);
+        }
     }
 
     private static function ensureRecipient(?Contact $contact, ?ClientCase $project): void
@@ -421,6 +451,20 @@ class IssueInvoice
             ]);
 
             $attach($invoice);
+
+            $loaded = $invoice->fresh([
+                'items.installment.plan.case',
+                'items.installment.quote.items',
+                'installments.plan.case',
+                'installments.quote.items',
+                'case',
+                'creditNotes',
+            ]);
+            $figures = InvoiceFigures::forInvoice($loaded);
+
+            if ($figures->rates !== []) {
+                $invoice->forceFill(['tax_lines' => $figures->rates])->save();
+            }
 
             AuditLogger::record(
                 event: 'payments.invoice.issued',

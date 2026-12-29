@@ -89,8 +89,11 @@ class WorkflowPlaceholders
     {
         // The rate the installment_due anchor waits for; before any invoice, the next one in the plan.
         return $case->paymentPlan?->owedRate() ?? $case->paymentPlan?->installments()
+            ->whereNull('cancelled_at')
             ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Partial])
             ->reorder('due_on')
-            ->first();
+            ->with(['plan.case', 'quote'])
+            ->get()
+            ->first(fn (PaymentInstallment $row) => ! $row->isCoveredByFreeInvoices());
     }
 }

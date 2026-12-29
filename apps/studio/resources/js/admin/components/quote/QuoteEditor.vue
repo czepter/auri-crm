@@ -84,6 +84,7 @@ const recipientName = computed(() => props.contacts.find((entry) => entry.id ===
           v-model:time-title="draft.timeTitle"
           v-model:time-description="draft.timeDescription"
           v-model:slider="draft.slider"
+          :errors="errors"
           @change="emit('change')"
         />
 
@@ -103,6 +104,7 @@ const recipientName = computed(() => props.contacts.find((entry) => entry.id ===
           :packages="packages"
           :catalog-items="catalogItems"
           :vat-settings="vatSettings"
+          :errors="errors"
           @change="emit('change')"
         >
           <Field :label="$t('quotes.outro')">

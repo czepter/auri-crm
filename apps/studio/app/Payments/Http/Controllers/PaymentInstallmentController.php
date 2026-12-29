@@ -4,12 +4,14 @@ namespace App\Payments\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
+use App\Payments\Actions\AssignInstallmentQuote;
 use App\Payments\Actions\DateTickedInstallment;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
+use App\Quotes\Models\Quote;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,6 +36,7 @@ class PaymentInstallmentController extends Controller
             'method' => ['required', Rule::enum(SettledVia::class)],
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],
+            'expected_remaining' => ['nullable', 'integer', 'min:0'],
         ]);
 
         $markPaid(
@@ -43,6 +46,7 @@ class PaymentInstallmentController extends Controller
             $validated['reference'] ?? null,
             auth('staff')->user(),
             $validated['amount'] ?? null,
+            expectedRemaining: $validated['expected_remaining'] ?? null,
         );
 
         return back();
@@ -54,9 +58,16 @@ class PaymentInstallmentController extends Controller
 
         $validated = $request->validate([
             'paid_on' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
+            'expected_paid_on' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
-        $date($installment, $validated['paid_on'], auth('staff')->user());
+        $date(
+            $installment,
+            $validated['paid_on'],
+            auth('staff')->user(),
+            checkExpected: $request->has('expected_paid_on'),
+            expectedPaidOn: $validated['expected_paid_on'] ?? null,
+        );
 
         return back();
     }
@@ -90,5 +101,25 @@ class PaymentInstallmentController extends Controller
         $invoice = $issue($installment, auth('staff')->user());
 
         return redirect("/rechnungen/{$invoice->public_id}/versenden");
+    }
+
+    public function assignQuote(Request $request, PaymentInstallment $installment, AssignInstallmentQuote $assign): RedirectResponse
+    {
+        abort_if($installment->plan === null, 404);
+        $this->authorize('managePaymentPlan', $installment->plan->case);
+
+        $validated = $request->validate([
+            'quote_id' => ['required', 'string'],
+        ]);
+
+        $quote = Quote::query()->where('public_id', $validated['quote_id'])->first();
+
+        if ($quote === null) {
+            throw ValidationException::withMessages(['quote_id' => __('payments.quoteNotAcceptedForCase')]);
+        }
+
+        $assign($installment, $quote, auth('staff')->user());
+
+        return back();
     }
 }

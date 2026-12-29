@@ -32,7 +32,7 @@ function button(label: string, onClick: () => void, className = 'doc-rowbtn'): H
 }
 
 /** Inline-Auszeichnung, die in jeder Zelle erlaubt bleibt — inkl. Feld-Chip. */
-const INLINE = { b: {}, i: {}, a: { href: true }, span: { class: 'doc-mf', 'data-mf': true } }
+const INLINE = { b: {}, i: {}, br: {}, a: { href: true }, span: { class: 'doc-mf', 'data-mf': true } }
 
 /**
  * data: { rows: Array<Record<string, string>> }

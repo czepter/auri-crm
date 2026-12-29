@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import FormSection from '@/ui/page/FormSection.vue'
 import { useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import { basisPointsToPercent, percentToBasisPoints } from '@/lib/money'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Textarea } from '@/ui/textarea'
@@ -10,6 +11,7 @@ import { Field } from '@/ui/field'
 
 const props = defineProps<{ settings: App.Settings.Data.StudioSettingsData }>()
 const emit = defineEmits<{ saved: [] }>()
+const { t } = useI18n()
 
 const form = useForm({
   vat_mode: props.settings.vatMode,
@@ -18,10 +20,19 @@ const form = useForm({
 })
 
 function submit() {
+  const rate = percentToBasisPoints(form.vat_rate)
+
+  if (form.vat_mode === 'standard' && (rate === null || Number.isNaN(rate))) {
+    form.setError('vat_rate', t('common.invalid.percent'))
+    return
+  }
+
+  form.clearErrors('vat_rate')
+
   form
     .transform((data) => ({
       vat_mode: data.vat_mode,
-      vat_rate: percentToBasisPoints(data.vat_rate),
+      vat_rate: rate !== null && Number.isNaN(rate) ? null : rate,
       vat_note: data.vat_note || null,
     }))
     .patch('/einstellungen/ust', { preserveScroll: true, onSuccess: () => emit('saved') })

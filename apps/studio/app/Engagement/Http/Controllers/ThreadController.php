@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Staff's half of E-06: a reply on a thread the client already opened. There
@@ -22,13 +23,17 @@ class ThreadController extends Controller
     {
         $this->authorize('manageMessages', $case);
 
-        $thread = $case->latestThread()->first();
-
         // Nothing to reply to yet — the client has not started a
         // conversation, and staff cannot start one on their behalf.
-        abort_if($thread === null, 404);
+        abort_if($case->latestThread()->doesntExist(), 404);
 
         $validated = $this->validated($request);
+
+        $thread = $case->activeThread()->first() ?? $case->openThreadForActiveContacts();
+
+        if ($thread === null) {
+            throw ValidationException::withMessages(['body' => 'Keine aktiven Empfänger.']);
+        }
 
         $post(
             $thread,

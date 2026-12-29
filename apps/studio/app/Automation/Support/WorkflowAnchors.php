@@ -11,6 +11,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Support\CrmVocabulary;
 use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -84,8 +85,11 @@ class WorkflowAnchors
         return $anchor === 'installment_due'
             && $case->paymentPlan?->isSettled() === false
             && $case->paymentPlan->installments()
+                ->whereNull('cancelled_at')
                 ->whereIn('status', PaymentInstallmentStatus::open())
                 ->notInvoiced()
-                ->exists();
+                ->with(['plan.case', 'quote'])
+                ->get()
+                ->contains(fn (PaymentInstallment $row) => ! $row->isCoveredByFreeInvoices());
     }
 }

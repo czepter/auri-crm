@@ -237,7 +237,7 @@ function day(iso: string | null) {
       </div>
     </div>
 
-    <div class="my-4 flex items-start gap-6">
+    <div class="my-4 flex flex-wrap items-start gap-6">
       <div v-if="gallery.eventDate" class="flex min-w-0 flex-col gap-2">
         <div class="text-small text-ink-2">{{ $t('galleryRecord.eventDate') }}</div>
         <div class="mt-1 text-body  font-semibold  tabular-nums">{{ day(gallery.eventDate) }}</div>

@@ -3,7 +3,10 @@
 namespace App\Engagement\Actions;
 
 use App\Crm\Models\ClientCase;
+use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
+use App\Engagement\Models\ThreadParticipant;
+use Illuminate\Support\Facades\DB;
 use LogicException;
 
 /**
@@ -24,8 +27,32 @@ class AttachThreadToCase
             throw new LogicException('This thread already belongs to a booking; a conversation is filed once, never moved.');
         }
 
-        $thread->update(['case_id' => $project->id]);
+        return DB::transaction(function () use ($thread, $project) {
+            $thread->update(['case_id' => $project->id]);
 
-        return $thread;
+            $allowedContactIds = $project->contacts()
+                ->wherePivot('role', '!=', 'Beschenkt')
+                ->pluck('contacts.id')
+                ->all();
+
+            $afterMessageId = (int) (Message::query()->where('thread_id', $thread->id)->max('id') ?? 0);
+
+            $thread->participants()
+                ->whereNotNull('contact_id')
+                ->when($allowedContactIds !== [], fn ($q) => $q->whereNotIn('contact_id', $allowedContactIds))
+                ->get()
+                ->each(function (ThreadParticipant $participant) use ($afterMessageId) {
+                    if ($participant->gaps()->whereNull('ended_at')->exists()) {
+                        return;
+                    }
+
+                    $participant->gaps()->create([
+                        'started_at' => now(),
+                        'after_message_id' => $afterMessageId,
+                    ]);
+                });
+
+            return $thread;
+        });
     }
 }

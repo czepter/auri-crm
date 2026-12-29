@@ -48,17 +48,29 @@ const key = computed(() => stateKey(props.state))
 const empty = computed(() => props.state.assets === 0)
 const subtitle = computed(() => {
   const count = empty.value ? t('galleryRecord.noImages') : t('galleryRecord.imageCount', { count: props.state.assets }, props.state.assets)
-  const reach = key.value !== 'online'
-    ? t('galleryRecord.headOffline')
-    : props.expiresAt === null
-      ? t('galleryRecord.headOnline')
-      : t('galleryRecord.headOnlineUntil', { date: shortDate(props.expiresAt) })
+  const reach = key.value === 'expired'
+    ? (props.expiresAt ? t('galleryRecord.headExpiredOn', { date: shortDate(props.expiresAt) }) : t('galleryRecord.headOffline'))
+    : key.value !== 'online'
+      ? t('galleryRecord.headOffline')
+      : props.expiresAt === null
+        ? t('galleryRecord.headOnline')
+        : t('galleryRecord.headOnlineUntil', { date: shortDate(props.expiresAt) })
   const changed = key.value === 'online' && props.state.deviates ? [t('galleryRecord.headChanged')] : []
 
   return [count, reach, ...changed].join(' · ')
 })
-const stateWord = computed(() => t({ online: 'galleryRecord.stateOnline', draft: 'galleryRecord.stateDraft', withdrawn: 'galleryRecord.stateWithdrawn' }[key.value]))
-const stateTone = computed(() => (key.value === 'online' ? 'bg-ok-bg text-ok' : 'bg-sunk-2 text-ink-2'))
+const stateWord = computed(() => t({
+  online: 'galleryRecord.stateOnline',
+  draft: 'galleryRecord.stateDraft',
+  withdrawn: 'galleryRecord.stateWithdrawn',
+  expired: 'galleryRecord.stateExpired',
+}[key.value]))
+const stateTone = computed(() => ({
+  online: 'bg-ok-bg text-ok',
+  expired: 'bg-due-bg text-due',
+  draft: 'bg-sunk-2 text-ink-2',
+  withdrawn: 'bg-sunk-2 text-ink-2',
+}[key.value]))
 const hasStateMenu = computed(() => props.gallery.canPublish && (props.publishable || props.withdrawable))
 
 const CHIP = 'inline-flex h-8 flex-none items-center gap-2 border-0 px-3 text-body font-semibold max-[640px]:h-11'

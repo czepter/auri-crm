@@ -7,6 +7,7 @@ export type LineItemRow = {
   description?: string | null
   quantity: number
   unitPrice: number | null
+  netTotal?: number
 }
 
 defineProps<{ items: T[] }>()
@@ -31,7 +32,7 @@ defineProps<{ items: T[] }>()
            unit_price is nullable in both package_items and quote_items for
            exactly that. -->
       <span class="w-28 flex-none text-right text-small  tabular-nums">
-        {{ item.unitPrice === null ? $t('packages.included') : formatEurosRounded(item.unitPrice * item.quantity) }}
+        {{ item.unitPrice === null ? $t('packages.included') : formatEurosRounded(item.netTotal ?? item.unitPrice * item.quantity) }}
         <slot name="priceNote" :item="item" />
       </span>
     </div>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import InvoiceTargetTypeahead from '@/admin/components/payments/InvoiceTargetTypeahead.vue'
@@ -8,8 +9,9 @@ import InvoicePreviewPane from '@/admin/components/payments/InvoicePreviewPane.v
 import DocumentPaper from '@/admin/components/document/DocumentPaper.vue'
 import LetterField from '@/admin/components/quote/LetterField.vue'
 import QuotePositionsCard from '@/admin/components/quote/QuotePositionsCard.vue'
-import { buildQuotePayload, rowsFromInvoiceItems, type InvoiceItemPayload, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
+import { buildQuotePayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
 import InvoiceDataGate from '@/admin/pages/Settings/panes/InvoiceDataGate.vue'
+import { Alert, AlertDescription } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { DatePicker } from '@/ui/date-picker'
 import { ChoiceGroup } from '@/ui/choice-group'
@@ -18,7 +20,25 @@ import { Input } from '@/ui/input'
 import { centsToEuros, eurosToCents, formatDiscount, formatEuros } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
 
-type Rate = { id: string; label: string; amount: number; dueOn: string; unclear?: boolean }
+type Rate = {
+  id: string
+  label: string
+  amount: number
+  dueOn: string
+  unclear?: boolean
+  quoteId?: string | null
+  doubleBilling?: { quote: string; billed: number; gross: number; excess: number } | null
+}
+type QuoteBilling = {
+  id: string
+  number: string | null
+  gross: number
+  freeBilled: number
+  planInvoiced: number
+  planScheduled: number
+  planTotal: number
+  alreadyBilled: number
+}
 type DraftPayload = {
   contact?: { name: string; email: string; street: string; postcode: string; city: string }
   issued_on?: string | null
@@ -52,6 +72,7 @@ const props = defineProps<{
   quoteNotices: Record<string, QuoteNotice>
   quoteGap: Record<string, QuoteGap>
   quoteOffers: Record<string, QuoteOffer[]>
+  quoteBilling?: Record<string, QuoteBilling[]>
   billable: App.Crm.Data.CaseSuggestionData[]
   project: App.Crm.Data.CaseSuggestionData | null
   packages: App.Catalog.Data.PackageData[]
@@ -163,6 +184,80 @@ const quoteOffers = computed(() => (project.value ? props.quoteOffers[project.va
   return { ...offer, open: lines.filter((line) => !rowOf(line)), gap: offer.gap && asTaken(lines) ? offer.gap : null }
 }))
 
+const doubleBillingWarnings = computed(() => {
+  if (!project.value) return []
+
+  const billing = props.quoteBilling?.[project.value.id] ?? []
+  const quoteByItem = new Map<string, string>()
+  const quoteByTime = new Map<string, string>()
+
+  for (const line of projectLines.value) {
+    if (!line.quoteId) continue
+    if (line.id) quoteByItem.set(line.id, line.quoteId)
+    if (line.timeQuoteId) quoteByTime.set(line.timeQuoteId, line.quoteId)
+  }
+
+  const built = buildQuotePayload(draft.value, { canManageCatalog: false })
+  const netByQuoteAndRate = new Map<string, Map<number, number>>()
+  const pickedQuotes = new Set<string>()
+
+  draft.value.rows.forEach((row, index) => {
+    if (row.installmentId) {
+      const rate = projectRates.value.find((candidate) => candidate.id === row.installmentId)
+      if (rate?.quoteId) pickedQuotes.add(rate.quoteId)
+      return
+    }
+
+    const quoteId = (row.quoteItemId ? quoteByItem.get(row.quoteItemId) : undefined)
+      ?? (row.timeQuoteId ? quoteByTime.get(row.timeQuoteId) : undefined)
+    if (!quoteId) return
+
+    const item = built.items[index]
+    const raw = (item?.quantity ?? 1) * (item?.unit_price ?? 0)
+    const discount = item?.discount_type === 'percentage'
+      ? Math.round(raw * (item.discount_value ?? 0) / 10_000)
+      : item?.discount_type === 'amount'
+        ? Math.min(raw, item.discount_value ?? 0)
+        : 0
+    const net = raw - discount
+    const rateBp = props.vatSettings.mode === 'small_business' ? 0 : (item?.vat_rate ?? props.vatSettings.rate)
+
+    let byRate = netByQuoteAndRate.get(quoteId)
+    if (!byRate) {
+      byRate = new Map<number, number>()
+      netByQuoteAndRate.set(quoteId, byRate)
+    }
+    byRate.set(rateBp, (byRate.get(rateBp) ?? 0) + net)
+  })
+
+  const addedFreeByQuote = new Map<string, number>()
+  for (const [quoteId, byRate] of netByQuoteAndRate) {
+    let gross = 0
+    for (const [rateBp, net] of byRate) {
+      gross += net + Math.round(net * rateBp / 10_000)
+    }
+    addedFreeByQuote.set(quoteId, gross)
+  }
+
+  return billing.flatMap((summary) => {
+    const addedFree = addedFreeByQuote.get(summary.id) ?? 0
+    const touches = addedFree > 0 || pickedQuotes.has(summary.id)
+    if (!touches || summary.gross <= 0) return []
+
+    const endTotal = summary.freeBilled + addedFree + summary.planTotal
+    const excess = endTotal - summary.gross
+    if (excess <= 1 || summary.freeBilled + addedFree <= 0) return []
+
+    return [{
+      id: summary.id,
+      number: summary.number ?? '',
+      billed: summary.alreadyBilled > 0 ? summary.alreadyBilled : summary.planTotal,
+      plannedOnly: summary.alreadyBilled === 0,
+      excess,
+    }]
+  })
+})
+
 function takeLines(lines: QuoteLine[]) {
   draft.value.rows = [...draft.value.rows, ...lines.map((line) => ({
     title: line.title,
@@ -217,9 +312,17 @@ const payload = computed(() => {
   }
 })
 
+const { t } = useI18n()
 const form = useForm({})
-const errors = computed(() => form.errors as Record<string, string | undefined>)
-const lineError = computed(() => Object.entries(errors.value).find(([key]) => /^items\.\d+\.(time_)?quote/.test(key))?.[1])
+const clientErrors = ref<Record<string, string>>({})
+const errors = computed<Record<string, string | undefined>>(() => ({
+  ...(form.errors as Record<string, string | undefined>),
+  ...clientErrors.value,
+}))
+const lineError = computed(() =>
+  errors.value.discount
+  ?? Object.entries(errors.value).find(([key]) => key.startsWith('items.'))?.[1],
+)
 const hasFreeRows = computed(() => draft.value.rows.some((row) => !row.installmentId))
 
 // Issuing deletes this draft, and its audit event makes this tab reload its
@@ -229,11 +332,21 @@ const stopLive = router.on('live', (event) => {
 })
 onUnmounted(stopLive)
 
+function validate(): boolean {
+  clientErrors.value = validateQuoteDraft(draft.value, { amount: t('common.invalid.amount'), discount: t('common.invalid.discount') })
+
+  return Object.keys(clientErrors.value).length === 0
+}
+
 function submit() {
+  if (!validate()) return
+
   form.transform(() => ({ ...payload.value, draft_id: props.draft?.id })).post('/rechnungen')
 }
 
 function saveDraft() {
+  if (!validate()) return
+
   const request = form.transform(() => payload.value)
 
   if (props.draft) request.put(`/rechnungen/entwuerfe/${props.draft.id}`)
@@ -338,6 +451,17 @@ function saveDraft() {
             </p>
           </div>
 
+          <Alert
+            v-for="warning in doubleBillingWarnings"
+            :key="warning.id"
+            role="status"
+            class="border-0 bg-[var(--due-bg)] px-4 py-4"
+          >
+            <AlertDescription class="text-small text-foreground [overflow-wrap:anywhere]">
+              {{ $t(warning.plannedOnly ? 'payments.doubleBillingPlanned' : 'payments.doubleBilling', { number: warning.number, billed: formatEuros(warning.billed), excess: formatEuros(warning.excess) }) }}
+            </AlertDescription>
+          </Alert>
+
           <Field :label="$t('quotes.intro')">
             <LetterField v-model="texts.intro" bare />
           </Field>
@@ -351,6 +475,7 @@ function saveDraft() {
               :packages="packages"
               :catalog-items="catalogItems"
               :vat-settings="vatSettings"
+              :errors="errors"
             >
               <Field :label="$t('quotes.outro')">
                 <LetterField v-model="texts.outro" />

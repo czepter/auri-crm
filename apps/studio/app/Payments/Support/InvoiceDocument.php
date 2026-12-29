@@ -6,6 +6,7 @@ use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
+use Illuminate\Support\Number;
 
 /**
  * #419. What the five invoice layouts print, normalised — so a Rechnung and
@@ -179,14 +180,46 @@ final class InvoiceDocument
             'description' => $this->description,
             'lines' => $this->lines,
             'deposits' => $this->deposits,
+            'depositsVat' => $this->depositsVat(),
+            'gross' => $this->gross,
             'totalGross' => $this->totalGross,
             'deviation' => $this->deviation,
+            'smallBusiness' => $this->smallBusiness,
+            'showVatRates' => count($this->vatLines) > 1,
             'summaryRows' => $this->summaryRows(),
             'vatNote' => $this->vatNote,
             'paymentLines' => $this->paymentLines,
             'intro' => $this->intro,
             'outro' => $this->outro,
         ];
+    }
+
+    /** § 14 Abs. 5 S. 2 UStG: total VAT already invoiced on deducted deposits, with fallback for legacy snapshots without vatAmount. */
+    public function depositsVat(): ?string
+    {
+        if ($this->smallBusiness || $this->deposits === []) {
+            return null;
+        }
+
+        $vat = array_sum(array_map(static function (array $deposit): int {
+            if (isset($deposit['vatAmount'])) {
+                return (int) $deposit['vatAmount'];
+            }
+
+            if (preg_match('/([-−]?\d[\d.]*),(\d{2})/u', (string) ($deposit['vat'] ?? ''), $matches) === 1) {
+                $negative = str_starts_with($matches[1], '-') || str_starts_with($matches[1], '−');
+                $euros = (int) str_replace(['.', '-', '−'], '', $matches[1]);
+                $cents = $euros * 100 + (int) $matches[2];
+
+                return $negative ? -$cents : $cents;
+            }
+
+            return 0;
+        }, $this->deposits));
+
+        return $vat < 0
+            ? Number::currency(abs($vat) / 100, in: 'EUR', locale: 'de')
+            : '−'.Number::currency($vat / 100, in: 'EUR', locale: 'de');
     }
 
     /**

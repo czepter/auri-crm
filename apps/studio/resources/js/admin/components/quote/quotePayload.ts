@@ -1,4 +1,4 @@
-import { centsToEuros, eurosToCents, formatDiscount, parseDiscount } from '@/lib/money'
+import { centsToEuros, eurosToCents, formatDiscount, isInvalidEuro, parseDiscount, validCents } from '@/lib/money'
 import { clientChooses, applyDiscount, isCharged, lineAmount, spread, subtotal, vatLines } from '@/lib/quoteTotals'
 
 export type PricingMode = 'classic' | 'choice'
@@ -77,14 +77,53 @@ export type QuotePayloadOptions = {
  */
 export function quoteRowToLine(row: Pick<QuoteRow, 'quantity' | 'unitPrice' | 'discount' | 'selectable'>) {
   const discount = parseDiscount(row.discount)
+  const hasDiscount = discount.value !== null && !Number.isNaN(discount.value)
 
   return {
     quantity: row.quantity,
-    unitPrice: eurosToCents(row.unitPrice) ?? 0,
-    discountType: discount.type || null,
-    discountValue: discount.type === 'percentage' && discount.value !== null ? discount.value / 100 : discount.value,
+    unitPrice: validCents(row.unitPrice),
+    discountType: hasDiscount ? discount.type || null : null,
+    discountValue: hasDiscount
+      ? (discount.type === 'percentage' ? discount.value! / 100 : discount.value)
+      : null,
     selectable: row.selectable,
   }
+}
+
+export function validateQuoteDraft(
+  draft: QuoteDraft,
+  messages: { amount: string; discount: string },
+  options: { includeSlider?: boolean; includeStages?: boolean } = {},
+): Record<string, string> {
+  const errors: Record<string, string> = {}
+
+  if (Number.isNaN(parseDiscount(draft.discount).value)) {
+    errors.discount = messages.discount
+  }
+
+  if (options.includeSlider && isInvalidEuro(draft.slider.hourlyRate)) {
+    errors.hourly_rate = messages.amount
+  }
+
+  draft.rows.forEach((row, index) => {
+    if (isInvalidEuro(row.unitPrice)) {
+      errors[`items.${index}.unit_price`] = messages.amount
+    }
+
+    if (Number.isNaN(parseDiscount(row.discount).value)) {
+      errors[`items.${index}.discount`] = messages.discount
+    }
+  })
+
+  if (options.includeStages) {
+    draft.slider.stages.forEach((stage, index) => {
+      if (isInvalidEuro(stage.minimum)) {
+        errors[`stages.${index}.minimum`] = messages.amount
+      }
+    })
+  }
+
+  return errors
 }
 
 /**
@@ -139,7 +178,7 @@ export function buildQuotePayload(draft: QuoteDraft, options: QuotePayloadOption
     stages: draft.slider.stages.map((stage) => ({
       percent: stage.fixed ? 0 : stage.percent,
       label: stage.label,
-      minimum: eurosToCents(stage.minimum) ?? 0,
+      minimum: validCents(stage.minimum),
       note: stage.note || null,
       due_on: stage.dueOn || null,
     })),
@@ -186,7 +225,8 @@ export function rowsFromInvoiceItems(items: InvoiceItemPayload[]): QuoteRow[] {
  */
 export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quotes.Data.QuoteData {
   const items = draft.rows.map((row, index) => {
-    const unitPrice = eurosToCents(row.unitPrice)
+    const rawUnitPrice = eurosToCents(row.unitPrice)
+    const unitPrice = rawUnitPrice !== null && Number.isNaN(rawUnitPrice) ? 0 : rawUnitPrice
     const line = quoteRowToLine(row)
     const lineTotal = unitPrice === null ? 0 : row.quantity * unitPrice
     const netTotal = unitPrice === null ? 0 : lineAmount(line)
@@ -211,7 +251,8 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     }
   })
 
-  const rate = eurosToCents(draft.slider.hourlyRate)
+  const rawRate = eurosToCents(draft.slider.hourlyRate)
+  const rate = rawRate !== null && Number.isNaN(rawRate) ? null : rawRate
   const hourlyRate = draft.pricingMode === 'choice' && rate !== null && rate > 0 ? rate : null
   const hours = draft.slider.hours ?? draft.slider.minHours ?? 0
   const timeTotal = hours * (hourlyRate ?? 0)
@@ -227,7 +268,8 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
     timeTotal,
   )
 
-  const quoteDiscount = parseDiscount(draft.discount)
+  const rawDiscount = parseDiscount(draft.discount)
+  const quoteDiscount = Number.isNaN(rawDiscount.value) ? { type: '' as const, value: null } : rawDiscount
   const total = applyDiscount(itemsSubtotal, {
     type: quoteDiscount.type || null,
     value: quoteDiscount.type === 'percentage' && quoteDiscount.value !== null ? quoteDiscount.value / 100 : quoteDiscount.value,
@@ -287,7 +329,7 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
       id: `preview-${index}`,
       percent: stage.fixed ? 0 : stage.percent,
       label: stage.label,
-      minimum: eurosToCents(stage.minimum) ?? 0,
+      minimum: validCents(stage.minimum),
       note: stage.note || null,
       dueOn: stage.dueOn || null,
     })),

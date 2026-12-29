@@ -7,6 +7,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\InvoicePaymentRule;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -84,7 +85,7 @@ class InvoiceRowData extends Data
             imported: $invoice->isImported(),
             fileName: $invoice->file_name,
             openInstallments: $invoice->isCancelled() ? [] : $invoice->installments
-                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
+                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && InvoicePaymentRule::allowsManualPayment($row))
                 ->map(fn (PaymentInstallment $row) => ['id' => $row->public_id, 'remaining' => $row->remaining()])
                 ->values()
                 ->all(),

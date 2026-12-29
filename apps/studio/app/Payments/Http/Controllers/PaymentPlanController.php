@@ -11,6 +11,7 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\CreatePaymentPlanFromQuote;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Actions\UpdatePaymentPlan;
+use App\Payments\Actions\WaiveQuoteRemainingInstallments;
 use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -62,6 +63,17 @@ class PaymentPlanController extends Controller
         abort_unless($quote->case_id === $case->id, 404);
 
         $add($case, $quote, auth('staff')->user());
+
+        return back();
+    }
+
+    public function waiveRemaining(ClientCase $case, Quote $quote, WaiveQuoteRemainingInstallments $waive): RedirectResponse
+    {
+        $this->authorize('managePaymentPlan', $case);
+
+        abort_unless($quote->case_id === $case->id, 404);
+
+        $waive($case, $quote, auth('staff')->user());
 
         return back();
     }

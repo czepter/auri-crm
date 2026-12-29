@@ -64,14 +64,23 @@ class LetterQuoteLayout implements QuoteLayoutRenderer
             .($item->isIncluded() ? 'inklusive' : $this->money($item->discountedLineTotal()))
             .'</td></tr>')->implode('');
 
-        $summary = '<tr><td>Zwischensumme</td><td colspan="2" class="doc-num">'.$this->money($quote->total).'</td></tr>';
+        if ($quote->vat_mode !== 'standard') {
+            $summary = '';
 
-        if ($quote->discount_amount > 0) {
-            $summary .= '<tr><td>Rabatt</td><td colspan="2" class="doc-num">−'.$this->money($quote->discount_amount).'</td></tr>';
-            $summary .= '<tr><td>Netto</td><td colspan="2" class="doc-num">'.$this->money($quote->net).'</td></tr>';
-        }
+            if ($quote->discount_amount > 0) {
+                $summary .= '<tr><td>Zwischensumme</td><td colspan="2" class="doc-num">'.$this->money($quote->subtotal()).'</td></tr>';
+                $summary .= '<tr><td>Rabatt</td><td colspan="2" class="doc-num">−'.$this->money($quote->discount_amount).'</td></tr>';
+            }
 
-        if ($quote->vat_mode === 'standard') {
+            $summary .= '<tr class="dll-total"><td>Gesamtbetrag</td><td colspan="2" class="doc-num">'.$this->money($quote->net).'</td></tr>';
+        } else {
+            $summary = '<tr><td>Zwischensumme</td><td colspan="2" class="doc-num">'.$this->money($quote->subtotal()).'</td></tr>';
+
+            if ($quote->discount_amount > 0) {
+                $summary .= '<tr><td>Rabatt</td><td colspan="2" class="doc-num">−'.$this->money($quote->discount_amount).'</td></tr>';
+                $summary .= '<tr><td>Netto</td><td colspan="2" class="doc-num">'.$this->money($quote->net).'</td></tr>';
+            }
+
             // #412: eine Zeile je Steuersatz — bei einem Satz ist das
             // genau die eine Zeile, die hier immer stand.
             foreach ($quote->vatLines() as $line) {

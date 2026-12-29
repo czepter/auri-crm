@@ -29,6 +29,8 @@ type Installment = {
   invoiceNumber: string | null
   hasInvoiceDocument: boolean
   creditNotes: { id: string; number: string; amount: number; issuedOn: string; hasDocument: boolean }[]
+  stripePayable?: boolean
+  stripeProcessing?: boolean
 }
 
 type Plan = {
@@ -50,7 +52,7 @@ const props = defineProps<{
   payableIds: string[]
   quote: { number: string | null } | null
   stripeEnabled: boolean
-  paymentStatus: 'success' | 'cancelled' | null
+  paymentStatus: 'success' | 'processing' | 'cancelled' | null
   bankDetails: { accountHolder: string | null; iban: string | null; bic: string | null }
 }>()
 
@@ -61,7 +63,7 @@ const props = defineProps<{
 // AURIC-94: offen ist nur, was auf einer ausgestellten Rechnung steht.
 const owed = (installment: Installment) => ['open', 'overdue'].includes(installment.portalState)
 const settled = (installment: Installment) => ['paid', 'cancelled'].includes(installment.portalState)
-const openInstallments = computed(() => props.plan?.installments.filter(owed) ?? [])
+const openInstallments = computed(() => props.plan?.installments.filter((installment) => owed(installment) && !installment.stripeProcessing) ?? [])
 const payingId = ref<string | null>(null)
 
 // Before the invoice exists the transfer runs under quote number and rate.
@@ -87,6 +89,10 @@ const copied = ref<string | null>(null)
 const DOT = { planned: 'neutral', overdue: 'late', paid: 'done', cancelled: 'done' } as const
 
 function stateLine(installment: Installment): string {
+  if (installment.stripeProcessing) {
+    return t('portal.paymentProcessing')
+  }
+
   const date = dayDate(installment.payableOn)
   const state = {
     planned: t('portal.plannedFor', { date }),
@@ -142,7 +148,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
       </section>
 
         <p v-if="paymentStatus" class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-8 max-w-[880px] rounded-md bg-sunk p-6 text-body">
-          {{ paymentStatus === 'success' ? $t('portal.payNowSuccess') : $t('portal.payNowCancelled') }}
+          {{ paymentStatus === 'success' ? $t('portal.payNowSuccess') : paymentStatus === 'processing' ? $t('portal.paymentProcessing') : $t('portal.payNowCancelled') }}
         </p>
 
         <!-- One list, not two. The card-payment block used to repeat every open
@@ -177,10 +183,8 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
               </p>
 
               <div v-if="payable(installment)" class="mt-4">
-                <!-- #414: der Knopf nennt, was er abbucht — nach einer
-                     Teilzahlung ist das der Rest und nicht die Rate. -->
                 <Button
-                  v-if="stripeEnabled"
+                  v-if="stripeEnabled && installment.stripePayable !== false"
                   class="w-full justify-center min-[700px]:w-auto"
                   variant="portal"
                   type="button"
@@ -188,9 +192,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                   :disabled="payingId === installment.id"
                   @click="payNow(installment.id)"
                 >
-                  {{ installment.remaining === installment.amount
-                    ? $t('portal.payButton')
-                    : `${$t('portal.payButton')} · ${formatEuros(installment.remaining)}` }}
+                  {{ $t('portal.payButton') }}
                 </Button>
                 <component :is="soon(installment) ? 'details' : 'div'" v-else-if="bankDetails.iban" class="group" :open="soon(installment) && installment.id === openInstallments[0]?.id">
                   <Button v-if="soon(installment)" as="summary" variant="portal" class="w-full cursor-pointer justify-center list-none min-[700px]:w-auto [&::-webkit-details-marker]:hidden">

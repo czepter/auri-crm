@@ -3,6 +3,7 @@
 namespace App\Integration\Http\Controllers;
 
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Engagement\Actions\AttachThreadToCase;
 use App\Engagement\Actions\PostMessage;
 use App\Engagement\Data\MessageData;
@@ -31,7 +32,7 @@ class InboxController extends Controller
                 fn ($visible) => $visible->whereDoesntHave('case')
                     ->orWhereHas('case', fn ($case) => $case->visibleTo($request->user('api')))
             ))
-            ->with(['case', 'latestMessage', 'participants.contact'])
+            ->with(['case', 'latestMessage', 'participants.contact', 'participants.gaps'])
             ->withExists(['messages as from_mail' => fn ($query) => $query->whereNotNull('contact_id')])
             ->latest()
             ->limit(100)
@@ -48,6 +49,10 @@ class InboxController extends Controller
 
         if ($actor === null) {
             throw ValidationException::withMessages(['actor' => 'Nachrichten senden braucht einen Zugang mit Mitarbeiter.']);
+        }
+
+        if (! $thread->participants()->active()->whereNotNull('contact_id')->exists()) {
+            throw ValidationException::withMessages(['body' => 'Keine aktiven Empfänger.']);
         }
 
         $message = $post($thread, $actor, $validated['body']);
@@ -74,13 +79,33 @@ class InboxController extends Controller
 
         abort_if($thread->case && $request->user('api') instanceof User && ! $request->user('api')->can('view', $thread->case), 403);
 
-        $contact = $thread->participants()
+        $activeContacts = $thread->participants()
+            ->active()
             ->whereNotNull('contact_id')
             ->with('contact')
             ->get()
             ->pluck('contact')
-            ->first(fn ($contact) => mb_strtolower((string) $contact?->email) === $inboundMessage->from_address)
-            ?? $thread->participants()->whereNotNull('contact_id')->with('contact')->first()?->contact;
+            ->filter();
+
+        // A known sender or address belonging to an inactive/other contact must not be re-attributed to an active one.
+        $fromAddress = mb_strtolower(trim((string) $inboundMessage->from_address));
+        $matchedActive = $inboundMessage->contact_id !== null
+            ? $activeContacts->firstWhere('id', $inboundMessage->contact_id)
+            : $activeContacts->first(fn ($contact) => mb_strtolower(trim((string) $contact->email)) === $fromAddress);
+
+        $belongsToOtherContact = $inboundMessage->contact_id !== null
+            || ($fromAddress !== '' && (
+                $thread->participants()
+                    ->whereNotNull('contact_id')
+                    ->whereHas('contact', fn ($q) => $q->whereRaw('lower(trim(email)) = ?', [$fromAddress]))
+                    ->exists()
+                || Contact::query()
+                    ->whereRaw('lower(trim(email)) = ?', [$fromAddress])
+                    ->whereNotIn('id', $activeContacts->pluck('id'))
+                    ->exists()
+            ));
+
+        $contact = $matchedActive ?? ($belongsToOtherContact ? null : $activeContacts->first());
 
         abort_if($contact === null, 422);
 
@@ -127,6 +152,7 @@ class InboxController extends Controller
             'projectName' => $thread->case?->name,
             'subject' => $thread->subject,
             'who' => $thread->participants
+                ->filter(fn ($participant) => $participant->contact_id !== null && $participant->isActive())
                 ->map(fn ($participant) => $participant->contact?->name)
                 ->filter()
                 ->join(', ') ?: ($thread->case?->name ?? ''),

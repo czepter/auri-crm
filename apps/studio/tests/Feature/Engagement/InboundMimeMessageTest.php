@@ -2,8 +2,10 @@
 
 use App\Engagement\Actions\IngestInboundMessage;
 use App\Engagement\Enums\InboundMessageState;
+use App\Engagement\Models\InboundMessage;
 use App\Engagement\Support\InboundAddress;
 use App\Engagement\Support\InboundMimeMessage;
+use App\Privacy\Actions\EraseContactDsgvo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Webklex\PHPIMAP\Client;
@@ -218,4 +220,237 @@ it('marks a message that fails ingest as read so it leaves the window', function
     app()->instance(IngestInboundMessage::class, $ingest);
 
     $this->artisan('mail:poll-inbound')->assertSuccessful();
+});
+
+it('extracts plain text from HTML-only mail without style, script or head leakage', function () {
+    $secret = withSecret();
+    $thread = inboundThread();
+
+    $html = '<html><head><title>Hidden Title</title><style type="text/css">body { color: #333; } .sig { display: none; }</style><script>alert(1)</script></head>'
+        .'<body><p>Hallo Studio,</p><p>wir freuen uns auf Samstag.<br>Viele Grüße<br>Lena</p></body></html>';
+
+    $raw = rawMail([
+        'Delivered-To' => InboundAddress::forThread($thread, $secret),
+        'Content-Type' => 'text/html; charset=UTF-8',
+    ], $html);
+
+    $parsed = InboundMimeMessage::fromRaw($raw);
+
+    expect($parsed['body'])->toContain('Hallo Studio,')
+        ->and($parsed['body'])->toContain('wir freuen uns auf Samstag.')
+        ->and($parsed['body'])->not->toContain('Hidden Title')
+        ->and($parsed['body'])->not->toContain('color: #333')
+        ->and($parsed['body'])->not->toContain('alert(1)');
+
+    $row = app(IngestInboundMessage::class)($parsed);
+
+    expect($row->state)->toBe(InboundMessageState::Threaded)
+        ->and($thread->messages()->sole()->body)->toContain('wir freuen uns auf Samstag.');
+});
+
+it('keeps polling sibling messages when one message fails ingest', function () {
+    config()->set('mail.inbound.imap.host', 'imap.test');
+    config()->set('mail.inbound.imap.username', 'u');
+
+    $secret = withSecret();
+    $thread = inboundThread();
+
+    $badHeader = Mockery::mock(Header::class);
+    $badHeader->raw = 'Delivered-To: catchall@'.inboundDomain()."\r\nMessage-ID: <bad@mail.example>\r\nFrom: lena@example.test";
+    $bad = Mockery::mock(Message::class);
+    $bad->shouldReceive('getHeader')->andReturn($badHeader);
+    $bad->shouldReceive('getRawBody')->andThrow(new RuntimeException('corrupt body'));
+    $bad->shouldReceive('setFlag')->with('Seen')->once();
+
+    $goodRaw = rawMail([
+        'Delivered-To' => InboundAddress::forThread($thread, $secret),
+        'Message-ID' => '<good@mail.example>',
+    ], 'Zweite Nachricht kommt an.');
+    [$goodHeaderText, $goodBodyText] = explode("\r\n\r\n", $goodRaw, 2);
+
+    $goodHeader = Mockery::mock(Header::class);
+    $goodHeader->raw = $goodHeaderText;
+    $good = Mockery::mock(Message::class);
+    $good->shouldReceive('getHeader')->andReturn($goodHeader);
+    $good->shouldReceive('getRawBody')->andReturn($goodBodyText);
+    $good->shouldReceive('setFlag')->with('Seen')->once();
+
+    $query = Mockery::mock(WhereQuery::class);
+    $query->shouldReceive('unseen')->andReturnSelf();
+    $query->shouldReceive('limit')->andReturnSelf();
+    $query->shouldReceive('get')->andReturn(new MessageCollection([$bad, $good]));
+    $folder = Mockery::mock(Folder::class);
+    $folder->shouldReceive('query')->andReturn($query);
+    $client = Mockery::mock(Client::class);
+    $client->shouldReceive('connect');
+    $client->shouldReceive('getFolder')->andReturn($folder);
+    $manager = Mockery::mock(ClientManager::class);
+    $manager->shouldReceive('make')->andReturn($client);
+    app()->instance(ClientManager::class, $manager);
+
+    $this->artisan('mail:poll-inbound')->assertSuccessful();
+
+    expect($thread->messages()->sole()->body)->toContain('Zweite Nachricht kommt an.');
+});
+
+it('recovers previously failed Seen HTML-only messages without duplicating ingested or id-less mails', function () {
+    config()->set('mail.inbound.imap.host', 'imap.test');
+    config()->set('mail.inbound.imap.username', 'u');
+
+    $secret = withSecret();
+    $thread = inboundThread();
+    $to = InboundAddress::forThread($thread, $secret);
+
+    $alreadyRaw = rawMail(['Delivered-To' => $to, 'Message-ID' => '<already@mail.example>'], 'Schon da.');
+    app(IngestInboundMessage::class)(InboundMimeMessage::fromRaw($alreadyRaw));
+
+    $missedRaw = rawMail([
+        'Delivered-To' => $to,
+        'Message-ID' => '<missed-html@mail.example>',
+        'Content-Type' => 'text/html; charset=UTF-8',
+    ], '<html><head><style>p{margin:0}</style></head><body><p>Nachgeholt.</p></body></html>');
+
+    $noIdRaw = rawMail([
+        'Delivered-To' => $to,
+        'Message-ID' => null,
+    ], 'Ohne Message-ID.');
+
+    $wrap = function (string $raw): Message {
+        [$h, $b] = explode("\r\n\r\n", $raw, 2);
+        $header = Mockery::mock(Header::class);
+        $header->raw = $h;
+        $msg = Mockery::mock(Message::class);
+        $msg->shouldReceive('getHeader')->andReturn($header);
+        $msg->shouldReceive('getRawBody')->andReturn($b);
+
+        return $msg;
+    };
+
+    $unseenQuery = Mockery::mock(WhereQuery::class);
+    $unseenQuery->shouldReceive('unseen')->andReturnSelf();
+    $unseenQuery->shouldReceive('limit')->andReturnSelf();
+    $unseenQuery->shouldReceive('get')->andReturn(new MessageCollection([]));
+
+    $seenQuery = Mockery::mock(WhereQuery::class);
+    $seenQuery->shouldReceive('seen')->andReturnSelf();
+    $seenQuery->shouldReceive('since')->andReturnSelf();
+    $seenQuery->shouldReceive('setFetchOrderDesc')->twice()->andReturnSelf();
+    $seenQuery->shouldReceive('limit')->andReturnSelf();
+    $seenQuery->shouldReceive('get')->andReturn(new MessageCollection([
+        $wrap($alreadyRaw),
+        $wrap($missedRaw),
+        $wrap($noIdRaw),
+    ]));
+
+    $folder = Mockery::mock(Folder::class);
+    $folder->shouldReceive('query')->andReturn($unseenQuery, $seenQuery, $unseenQuery, $seenQuery);
+    $client = Mockery::mock(Client::class);
+    $client->shouldReceive('connect');
+    $client->shouldReceive('getFolder')->andReturn($folder);
+    $manager = Mockery::mock(ClientManager::class);
+    $manager->shouldReceive('make')->andReturn($client);
+    app()->instance(ClientManager::class, $manager);
+
+    $this->artisan('mail:poll-inbound --recover-seen')->assertSuccessful();
+    $this->artisan('mail:poll-inbound --recover-seen')->assertSuccessful();
+
+    expect($thread->messages()->orderBy('id')->pluck('body')->all())
+        ->toBe(['Schon da.', 'Nachgeholt.']);
+});
+
+it('does not file a DSGVO-erased mail again when it still sits in the mailbox', function () {
+    config()->set('mail.inbound.imap.host', 'imap.test');
+    config()->set('mail.inbound.imap.username', 'u');
+
+    $secret = withSecret();
+    $thread = inboundThread();
+    $contact = $thread->participants()->sole()->contact;
+    $raw = rawMail(['Delivered-To' => InboundAddress::forThread($thread, $secret), 'Message-ID' => '<erased@mail.example>'], 'Persönliches.');
+
+    app(IngestInboundMessage::class)(InboundMimeMessage::fromRaw($raw));
+    expect(InboundMessage::query()->count())->toBe(1);
+
+    app(EraseContactDsgvo::class)($contact);
+    expect(InboundMessage::query()->count())->toBe(0);
+
+    [$h, $b] = explode("\r\n\r\n", $raw, 2);
+    $header = Mockery::mock(Header::class);
+    $header->raw = $h;
+    $msg = Mockery::mock(Message::class);
+    $msg->shouldReceive('getHeader')->andReturn($header);
+    $msg->shouldReceive('getRawBody')->andReturn($b);
+    $msg->shouldReceive('delete')->once();
+
+    $unseenQuery = Mockery::mock(WhereQuery::class);
+    $unseenQuery->shouldReceive('unseen')->andReturnSelf();
+    $unseenQuery->shouldReceive('limit')->andReturnSelf();
+    $unseenQuery->shouldReceive('get')->andReturn(new MessageCollection([]));
+
+    $seenQuery = Mockery::mock(WhereQuery::class);
+    $seenQuery->shouldReceive('seen')->andReturnSelf();
+    $seenQuery->shouldReceive('since')->andReturnSelf();
+    $seenQuery->shouldReceive('setFetchOrderDesc')->andReturnSelf();
+    $seenQuery->shouldReceive('limit')->andReturnSelf();
+    $seenQuery->shouldReceive('get')->andReturn(new MessageCollection([$msg]));
+
+    $folder = Mockery::mock(Folder::class);
+    $folder->shouldReceive('query')->andReturn($unseenQuery, $seenQuery);
+    $client = Mockery::mock(Client::class);
+    $client->shouldReceive('connect');
+    $client->shouldReceive('getFolder')->andReturn($folder);
+    $manager = Mockery::mock(ClientManager::class);
+    $manager->shouldReceive('make')->andReturn($client);
+    app()->instance(ClientManager::class, $manager);
+
+    $this->artisan('mail:poll-inbound --recover-seen')->assertSuccessful();
+
+    expect(InboundMessage::query()->count())->toBe(0);
+});
+
+it('refuses re-ingesting a DSGVO-erased mail through webhook replay and unseen IMAP polling', function () {
+    config()->set('mail.inbound.imap.host', 'imap.test');
+    config()->set('mail.inbound.imap.username', 'u');
+
+    $secret = withSecret();
+    $thread = inboundThread();
+    $contact = $thread->participants()->sole()->contact;
+    $raw = rawMail(['Delivered-To' => InboundAddress::forThread($thread, $secret), 'Message-ID' => '<erased-replay@mail.example>'], 'Vertraulich.');
+    $delivery = InboundMimeMessage::fromRaw($raw);
+
+    app(IngestInboundMessage::class)($delivery);
+    expect(InboundMessage::query()->count())->toBe(1);
+
+    app(EraseContactDsgvo::class)($contact);
+    expect(InboundMessage::query()->count())->toBe(0);
+
+    // Direct / webhook replay through IngestInboundMessage is dropped.
+    expect(app(IngestInboundMessage::class)($delivery))->toBeNull()
+        ->and(InboundMessage::query()->count())->toBe(0);
+
+    // Unseen IMAP message with the erased Message-ID is deleted from the mailbox without creating a row.
+    [$h, $b] = explode("\r\n\r\n", $raw, 2);
+    $header = Mockery::mock(Header::class);
+    $header->raw = $h;
+    $msg = Mockery::mock(Message::class);
+    $msg->shouldReceive('getHeader')->andReturn($header);
+    $msg->shouldReceive('getRawBody')->andReturn($b);
+    $msg->shouldReceive('delete')->once();
+
+    $unseenQuery = Mockery::mock(WhereQuery::class);
+    $unseenQuery->shouldReceive('unseen')->andReturnSelf();
+    $unseenQuery->shouldReceive('limit')->andReturnSelf();
+    $unseenQuery->shouldReceive('get')->andReturn(new MessageCollection([$msg]));
+
+    $folder = Mockery::mock(Folder::class);
+    $folder->shouldReceive('query')->andReturn($unseenQuery);
+    $client = Mockery::mock(Client::class);
+    $client->shouldReceive('connect');
+    $client->shouldReceive('getFolder')->andReturn($folder);
+    $manager = Mockery::mock(ClientManager::class);
+    $manager->shouldReceive('make')->andReturn($client);
+    app()->instance(ClientManager::class, $manager);
+
+    $this->artisan('mail:poll-inbound')->assertSuccessful();
+
+    expect(InboundMessage::query()->count())->toBe(0);
 });

@@ -7,8 +7,11 @@ use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryGridPref;
 use App\Gallery\Models\GallerySet;
 use App\Http\Controllers\Controller;
+use App\Media\Enums\ZipBuildStatus;
+use App\Media\Models\ZipBuild;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -45,7 +48,17 @@ class GallerySetController extends Controller
             'access' => ['sometimes', Rule::in([GallerySet::INTERNAL, GallerySet::GUESTS])],
         ], self::nameMessages());
 
-        $set->update($validated);
+        DB::transaction(function () use ($gallery, $set, $validated) {
+            $set->update($validated);
+
+            if ($set->wasChanged('access')) {
+                ZipBuild::query()
+                    ->where('guests', true)
+                    ->whereIn('status', [ZipBuildStatus::Ready->value, ZipBuildStatus::Building->value])
+                    ->whereIn('gallery_version_id', $gallery->versions()->select('id'))
+                    ->update(['status' => ZipBuildStatus::Stale->value]);
+            }
+        });
 
         return match (true) {
             isset($validated['access']) => back()->with('status', __('gallery.access_saved')),

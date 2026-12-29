@@ -176,7 +176,19 @@ class InvoiceController extends Controller
         $rates = $plans->mapWithKeys(fn (PaymentPlan $plan) => [
             $plan->case->public_id => collect(PaymentPlanData::fromModel($plan)->installments)
                 ->filter(fn ($row) => $row->invoiceNumber === null && $row->status !== 'cancelled')
-                ->map(fn ($row) => ['id' => $row->id, 'label' => $row->label, 'amount' => $row->amount, 'dueOn' => $row->dueOn, 'unclear' => $row->unclear])
+                ->map(function ($row) use ($plan) {
+                    $model = $plan->installments->firstWhere('public_id', $row->id);
+
+                    return [
+                        'id' => $row->id,
+                        'label' => $row->label,
+                        'amount' => $row->amount,
+                        'dueOn' => $row->dueOn,
+                        'unclear' => $row->unclear,
+                        'quoteId' => $model?->assignedQuote()?->public_id,
+                        'doubleBilling' => $row->doubleBilling,
+                    ];
+                })
                 ->values(),
         ]);
 
@@ -305,10 +317,25 @@ class InvoiceController extends Controller
     private function quotePositions(EloquentCollection $quotes): array
     {
         $lines = QuoteLines::unbilled($quotes);
-        $positions = ['quoteLines' => collect(), 'quoteNotices' => collect(), 'quoteGap' => collect(), 'quoteOffers' => collect()];
+        $positions = ['quoteLines' => collect(), 'quoteNotices' => collect(), 'quoteGap' => collect(), 'quoteOffers' => collect(), 'quoteBilling' => collect()];
         $notice = fn (Quote $quote) => $quote->hasSlider() ? QuoteLines::notice($quote) : null;
 
         foreach ($quotes->toBase()->groupBy(fn (Quote $quote) => $quote->case->public_id, preserveKeys: true) as $project => $accepted) {
+            $positions['quoteBilling'][$project] = $accepted->map(function (Quote $quote): array {
+                $summary = QuoteLines::billingSummary($quote);
+
+                return [
+                    'id' => $quote->public_id,
+                    'number' => $quote->number,
+                    'gross' => $summary['gross'],
+                    'freeBilled' => $summary['freeBilled'],
+                    'planInvoiced' => $summary['planInvoiced'],
+                    'planScheduled' => $summary['planScheduled'],
+                    'planTotal' => $summary['planTotal'],
+                    'alreadyBilled' => $summary['alreadyBilled'],
+                ];
+            })->values();
+
             $offering = $accepted->filter(fn (Quote $quote, int $key) => $lines[$key]->isNotEmpty());
             // Quotes of one project may differ in rate, so their lines name it.
             $several = $accepted->count() > 1;

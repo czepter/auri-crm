@@ -3,7 +3,10 @@
 namespace App\Engagement\Console\Commands;
 
 use App\Engagement\Actions\IngestInboundMessage;
+use App\Engagement\Models\ErasedInboundMessage;
+use App\Engagement\Models\InboundMessage;
 use App\Engagement\Support\InboundMimeMessage;
+use App\Engagement\Support\InboundRecipient;
 use Illuminate\Console\Command;
 use Throwable;
 use Webklex\PHPIMAP\ClientManager;
@@ -33,7 +36,10 @@ use Webklex\PHPIMAP\Message;
  */
 class PollInboundMailbox extends Command
 {
-    protected $signature = 'mail:poll-inbound {--limit=50 : How many unread messages to take in one pass}';
+    protected $signature = 'mail:poll-inbound
+        {--limit=50 : How many unread messages to take in one pass}
+        {--recover-seen : Also re-check recent Seen messages absent from inbound_messages}
+        {--days=30 : How many days back --recover-seen looks}';
 
     protected $description = 'Fetch unread mail from the inbound catch-all mailbox and route it (E-12)';
 
@@ -72,10 +78,12 @@ class PollInboundMailbox extends Command
             return self::FAILURE;
         }
 
-        $messages = $client->getFolder($config['folder'])
+        $folder = $client->getFolder($config['folder']);
+        $limit = (int) $this->option('limit');
+        $messages = $folder
             ->query()
             ->unseen()
-            ->limit((int) $this->option('limit'))
+            ->limit($limit)
             ->get();
 
         $handled = 0;
@@ -105,6 +113,69 @@ class PollInboundMailbox extends Command
                 report($e);
                 $message->setFlag('Seen');
                 $this->components->warn('Could not ingest a message: '.$e->getMessage());
+            }
+        }
+
+        if ($this->option('recover-seen')) {
+            $seen = $folder
+                ->query()
+                ->seen()
+                ->since(now()->subDays(max(1, (int) $this->option('days'))))
+                ->setFetchOrderDesc()
+                ->limit($limit)
+                ->get();
+
+            foreach ($seen as $message) {
+                try {
+                    $delivery = InboundMimeMessage::fromRaw($this->raw($message));
+
+                    if (blank($delivery['message_id']) || mb_strlen($delivery['message_id']) > 255) {
+                        continue;
+                    }
+
+                    $recipient = InboundRecipient::resolve($delivery['to']);
+
+                    if ($recipient === null) {
+                        continue;
+                    }
+
+                    $alreadyIngested = InboundMessage::query()
+                        ->withoutGlobalScope('tenant')
+                        ->where('tenant_id', $recipient->tenantId)
+                        ->where('message_id', $delivery['message_id'])
+                        ->exists();
+
+                    if ($alreadyIngested) {
+                        continue;
+                    }
+
+                    // Per DSGVO erased: the mail goes with the rows, not back in.
+                    $erased = ErasedInboundMessage::query()
+                        ->withoutGlobalScope('tenant')
+                        ->where('tenant_id', $recipient->tenantId)
+                        ->where('message_id_hash', ErasedInboundMessage::hash($delivery['message_id']))
+                        ->exists();
+
+                    if ($erased) {
+                        $message->delete();
+
+                        continue;
+                    }
+
+                    $row = $ingest($delivery);
+
+                    if ($row === null) {
+                        $message->delete();
+                        $rejected++;
+
+                        continue;
+                    }
+
+                    $handled++;
+                } catch (Throwable $e) {
+                    report($e);
+                    $this->components->warn('Could not recover a seen message: '.$e->getMessage());
+                }
             }
         }
 

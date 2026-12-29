@@ -13,6 +13,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PaymentSettings;
 use App\Payments\Support\PdfFilename;
@@ -72,11 +73,12 @@ class PaymentController extends Controller
         }
 
         $sessionId = $request->query('session_id');
+        $confirmedInstallment = null;
         if (is_string($sessionId) && (bool) StudioSettings::current()->payments_stripe_enabled) {
-            $installment = $plan->installments->firstWhere('stripe_checkout_session_id', $sessionId);
+            $installment = $plan->installments->first(fn (PaymentInstallment $row) => $row->ownsCheckoutSession($sessionId));
 
             if ($installment !== null) {
-                $confirm($installment, $sessionId);
+                $confirmedInstallment = $confirm($installment, $sessionId);
                 $plan = $plan->fresh();
             }
         }
@@ -84,6 +86,11 @@ class PaymentController extends Controller
         $bank = StudioSettings::current()->profile();
         $data = PortalPaymentPlanData::forCase($found);
         $status = $request->query('status');
+        $paymentStatus = match (true) {
+            $status === 'success' && $confirmedInstallment !== null && InvoicePaymentRule::hasPendingStripePayment($confirmedInstallment->fresh()) => 'processing',
+            in_array($status, ['success', 'cancelled'], true) => $status,
+            default => null,
+        };
 
         return Inertia::render('Payments/Show', [
             'contact' => ['name' => $contact->name],
@@ -93,7 +100,7 @@ class PaymentController extends Controller
             'payableIds' => collect($data?->installments)->filter(PaymentSettings::payableNow(...))->pluck('id')->values()->all(),
             'quote' => $found->latestQuote === null ? null : ['number' => $found->latestQuote->number],
             'stripeEnabled' => (bool) StudioSettings::current()->payments_stripe_enabled,
-            'paymentStatus' => in_array($status, ['success', 'cancelled'], true) ? $status : null,
+            'paymentStatus' => $paymentStatus,
             'bankDetails' => [
                 'accountHolder' => $bank['bank_account_holder'],
                 'iban' => $bank['bank_iban'],
@@ -147,9 +154,13 @@ class PaymentController extends Controller
                     ->values()
                     ->all(),
             ],
-            // #408: a cancelled invoice stays readable and loses the button.
-            // #480: the button charges the earliest rate still open on it.
-            'payInstallmentId' => (bool) StudioSettings::current()->payments_stripe_enabled && ! $row->isCancelled() ? $open?->public_id : null,
+            // #408 / AURIC-810: Stripe only for full unpaid single-rate invoices.
+            'payInstallmentId' => (bool) StudioSettings::current()->payments_stripe_enabled
+                && $open !== null
+                && InvoicePaymentRule::allowsStripeCheckout($open)
+                ? $open->public_id
+                : null,
+            'paymentProcessing' => $open !== null && InvoicePaymentRule::hasPendingStripePayment($open),
         ]);
     }
 
@@ -188,7 +199,7 @@ class PaymentController extends Controller
             ->own()
             ->where('case_id', $found->id)
             ->where('public_id', $invoice)
-            ->with(['installments', 'creditNotes', 'contact', 'case', 'items'])
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'items'])
             ->firstOrFail();
 
         return [$found, $row];

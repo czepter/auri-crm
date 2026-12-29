@@ -16,6 +16,7 @@ return [
     'ingest_failed' => 'Verarbeitung fehlgeschlagen.',
 
     'email_link_sent' => 'Bestätigungslink verschickt — meist nach ein bis zwei Minuten da.',
+    'email_throttled' => '{1} Zu viele Anfragen. Bitte in 1 Minute erneut versuchen.|[2,*] Zu viele Anfragen. Bitte in :minutes Minuten erneut versuchen.',
 
     // Uniform for expired, already used and never existed — the same reason
     // portal.link_dead makes no distinction either.

@@ -47,9 +47,10 @@ class ReadPaymentColumn
         $uninvoiced = PaymentInstallment::query()
             ->missingInvoice()
             ->tap($mine)
-            ->with('plan.case')
+            ->with(['plan.case', 'quote'])
             ->orderBy('due_on')
             ->get()
+            ->reject->isCoveredByFreeInvoices()
             ->groupBy('payment_plan_id')
             ->map(function (Collection $rates) use ($viewer) {
                 $project = $rates->first()->plan->case;

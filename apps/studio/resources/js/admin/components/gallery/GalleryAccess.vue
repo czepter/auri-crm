@@ -34,7 +34,7 @@ function saveEmailGate() {
 <template>
   <h2 class="mt-0">{{ $t('galleryRecord.access') }}</h2>
 
-  <div class="mb-4 flex items-start gap-6 pb-4 border-b border-rule">
+  <div class="mb-4 flex flex-wrap items-start gap-6 border-b border-rule pb-4 max-[640px]:flex-col">
     <div class="flex min-w-0 flex-1 flex-col gap-2">
       <div class="text-small text-ink-2">{{ $t('galleryRecord.link') }}</div>
       <div class="mt-2 flex items-center gap-2">
@@ -42,7 +42,7 @@ function saveEmailGate() {
         <CopyButton :value="gallery.url" />
       </div>
 
-      <div v-if="siblings.length" class="mt-2 flex gap-2">
+      <div v-if="siblings.length" class="mt-2 flex flex-wrap gap-2">
         <Link
           v-for="sibling in siblings"
           :key="sibling.id"

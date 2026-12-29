@@ -5,12 +5,14 @@ use App\Contracts\Enums\ContractState;
 use App\Contracts\Enums\ContractStatus;
 use App\Contracts\Models\Contract;
 use App\Contracts\Models\ContractSignature;
+use App\Contracts\Support\ClauseCatalog;
 use App\Documents\Data\DocumentTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentBlockCatalog;
 use App\Documents\Support\DocumentRenderer;
 use App\Documents\Support\InlineHtmlSanitizer;
+use App\Documents\Support\StarterBlockSerializer;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Mcp\ApiTool;
@@ -150,7 +152,7 @@ it('sanitizes document templates on Studio store and update including rawHtml bl
     assertCleanDocumentHtml($v2->blocks['blocks'][0]['data']['html']);
 });
 
-it('sanitizes contract clauses on store and body plus rawHtml blocks on draft and nextFassung update', function () {
+it('escapes contract wizard clauses as literal plain text on store and sanitizes body plus rawHtml blocks on draft and nextFassung update', function () {
     Queue::fake();
     $staff = staffMember(StaffRole::Admin);
     $project = bookedContactProject();
@@ -167,12 +169,19 @@ it('sanitizes contract clauses on store and body plus rawHtml blocks on draft an
         ->assertRedirect();
 
     $contract = Contract::query()->sole();
-    assertCleanDocumentHtml($contract->body, expectSafeStyle: false);
-    expect($contract->blocks['blocks'][0]['data']['title'])->toBe('Klausel ');
-    expect($contract->blocks['blocks'][0]['data']['text'])
+    expect($contract->blocks['blocks'][0]['data']['title'])
+        ->toBe('Klausel &lt;script&gt;alert(1)&lt;/script&gt;&lt;img src="http://127.0.0.1/x"&gt;');
+    expect($contract->body)
+        ->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+        ->toContain('&lt;img src="http://127.0.0.1/x"&gt;')
         ->not->toContain('<script')
-        ->not->toContain('127.0.0.1')
-        ->not->toContain('evil.test');
+        ->not->toContain('<img')
+        ->not->toContain('<iframe')
+        ->not->toContain('<svg');
+    expect($contract->blocks['blocks'][0]['data']['text'])
+        ->toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+        ->not->toContain('<script')
+        ->not->toContain('<img');
 
     $this->actingAs($staff, 'staff')
         ->patch("/vertraege/{$contract->public_id}", [
@@ -995,4 +1004,199 @@ it('scopes template preview project resolution to visible projects', function ()
         ->getContent();
 
     expect($html)->not->toContain('Geheimprojekt-X');
+});
+
+it('neutralizes obfuscated javascript hrefs on save and when already stored in DB for Portal render while preserving valid links', function () {
+    $staff = staffMember(StaffRole::Admin);
+    $project = bookedContactProject();
+    $project->update(['portal_visible' => true]);
+    $contact = $project->contacts()->sole();
+
+    $obfuscated = '<p>'
+        .'<a/href="javascript:alert(1)">slash</a> '
+        .'<a href="JaVaScRiPt:alert(1)">case</a> '
+        .'<a href="&#106;avascript:alert(1)">entity</a> '
+        .'<a href="java&#x09;script:alert(1)">tab</a> '
+        .'<a href="java&#x0a;script:alert(1)">lf</a> '
+        .'<a href="java&#x0d;script:alert(1)">cr</a> '
+        ."<a href=\"java\nscript:alert(1)\">newline</a> "
+        ."<a href=\"\x01javascript:alert(1)\">ctrl</a> "
+        .'<a href="http://studio.test">http</a> '
+        .'<a href="https://studio.test/info">https</a> '
+        .'<a href="mailto:hi@studio.test">mail</a>'
+        .'</p>';
+
+    $this->actingAs($staff, 'staff')
+        ->post('/dokumentvorlagen', [
+            'name' => 'Href-Test',
+            'type' => DocumentTemplateType::Contract->value,
+            'body' => $obfuscated,
+        ])
+        ->assertRedirect('/dokumentvorlagen');
+
+    $saved = DocumentTemplate::query()->where('name', 'Href-Test')->sole();
+    expect($saved->body)
+        ->not->toMatch('/javascript\s*:/i')
+        ->toContain('<a>slash</a>')
+        ->toContain('<a>case</a>')
+        ->toContain('<a>entity</a>')
+        ->toContain('<a>tab</a>')
+        ->toContain('<a>lf</a>')
+        ->toContain('<a>cr</a>')
+        ->toContain('<a>newline</a>')
+        ->toContain('<a>ctrl</a>')
+        ->toContain('<a href="http://studio.test">http</a>')
+        ->toContain('<a href="https://studio.test/info">https</a>')
+        ->toContain('<a href="mailto:hi@studio.test">mail</a>');
+
+    // Already-stored legacy DB contract containing obfuscated hrefs renders safely in Portal without rewriting DB.
+    $legacyContract = Contract::factory()->for($project, 'case')->for($saved, 'template')->create([
+        'state' => ContractState::Valid,
+        'status' => ContractStatus::Pending,
+        'body' => $obfuscated,
+    ]);
+
+    useSurface(Surface::PORTAL);
+    config(['inertia.ssr.enabled' => false]);
+    Storage::fake('documents');
+    Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-safe', 200)]);
+
+    $portalProps = $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/vertrag")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($portalProps['contract']['html'])
+        ->not->toMatch('/javascript\s*:/i')
+        ->toContain('<a>slash</a>')
+        ->toContain('<a>case</a>')
+        ->toContain('<a>entity</a>')
+        ->toContain('<a>tab</a>')
+        ->toContain('<a>lf</a>')
+        ->toContain('<a>cr</a>')
+        ->toContain('<a href="http://studio.test">http</a>')
+        ->toContain('<a href="https://studio.test/info">https</a>')
+        ->toContain('<a href="mailto:hi@studio.test">mail</a>');
+    expect($legacyContract->fresh()->body)->toBe($obfuscated);
+});
+
+it('renders wizard custom clauses literally with line breaks, placeholders, and round-trip ClauseCatalog decoding across preview, Portal, PDF, and signed contracts', function () {
+    Queue::fake();
+    Storage::fake('documents');
+    $staff = staffMember(StaffRole::Admin);
+    $project = bookedContactProject();
+    $project->update(['portal_visible' => true]);
+    $contact = $project->contacts()->sole();
+
+    $template = DocumentTemplate::factory()->create([
+        'type' => DocumentTemplateType::Contract,
+        'body' => '<section class="doc-clause"><h3>Leistung</h3><p>Zeile 1<br>Zeile 2<br><br>Haftung &lt;siehe Anlage&gt; &amp; Co</p></section>',
+        'blocks' => ['blocks' => [
+            [
+                'type' => 'clause',
+                'data' => [
+                    'title' => 'Leistung',
+                    'text' => 'Zeile 1<br>Zeile 2<br><br>Haftung &lt;siehe Anlage&gt; &amp; Co',
+                ],
+            ],
+        ]],
+    ]);
+
+    // ClauseCatalog decodes stored HTML back into plain text for the wizard textarea.
+    $catalogClauses = collect(ClauseCatalog::forTemplate($template))->keyBy('key');
+    expect($catalogClauses['scope']['text'])->toBe("Zeile 1\nZeile 2\n\nHaftung <siehe Anlage> & Co");
+
+    // StarterBlockSerializer converts raw line breaks while preserving existing inline HTML and placeholders.
+    $serialized = StarterBlockSerializer::toHtml(['blocks' => [
+        [
+            'type' => 'clause',
+            'data' => [
+                'title' => 'Haftung &lt;siehe Anlage&gt;',
+                'text' => "Zeile 1\r\nZeile 2\n\n<b>Fett</b> <a href=\"https://studio.test\">Link</a> <span class=\"doc-mf\">Name</span> {{ contact.name }}",
+            ],
+        ],
+    ]]);
+    expect($serialized)->toBe(
+        '<section class="doc-clause"><h3>Haftung &lt;siehe Anlage&gt;</h3>'
+        .'<p>Zeile 1<br>Zeile 2<br><br><b>Fett</b> <a href="https://studio.test">Link</a> <span class="doc-mf">Name</span> {{ contact.name }}</p></section>'
+    );
+
+    $clauseTitle = 'Haftung <siehe Anlage>';
+    $clauseText = "Absatz eins\r\nZeile zwei\n\n<img src=x onerror=alert(1)>\nAuftraggeber: {{ contact.name }}";
+
+    // Submit wizard clauses (including re-submitted decoded catalog clause so double-escaping is caught).
+    $this->actingAs($staff, 'staff')
+        ->post("/auftraege/{$project->public_id}/vertraege", [
+            'template' => $template->public_id,
+            'clauses' => [
+                ['title' => 'Leistung', 'text' => $catalogClauses['scope']['text']],
+                ['title' => $clauseTitle, 'text' => $clauseText],
+            ],
+        ])
+        ->assertRedirect();
+
+    $contract = Contract::query()->sole();
+    expect($contract->body)
+        ->toContain('<h3>Haftung &lt;siehe Anlage&gt;</h3>')
+        ->toContain('Absatz eins<br>Zeile zwei<br><br>&lt;img src=x onerror=alert(1)&gt;<br>Auftraggeber: {{ contact.name }}')
+        ->toContain('Zeile 1<br>Zeile 2<br><br>Haftung &lt;siehe Anlage&gt; &amp; Co')
+        ->not->toContain('&amp;lt;')
+        ->not->toContain('&amp;amp;')
+        ->not->toContain('<img');
+
+    // Studio preview renders verbatim with resolved placeholders.
+    $preview = $this->actingAs($staff, 'staff')
+        ->post('/dokumentvorlagen/vorschau', [
+            'type' => DocumentTemplateType::Contract->value,
+            'body' => $contract->body,
+            'project' => $project->public_id,
+        ])
+        ->assertOk()
+        ->getContent();
+
+    expect($preview)
+        ->toContain('Haftung &lt;siehe Anlage&gt;')
+        ->toContain('Absatz eins<br>Zeile zwei<br><br>&lt;img src=x onerror=alert(1)&gt;<br>Auftraggeber: Lena Meier')
+        ->not->toContain('<img src=x');
+
+    // Portal view & PDF render both receive escaped literal text, line breaks, and resolved placeholders.
+    $contract->markSent();
+    useSurface(Surface::PORTAL);
+    config(['inertia.ssr.enabled' => false]);
+    Http::fake(['*/forms/chromium/convert/html' => Http::response('%PDF-clauses', 200)]);
+
+    $portalProps = $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/vertrag")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($portalProps['contract']['html'])
+        ->toContain('<h3>Haftung &lt;siehe Anlage&gt;</h3>')
+        ->toContain('Absatz eins<br>Zeile zwei<br><br>&lt;img src=x onerror=alert(1)&gt;<br>Auftraggeber: Lena Meier')
+        ->not->toContain('<img src=x');
+
+    app(EnsureContractArtifact::class)($contract->fresh());
+    Http::assertSent(function (HttpRequest $request) {
+        $sent = (string) $request->body();
+
+        return str_contains($sent, 'Haftung &lt;siehe Anlage&gt;')
+            && str_contains($sent, 'Absatz eins<br>Zeile zwei<br><br>&lt;img src=x onerror=alert(1)&gt;<br>Auftraggeber: Lena Meier')
+            && ! str_contains($sent, '<img src=x');
+    });
+
+    // Already-signed contract preserves its DB wording without executing code.
+    $originalBody = $contract->fresh()->body;
+    ContractSignature::factory()->for($contract)->create(['contact_id' => $contact->id]);
+
+    useSurface(Surface::ADMIN);
+    $studioProps = $this->actingAs($staff, 'staff')
+        ->get("/auftraege/{$project->public_id}/vertrag")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($studioProps['contract']['body'])
+        ->toContain('Haftung &lt;siehe Anlage&gt;')
+        ->toContain('&lt;img src=x onerror=alert(1)&gt;')
+        ->not->toContain('<img src=x');
+    expect($contract->fresh()->body)->toBe($originalBody);
 });

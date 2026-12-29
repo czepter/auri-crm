@@ -21,6 +21,7 @@ use App\Documents\Data\LegacyDocumentData;
 use App\Documents\Models\LegacyDocument;
 use App\Engagement\Data\MessageData;
 use App\Engagement\Models\Message;
+use App\Engagement\Models\ThreadParticipant;
 use App\Enums\Capability;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryView;
@@ -203,6 +204,31 @@ class ContactController extends Controller
         );
     }
 
+    /** @return list<MessageData> */
+    private function correspondence(Contact $contact): array
+    {
+        $participants = ThreadParticipant::query()
+            ->where('contact_id', $contact->id)
+            ->get();
+
+        if ($participants->isEmpty()) {
+            return [];
+        }
+
+        return Message::query()
+            ->where(function ($query) use ($participants) {
+                foreach ($participants as $participant) {
+                    $query->orWhere(fn ($q) => $q->visibleToParticipant($participant));
+                }
+            })
+            ->with(['thread.case', 'contact', 'author'])
+            ->latest()
+            ->limit(50)
+            ->get()
+            ->map(MessageData::withProject(...))
+            ->all();
+    }
+
     /** @return array{date: string, title: string, projectId: string, projectName: string}|null */
     private function nextShoot(Contact $contact, User $viewer): ?array
     {
@@ -251,14 +277,7 @@ class ContactController extends Controller
             // question "what have we actually said to this person" has no
             // other place to be answered, because a thread only ever knows
             // its own project.
-            'correspondence' => LiveUpdate::live(Message::query()
-                ->whereHas('thread.participants', fn ($query) => $query->where('contact_id', $contact->id))
-                ->with(['thread.case', 'contact', 'author'])
-                ->latest()
-                ->limit(50)
-                ->get()
-                ->map(MessageData::withProject(...))
-                ->all()),
+            'correspondence' => LiveUpdate::live($this->correspondence($contact)),
             // C-18 (#254): a project is an order with money and dates, a
             // gallery a delivery with an expiry. Mixed into one list they
             // read as the same thing, so they are two sections.

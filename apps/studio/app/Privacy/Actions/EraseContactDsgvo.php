@@ -2,15 +2,21 @@
 
 namespace App\Privacy\Actions;
 
+use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\WorkflowReason;
 use App\Automation\Enums\WorkflowStepResult;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDraft;
+use App\Automation\Models\WorkflowRun;
 use App\Catalog\Models\ServiceSuggestion;
+use App\Contracts\Models\Contract;
+use App\Contracts\Models\ContractSigner;
+use App\Crm\Actions\NotifyStudio;
 use App\Crm\Actions\RemoveCaseContact;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
+use App\Crm\Models\FormAnswer;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\FormInstanceFile;
 use App\Crm\Models\InternalNote;
@@ -20,6 +26,7 @@ use App\Crm\Models\Task;
 use App\Documents\Enums\LegacyDocumentType;
 use App\Documents\Jobs\PurgeDocumentObjects;
 use App\Documents\Models\LegacyDocument;
+use App\Engagement\Models\ErasedInboundMessage;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
@@ -29,27 +36,45 @@ use App\Gallery\Jobs\PurgeGalleryObjects;
 use App\Gallery\Jobs\ScrubGalleryExports;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
+use App\Gallery\Models\AssetHide;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryEmailVerification;
 use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryPrereleaseSignup;
+use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Models\GalleryView;
+use App\Gallery\Models\PrivateAsset;
+use App\Gallery\Notifications\AssetCommented;
+use App\Gallery\Notifications\AssetFavorited;
 use App\Gallery\Support\GallerySlug;
+use App\Media\Models\DownloadEvent;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\Models\NotificationPreference;
+use App\Notifications\Models\TelegramPending;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\InvoiceDraft;
+use App\Payments\Models\PaymentInstallment;
 use App\Portal\Models\ClientAccess;
+use App\Portal\Models\EmailChange;
 use App\Privacy\Data\RetentionPolicyData;
+use App\Privacy\Notifications\Studio\DsgvoRequested;
+use App\Privacy\Notifications\Studio\RetentionFailed;
+use App\Privacy\Notifications\Studio\ShareLinksInvalidated;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteAcceptance;
 use App\Support\AuditLogger;
 use App\Support\RecordVisit;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * X-04's write half: erases one Contact and everything reachable from them.
@@ -85,6 +110,15 @@ class EraseContactDsgvo
     /** @var list<string> Files of deleted galleries in this contact's projects that stay, title included. */
     private array $untitledExports = [];
 
+    /** @var list<string> public_ids of AssetComment rows removed by this erasure. */
+    private array $erasedCommentPublicIds = [];
+
+    /** @var array<string, string> Old project title => new title for projects erased or retitled. */
+    private array $projectRenames = [];
+
+    /** @var list<string> public_ids of deleted sole-contact projects. */
+    private array $deletedProjectPublicIds = [];
+
     public function __invoke(Contact $contact, ?User $actor = null, ?RetentionPolicyData $policy = null): void
     {
         $policy ??= RetentionPolicyData::everything();
@@ -93,40 +127,103 @@ class EraseContactDsgvo
             $contact = Contact::query()->whereKey($contact->id)->lockForUpdate()->firstOrFail();
             $this->purgedExports = [];
             $this->untitledExports = [];
+            $this->erasedCommentPublicIds = [];
+            $this->projectRenames = [];
+            $this->deletedProjectPublicIds = [];
 
-            $policy->name && $this->deleteOpenDrafts($contact, $policy);
+            if ($policy->name) {
+                $this->erasedCommentPublicIds = AssetComment::query()
+                    ->where('contact_id', $contact->id)
+                    ->pluck('public_id')
+                    ->all();
+
+                $this->purgeGuestGalleryActivity($contact);
+                $this->scrubWorkflowDrafts($contact, $policy);
+                $this->scrubAutomationRuns($contact);
+                $this->scrubManualSendTasks($contact, $policy);
+            }
 
             foreach ($contact->cases()->get() as $project) {
                 $sharedWithSomeoneElse = $project->contacts()->whereKeyNot($contact->id)->exists();
 
                 if ($sharedWithSomeoneElse) {
                     if ($policy->name) {
+                        $oldProjectName = $project->name;
                         $this->retitle($project, $contact);
                         $this->untitleDeletedGalleries($project);
                         $project->handPrimaryOverFrom($contact);
+                        $this->scrubCaseNotifications($project, $contact, $oldProjectName, $project->name);
+
+                        if ($project->name !== $oldProjectName) {
+                            $this->projectRenames[$oldProjectName] = $project->name;
+                        }
                     }
 
-                    $policy->order && app(RemoveCaseContact::class)($project, $contact);
+                    if ($policy->order) {
+                        $hadShareTokens = $policy->name && $this->hasShareTokens($project);
+                        app(RemoveCaseContact::class)($project, $contact);
+                        $hadShareTokens && $this->recordShareLinksRotated($project, $actor);
+                    } elseif ($policy->name) {
+                        $this->rotateShareTokens($project, $actor);
+                    }
 
                     continue;
                 }
 
-                $this->purgeSoleContactProject($project, $policy);
+                $this->purgeSoleContactProject($project, $contact, $policy, $actor);
             }
 
             if ($policy->messages) {
                 Task::where('contact_id', $contact->id)->update(['contact_id' => null]);
                 Message::where('contact_id', $contact->id)->delete();
                 ThreadParticipant::where('contact_id', $contact->id)->delete();
-                InboundMessage::query()
+                $inbound = InboundMessage::query()
                     ->where(fn ($q) => $q->where('contact_id', $contact->id)
-                        ->when($contact->email, fn ($q, $email) => $q->orWhereRaw('lower(from_address) = ?', [mb_strtolower($email)])))
-                    ->delete();
+                        ->when($contact->email, fn ($q, $email) => $q->orWhereRaw('lower(from_address) = ?', [mb_strtolower($email)])));
+
+                foreach ((clone $inbound)->whereNotNull('message_id')->pluck('message_id') as $messageId) {
+                    ErasedInboundMessage::firstOrCreate(['message_id_hash' => ErasedInboundMessage::hash($messageId)]);
+                }
+
+                $inbound->delete();
             }
 
             if (! $policy->name) {
                 return;
             }
+
+            Task::where('contact_id', $contact->id)->update(['contact_id' => null]);
+            Lead::where('referred_by_contact_id', $contact->id)->update(['referred_by_contact_id' => null]);
+            FormAnswer::where('contact_id', $contact->id)->update(['contact_id' => null]);
+            FormInstanceFile::where('contact_id', $contact->id)->update(['contact_id' => null]);
+            ContractSigner::where('contact_id', $contact->id)->whereNull('signed_at')->delete();
+            AssetHide::where('contact_id', $contact->id)->delete();
+            PrivateAsset::where('contact_id', $contact->id)->delete();
+
+            // Past the model: sent, accepted and superseded quotes refuse Eloquent updates.
+            Quote::query()
+                ->where('recipient_contact_id', $contact->id)
+                ->toBase()
+                ->update([
+                    'recipient_contact_id' => null,
+                    'recipient_street' => null,
+                    'recipient_postcode' => null,
+                    'recipient_city' => null,
+                ]);
+            Quote::query()
+                ->where('accepted_by_contact_id', $contact->id)
+                ->toBase()
+                ->update(['accepted_ip' => null]);
+
+            InvoiceDraft::query()
+                ->where(fn ($q) => $q
+                    ->where('contact_id', $contact->id)
+                    ->when(filled($contact->email), fn ($q) => $q->orWhereRaw(
+                        "lower(trim(payload->'contact'->>'email')) = ?",
+                        [mb_strtolower(trim($contact->email))]
+                    )))
+                ->delete();
+            $this->scrubCreditNoteDrafts($contact);
 
             $this->purgeLegacyDocuments($contact);
             $this->scrubImportedFileNames($contact);
@@ -139,6 +236,7 @@ class EraseContactDsgvo
             GalleryView::where('contact_id', $contact->id)->delete();
             ClientAccess::where('contact_id', $contact->id)->delete();
             ClientDeepLink::where('contact_id', $contact->id)->delete();
+            EmailChange::where('contact_id', $contact->id)->delete();
             // Time, version and way stay as evidence of the contract; only what identifies the person goes.
             QuoteAcceptance::where('contact_id', $contact->id)->update(['ip' => null, 'user_agent' => null, 'signature_name' => null]);
 
@@ -156,13 +254,16 @@ class EraseContactDsgvo
             // may have signed up for a gallery's pre-release that belongs
             // to no project of theirs at all.
             if ($contact->email !== null) {
+                $normalizedEmail = mb_strtolower(trim($contact->email));
                 GalleryPrereleaseSignup::where('email', GalleryPrereleaseSignup::normalizeEmail($contact->email))->delete();
                 // Cascades to the download links mailed to this address and the builds it waits on.
-                GalleryGuest::where('email', mb_strtolower(trim($contact->email)))->delete();
+                GalleryGuest::whereRaw('lower(trim(email)) = ?', [$normalizedEmail])->delete();
+                GalleryEmailVerification::whereRaw('lower(trim(email)) = ?', [$normalizedEmail])->delete();
             }
             $contact->tokens()->delete();
             InAppNotification::where('notifiable_type', Contact::class)->where('notifiable_id', $contact->id)->delete();
             NotificationPreference::where('notifiable_type', Contact::class)->where('notifiable_id', $contact->id)->delete();
+            $this->scrubStudioNotifications($contact);
 
             $contact->forceFill([
                 'name' => '[gelöscht]',
@@ -205,19 +306,22 @@ class EraseContactDsgvo
      * UnbookCase refuses to drop for the same reason. A signed contract keeps
      * its project the same way: the signature refuses the delete.
      */
-    private function purgeSoleContactProject(ClientCase $project, RetentionPolicyData $policy): void
+    private function purgeSoleContactProject(ClientCase $project, Contact $contact, RetentionPolicyData $policy, ?User $actor): void
     {
         if (! $policy->order) {
-            $this->purgeParts($project, $policy);
+            $this->purgeParts($project, $contact, $policy, $actor);
 
             return;
         }
 
+        $oldName = $project->name;
         $keepsProject = $project->paymentPlan()->exists() || $project->contracts()->whereHas('signature')->exists();
 
         $this->purgeStorageObjects($project);
 
         $this->purgeQuotes($project);
+        $this->purgeUnsignedContracts($project);
+        InvoiceDraft::where('case_id', $project->id)->delete();
         Thread::where('case_id', $project->id)->delete();
         $this->deleteGalleries($project);
         $this->purgeFormFiles($project);
@@ -233,12 +337,16 @@ class EraseContactDsgvo
             ->orWhere(fn ($q) => $q->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $shootIds))
             ->delete();
 
+        $this->projectRenames[$oldName] = '[gelöscht]';
+
         if ($keepsProject) {
-            $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+            $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null, 'close_reason' => null])->save();
+            $this->scrubCaseNotifications($project, $contact, $oldName, '[gelöscht]');
 
             return;
         }
 
+        $this->deletedProjectPublicIds[] = $project->public_id;
         $project->delete();
     }
 
@@ -257,45 +365,319 @@ class EraseContactDsgvo
     }
 
     /**
-     * Open drafts to this person or naming them. A name part that someone else
-     * on the case carries too cannot be told apart, so it does not count.
+     * Candidate name tokens for $contact: full name, first+last, surname tail,
+     * space-separated words and hyphen-split parts, without particles or conjunctions.
+     *
+     * @return Collection<int, string>
      */
-    private function deleteOpenDrafts(Contact $contact, RetentionPolicyData $policy): void
+    private function candidateNameTerms(Contact $contact): Collection
     {
         $words = str($contact->name)->squish()->explode(' ');
-        // As the greeting, {Vorname} and {Nachname} write a name.
-        $names = collect([trim($contact->name), $words->first().' '.$words->last(), $words->slice(1)->join(' '), ...$words])
-            ->filter(fn (string $name) => mb_strlen($name) > 1 && ! in_array(mb_strtolower($name), [...self::NAME_PARTICLES, ...self::NAME_CONJUNCTIONS], true))
-            ->unique();
-        $occurs = fn (string $term, string $text) => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/iu', $text) === 1;
+        $parts = collect(preg_split('/[\s-]+/u', trim($contact->name), -1, PREG_SPLIT_NO_EMPTY) ?: []);
 
+        // As the greeting, {Vorname} and {Nachname} write a name.
+        return collect([
+            trim($contact->name),
+            $words->first().' '.$words->last(),
+            $words->slice(1)->join(' '),
+            ...$words,
+            ...$parts,
+        ])
+            ->filter(fn (string $name) => mb_strlen($name) > 1 && ! in_array(mb_strtolower($name), [...self::NAME_PARTICLES, ...self::NAME_CONJUNCTIONS], true))
+            ->unique()
+            ->values();
+    }
+
+    /**
+     * Builds a predicate checking whether $text mentions $contact while sparing
+     * any token (or +s genitive form) carried by a remaining contact on the project.
+     *
+     * @param  Collection<int, string>  $others
+     * @return Closure(string): bool
+     */
+    private function mentionsContact(Contact $contact, Collection $others): Closure
+    {
+        $occursExact = fn (string $term, string $text): bool => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/iu', $text) === 1;
+        $occursGenitive = fn (string $term, string $text): bool => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/')."(?:s|['’]s?)?(?![\\pL\\pN])/iu", $text) === 1;
+        $occursApostrophe = fn (string $term, string $text): bool => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/')."(?:['’]s?)?(?![\\pL\\pN])/iu", $text) === 1;
+
+        $own = $this->candidateNameTerms($contact)
+            ->reject(fn (string $name) => $others->contains(fn (string $other) => $occursExact($name, $other)))
+            ->map(fn (string $name) => [
+                'term' => $name,
+                'genitiveBlocked' => $others->contains(fn (string $other) => $occursExact($name.'s', $other)),
+            ])
+            ->values();
+
+        return function (string $text) use ($contact, $own, $occursExact, $occursGenitive, $occursApostrophe): bool {
+            if (filled($contact->email) && $occursExact(trim($contact->email), $text)) {
+                return true;
+            }
+
+            return $own->contains(fn (array $entry) => $entry['genitiveBlocked']
+                ? $occursApostrophe($entry['term'], $text)
+                : $occursGenitive($entry['term'], $text));
+        };
+    }
+
+    /**
+     * Open drafts to or naming this person are deleted; sent/discarded drafts
+     * are redacted in place so workflow history survives without PII.
+     */
+    private function scrubWorkflowDrafts(Contact $contact, RetentionPolicyData $policy): void
+    {
         $drafts = WorkflowDraft::query()
-            ->where('status', 'open')
             ->where(fn ($q) => $q->whereIn('case_id', $contact->cases()->select('cases.id'))
                 ->orWhereJsonContains('contact_ids', $contact->id))
+            ->with(['case', 'run.definition'])
             ->lockForUpdate()
             ->get();
 
         foreach ($drafts as $draft) {
             $others = $draft->case->contacts()->whereKeyNot($contact->id)->whereNull('dsgvo_erased_at')->pluck('name');
-            $own = $names->reject(fn (string $name) => $others->contains(fn (string $other) => $occurs($name, $other)));
-            $mentions = fn (string $text) => $own->contains(fn (string $name) => $occurs($name, $text))
-                || (filled($contact->email) && $occurs(trim($contact->email), $text));
+            $mentions = $this->mentionsContact($contact, $others);
+            $hasContact = in_array($contact->id, $draft->contact_ids ?? [], true);
 
-            if (! in_array($contact->id, $draft->contact_ids, true) && ! $mentions($draft->subject."\n".$draft->body)) {
+            if (! $hasContact && ! $mentions(($draft->subject ?? '')."\n".$draft->body)) {
                 continue;
             }
 
-            // A project that goes with the person takes its log with it.
-            if (! $policy->order || $draft->case->contacts()->whereKeyNot($contact->id)->exists()) {
-                $reason = $mentions($draft->run->definition->name) ? WorkflowReason::ContactErasedUnnamed : WorkflowReason::ContactErased;
-                // The draft's own time: which mail the others still wait for.
-                $written = $draft->created_at->timezone(StudioSettings::current()->localTimezone())->format('d.m.Y, H:i');
-                $draft->run->log($draft->node_id, WorkflowStepResult::Skipped, $reason, text: "{$reason->label()} · Entwurf vom {$written}");
+            if ($draft->status === 'open') {
+                // A project that goes with the person takes its log with it.
+                if (! $policy->order || $draft->case->contacts()->whereKeyNot($contact->id)->exists()) {
+                    $reason = $mentions($draft->run->definition->name) ? WorkflowReason::ContactErasedUnnamed : WorkflowReason::ContactErased;
+                    // The draft's own time: which mail the others still wait for.
+                    $written = $draft->created_at->timezone(StudioSettings::current()->localTimezone())->format('d.m.Y, H:i');
+                    $draft->run->log($draft->node_id, WorkflowStepResult::Skipped, $reason, text: "{$reason->label()} · Entwurf vom {$written}");
+                }
+
+                $draft->delete();
+
+                continue;
             }
 
-            $draft->delete();
+            $reason = $mentions($draft->run->definition->name) ? WorkflowReason::ContactErasedUnnamed : WorkflowReason::ContactErased;
+            $draft->update([
+                'subject' => null,
+                'body' => '',
+                'contact_ids' => array_values(array_diff($draft->contact_ids ?? [], [$contact->id])),
+                'stale_reason' => $draft->stale_reason === WorkflowReason::ContactErasedUnnamed
+                    ? WorkflowReason::ContactErasedUnnamed
+                    : $reason,
+            ]);
         }
+    }
+
+    private function scrubAutomationRuns(Contact $contact): void
+    {
+        $caseIds = $contact->cases()->pluck('cases.id');
+
+        $runs = AutomationRun::query()
+            ->where(function (Builder $query) use ($contact, $caseIds) {
+                $query->whereJsonContains('contact_ids', $contact->id);
+
+                if ($caseIds->isNotEmpty()) {
+                    $query->orWhereHasMorph(
+                        'anchorable',
+                        [ClientCase::class, Shoot::class, Gallery::class, Task::class, PaymentInstallment::class],
+                        fn (Builder $anchor, string $type) => match ($type) {
+                            ClientCase::class => $anchor->whereIn('id', $caseIds),
+                            PaymentInstallment::class => $anchor->where(fn (Builder $rate) => $rate
+                                ->whereHas('plan', fn (Builder $plan) => $plan->whereIn('case_id', $caseIds))
+                                ->orWhereHas('invoice', fn (Builder $invoice) => $invoice->whereIn('case_id', $caseIds))),
+                            default => $anchor->whereIn('case_id', $caseIds),
+                        },
+                    );
+                }
+            })
+            ->with('anchorable')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($runs as $run) {
+            $project = $run->anchorable === null ? null : AutomationRun::projectOf($run->anchorable);
+            $others = $project === null
+                ? collect()
+                : $project->contacts()->whereKeyNot($contact->id)->whereNull('dsgvo_erased_at')->pluck('name');
+            $mentions = $this->mentionsContact($contact, $others);
+
+            if (! in_array($contact->id, $run->contact_ids ?? [], true)
+                && ! $mentions(($run->subject ?? '')."\n".($run->body ?? ''))) {
+                continue;
+            }
+
+            if (in_array($run->status, [AutomationRunStatus::AwaitingApproval, AutomationRunStatus::Pending], true)) {
+                $run->delete();
+
+                continue;
+            }
+
+            $run->update([
+                'subject' => null,
+                'body' => null,
+                'contact_ids' => array_values(array_diff($run->contact_ids ?? [], [$contact->id])),
+            ]);
+        }
+    }
+
+    private function scrubManualSendTasks(Contact $contact, RetentionPolicyData $policy): void
+    {
+        $caseIds = $contact->cases()->pluck('cases.id');
+
+        $tasks = Task::query()
+            ->where(fn (Builder $q) => $q->whereNotNull('send_channel')->orWhereNotNull('workflow_run_id'))
+            ->where(fn (Builder $q) => $q->where('contact_id', $contact->id)
+                ->when($caseIds->isNotEmpty(), fn (Builder $sub) => $sub->orWhereIn('case_id', $caseIds)))
+            ->with('case')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($tasks as $task) {
+            $others = $task->case === null
+                ? collect()
+                : $task->case->contacts()->whereKeyNot($contact->id)->whereNull('dsgvo_erased_at')->pluck('name');
+            $mentions = $this->mentionsContact($contact, $others);
+
+            if ($task->contact_id !== $contact->id && ! $mentions(($task->title ?? '')."\n".($task->description ?? ''))) {
+                continue;
+            }
+
+            if ($task->completed_at === null) {
+                if ($task->workflow_run_id !== null && $task->case !== null
+                    && (! $policy->order || $task->case->contacts()->whereKeyNot($contact->id)->exists()
+                        || $task->case->paymentPlan()->exists() || $task->case->contracts()->whereHas('signature')->exists())) {
+                    $run = WorkflowRun::query()->with('definition')->find($task->workflow_run_id);
+
+                    if ($run !== null) {
+                        $reason = $mentions($run->definition->name) ? WorkflowReason::ContactErasedUnnamed : WorkflowReason::ContactErased;
+                        $run->log($task->workflow_node_id ?? 'manual', WorkflowStepResult::Skipped, $reason, channel: $task->send_channel);
+                    }
+                }
+
+                $task->delete();
+
+                continue;
+            }
+
+            if ($task->send_channel !== null) {
+                $task->update(['description' => null]);
+            }
+        }
+    }
+
+    private function purgeGuestGalleryActivity(Contact $contact): void
+    {
+        if (! filled($contact->email)) {
+            return;
+        }
+
+        $normalizedEmail = mb_strtolower(trim($contact->email));
+        $guests = GalleryGuest::query()
+            ->whereRaw('lower(trim(email)) = ?', [$normalizedEmail])
+            ->get(['gallery_id', 'identifier']);
+
+        $pairs = $guests->map(fn (GalleryGuest $guest) => [$guest->gallery_id, $guest->identifier]);
+
+        $contact->cases()->with('galleries:id,case_id,public_id')->get()
+            ->flatMap->galleries
+            ->each(function (Gallery $gallery) use ($normalizedEmail, &$pairs) {
+                $pairs->push([$gallery->id, GalleryGuest::identifierFor($gallery, $normalizedEmail)]);
+            });
+
+        $pairs = $pairs->unique(fn (array $pair) => "{$pair[0]}:{$pair[1]}")->values();
+
+        foreach ($pairs as [$galleryId, $identifier]) {
+            $versionIds = GalleryVersion::query()->where('gallery_id', $galleryId)->pluck('id');
+
+            if ($versionIds->isEmpty()) {
+                continue;
+            }
+
+            $commentIds = AssetComment::query()
+                ->whereIn('gallery_version_id', $versionIds)
+                ->where('guest_identifier', $identifier)
+                ->pluck('public_id')
+                ->all();
+
+            $this->erasedCommentPublicIds = [...$this->erasedCommentPublicIds, ...$commentIds];
+
+            AssetComment::query()
+                ->whereIn('gallery_version_id', $versionIds)
+                ->where('guest_identifier', $identifier)
+                ->delete();
+
+            AssetFavorite::query()
+                ->whereIn('gallery_version_id', $versionIds)
+                ->where('guest_identifier', $identifier)
+                ->delete();
+
+            DownloadEvent::query()
+                ->whereIn('gallery_version_id', $versionIds)
+                ->where('requester_identifier', $identifier)
+                ->update(['requester_identifier' => '[gelöscht]', 'ip' => null]);
+        }
+    }
+
+    private function scrubCreditNoteDrafts(Contact $contact): void
+    {
+        $caseIds = $contact->cases()->pluck('cases.id');
+
+        $drafts = CreditNoteDraft::query()
+            ->whereHas('invoice', fn (Builder $invoice) => $invoice
+                ->where('contact_id', $contact->id)
+                ->when($caseIds->isNotEmpty(), fn (Builder $q) => $q->orWhereIn('case_id', $caseIds)))
+            ->with('invoice.case')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($drafts as $draft) {
+            $project = $draft->invoice?->case;
+            $others = $project === null
+                ? collect()
+                : $project->contacts()->whereKeyNot($contact->id)->whereNull('dsgvo_erased_at')->pluck('name');
+            $payload = $draft->payload ?? [];
+            $scrubbed = $this->scrubPayloadStrings($payload, $contact, $others);
+
+            if ($scrubbed !== $payload) {
+                $draft->update(['payload' => $scrubbed]);
+            }
+        }
+    }
+
+    /**
+     * @param  array<mixed>  $payload
+     * @param  Collection<int, string>  $others
+     * @return array<mixed>
+     */
+    private function scrubPayloadStrings(array $payload, Contact $contact, Collection $others): array
+    {
+        $terms = collect(array_filter([
+            filled($contact->email) ? trim($contact->email) : null,
+            ...$this->candidateNameTerms($contact)->all(),
+        ]))
+            ->reject(fn (string $term) => $others->contains(fn (string $other) => preg_match('/(?<![\pL\pN])'.preg_quote($term, '/').'(?![\pL\pN])/iu', $other) === 1))
+            ->sortByDesc(fn (string $term) => mb_strlen($term))
+            ->values();
+
+        $scrub = function (mixed $value) use (&$scrub, $terms, $others): mixed {
+            if (is_array($value)) {
+                return array_map($scrub, $value);
+            }
+
+            if (! is_string($value) || $value === '') {
+                return $value;
+            }
+
+            foreach ($terms as $term) {
+                $genitiveBlocked = $others->contains(fn (string $other) => preg_match('/(?<![\pL\pN])'.preg_quote($term.'s', '/').'(?![\pL\pN])/iu', $other) === 1);
+                $suffix = str_contains($term, '@') ? '' : ($genitiveBlocked ? "(?:['’]s?)?" : "(?:s|['’]s?)?");
+                $value = preg_replace('/(?<![\pL\pN])'.preg_quote($term, '/').$suffix.'(?![\pL\pN])/iu', '[gelöscht]', $value) ?? $value;
+            }
+
+            return $value;
+        };
+
+        return $scrub($payload);
     }
 
     /** An automatic title loses the name with the person, and the galleries follow. */
@@ -329,6 +711,7 @@ class EraseContactDsgvo
             ->each(function (Gallery $gallery) use ($project, $title, $prefix, $taken) {
                 if ($gallery->title === $project->name) {
                     $gallery->update(['title' => $title]);
+                    $this->retitleGalleryNotifications($gallery->public_id, $project->name, $title);
                 }
 
                 $gallery->versions()->where('title', $project->name)->update(['title' => $title]);
@@ -336,6 +719,20 @@ class EraseContactDsgvo
                 $gallery->moveAddressUnreadably($prefix, self::sluggedFrom($gallery->slug, $project->name)
                     ? GallerySlug::unique($gallery->title ?? $title, $taken($prefix))
                     : $gallery->slug);
+            });
+    }
+
+    private function retitleGalleryNotifications(string $galleryPublicId, string $oldTitle, string $newTitle): void
+    {
+        InAppNotification::query()
+            ->where('notifiable_type', User::class)
+            ->whereRaw("data->>'gallery_public_id' = ?", [$galleryPublicId])
+            ->whereRaw("data->>'gallery_title' = ?", [$oldTitle])
+            ->get()
+            ->each(function (InAppNotification $notification) use ($newTitle) {
+                $data = $notification->data;
+                $data['gallery_title'] = $newTitle;
+                $notification->update(['data' => $data]);
             });
     }
 
@@ -352,10 +749,16 @@ class EraseContactDsgvo
     /** In bulk, so without model events: the palette rows go by hand. */
     private function deleteGalleries(ClientCase $project): void
     {
-        $galleries = Gallery::where('case_id', $project->id);
+        $galleries = Gallery::where('case_id', $project->id)->get(['id', 'public_id', 'title']);
         $ids = $galleries->pluck('public_id')->all();
 
-        $galleries->delete();
+        foreach ($galleries as $gallery) {
+            if ($gallery->title === $project->name) {
+                $this->retitleGalleryNotifications($gallery->public_id, $project->name, '[gelöscht]');
+            }
+        }
+
+        Gallery::where('case_id', $project->id)->delete();
         DB::afterCommit(fn () => RecordVisit::forget($ids));
     }
 
@@ -379,7 +782,7 @@ class EraseContactDsgvo
         PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
     }
 
-    private function purgeParts(ClientCase $project, RetentionPolicyData $policy): void
+    private function purgeParts(ClientCase $project, Contact $contact, RetentionPolicyData $policy, ?User $actor): void
     {
         $policy->text && Lead::where('case_id', $project->id)->update(['inquiry_text' => null]);
 
@@ -393,6 +796,11 @@ class EraseContactDsgvo
             $this->purgeQuotes($project);
             $this->purgeFormFiles($project);
             $project->formInstances()->delete();
+            InvoiceDraft::where('case_id', $project->id)->delete();
+        }
+
+        if ($policy->offers || $policy->name) {
+            $this->purgeUnsignedContracts($project);
         }
 
         if ($policy->galleries) {
@@ -401,10 +809,55 @@ class EraseContactDsgvo
         }
 
         if ($policy->name) {
+            $oldName = $project->name;
             $this->untitleDeletedGalleries($project);
             $this->retitleGalleries($project, 'Galerie');
-            $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null])->save();
+            Shoot::where('case_id', $project->id)->update(['cancelled_reason' => null]);
+            $project->forceFill(['name' => '[gelöscht]', 'type_other' => null, 'field_values' => null, 'close_reason' => null])->save();
+            $this->scrubCaseNotifications($project, $contact, $oldName, '[gelöscht]');
+            $this->projectRenames[$oldName] = '[gelöscht]';
+            $this->rotateShareTokens($project, $actor);
         }
+    }
+
+    private function hasShareTokens(ClientCase $project): bool
+    {
+        return $project->quotes()->whereNotNull('share_token')->whereNotNull('sent_at')->exists()
+            || $project->formInstances()->whereNotNull('share_token')->whereNotNull('shared_at')->exists();
+    }
+
+    /** Past the model: sent and accepted quotes refuse Eloquent updates. */
+    private function rotateShareTokens(ClientCase $project, ?User $actor): void
+    {
+        $notifiable = 0;
+
+        foreach (['quotes' => 'sent_at', 'formInstances' => 'shared_at'] as $relation => $sharedColumn) {
+            $rows = $project->{$relation}()->whereNotNull('share_token')->get(['id', $sharedColumn]);
+
+            foreach ($rows as $row) {
+                $project->{$relation}()->whereKey($row->id)->toBase()->update(['share_token' => Str::random(40)]);
+
+                if ($row->{$sharedColumn} !== null) {
+                    $notifiable++;
+                }
+            }
+        }
+
+        if ($notifiable > 0) {
+            $this->recordShareLinksRotated($project, $actor);
+        }
+    }
+
+    private function recordShareLinksRotated(ClientCase $project, ?User $actor): void
+    {
+        AuditLogger::record(
+            event: 'project.share_links_rotated',
+            actor: $actor,
+            subject: $project->public_id,
+            projectId: $project->id,
+        );
+
+        app(NotifyStudio::class)(new ShareLinksInvalidated($project));
     }
 
     /** AURIC-344: the title of a deleted gallery may carry the name, in its note and in its file. */
@@ -426,6 +879,16 @@ class EraseContactDsgvo
         $quotes = Quote::where('case_id', $project->id)->lockForUpdate()->get(['id', 'file_path']);
         $paths = $quotes->pluck('file_path')->filter()->values()->all();
         Quote::whereIn('id', $quotes->pluck('id'))->delete();
+
+        PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
+    }
+
+    /** Signed contracts stay for legal retention; unsigned renders go with their PDFs. */
+    private function purgeUnsignedContracts(ClientCase $project): void
+    {
+        $contracts = $project->contracts()->whereDoesntHave('signature')->lockForUpdate()->get(['id', 'artifact_path']);
+        $paths = $contracts->pluck('artifact_path')->filter()->values()->all();
+        Contract::whereIn('id', $contracts->pluck('id'))->delete();
 
         PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
     }
@@ -453,6 +916,172 @@ class EraseContactDsgvo
         $this->purgedExports = [...$this->purgedExports, ...$paths];
 
         PurgeDocumentObjects::dispatchIf($paths !== [], $paths)->afterCommit();
+    }
+
+    private function scrubCaseNotifications(ClientCase $project, Contact $contact, string $oldProjectName, string $newProjectName): void
+    {
+        $nameSharedOnProject = $project->contacts()
+            ->whereKeyNot($contact->id)
+            ->whereNull('dsgvo_erased_at')
+            ->where('name', $contact->name)
+            ->exists();
+        $genitiveSharedOnProject = $project->contacts()
+            ->whereKeyNot($contact->id)
+            ->whereNull('dsgvo_erased_at')
+            ->where('name', $contact->name.'s')
+            ->exists();
+
+        $nameReplacement = $newProjectName !== $oldProjectName ? $newProjectName : '[gelöscht]';
+
+        InAppNotification::query()
+            ->where('notifiable_type', User::class)
+            ->where('case_id', $project->id)
+            ->whereNotIn('type', [AssetCommented::class, AssetFavorited::class])
+            ->get()
+            ->each(function (InAppNotification $notification) use ($contact, $oldProjectName, $newProjectName, $nameSharedOnProject, $genitiveSharedOnProject, $nameReplacement) {
+                $data = $notification->data;
+                $changed = false;
+
+                foreach (['body', 'title'] as $key) {
+                    if (! is_string($data[$key] ?? null)) {
+                        continue;
+                    }
+
+                    $value = $data[$key];
+
+                    if ($oldProjectName !== '' && $oldProjectName !== $newProjectName && str_contains($value, $oldProjectName)) {
+                        $value = str_replace($oldProjectName, $newProjectName, $value);
+                    }
+
+                    if (! $nameSharedOnProject && $contact->name !== '') {
+                        $value = $value === $contact->name
+                            ? $nameReplacement
+                            : $this->replaceWholeWord($value, $contact->name, '[gelöscht]', ! $genitiveSharedOnProject);
+                    }
+
+                    if (filled($contact->email) && stripos($value, trim($contact->email)) !== false) {
+                        $value = str_ireplace(trim($contact->email), '[gelöscht]', $value);
+                    }
+
+                    if ($value !== $data[$key]) {
+                        $data[$key] = $value;
+                        $changed = true;
+                    }
+                }
+
+                if ($changed) {
+                    $notification->update(['data' => $data]);
+                }
+            });
+    }
+
+    private function scrubStudioNotifications(Contact $contact): void
+    {
+        $commentIds = array_values(array_unique($this->erasedCommentPublicIds));
+
+        if ($commentIds !== []) {
+            InAppNotification::query()
+                ->where('notifiable_type', User::class)
+                ->whereIn(DB::raw("data->>'comment_public_id'"), $commentIds)
+                ->delete();
+        }
+
+        $contactUrl = "/kontakte/{$contact->public_id}";
+
+        InAppNotification::query()
+            ->where('notifiable_type', User::class)
+            ->whereIn('type', [DsgvoRequested::class, RetentionFailed::class])
+            ->where(fn (Builder $q) => $q->whereRaw("data->>'contact' = ?", [$contact->public_id])
+                ->orWhereRaw("data->>'url' = ?", [$contactUrl]))
+            ->delete();
+
+        $nameShared = Contact::query()
+            ->where('name', $contact->name)
+            ->whereKeyNot($contact->id)
+            ->whereNull('dsgvo_erased_at')
+            ->exists();
+        $genitiveShared = Contact::query()
+            ->where('name', $contact->name.'s')
+            ->whereKeyNot($contact->id)
+            ->whereNull('dsgvo_erased_at')
+            ->exists();
+
+        InAppNotification::query()
+            ->where('notifiable_type', User::class)
+            ->whereNull('case_id')
+            ->whereNotIn('type', [AssetCommented::class, AssetFavorited::class])
+            ->get()
+            ->each(function (InAppNotification $notification) use ($contact, $nameShared, $genitiveShared) {
+                $data = $notification->data;
+                $changed = false;
+
+                foreach (['body', 'title'] as $key) {
+                    if (! is_string($data[$key] ?? null)) {
+                        continue;
+                    }
+
+                    $value = $this->replaceErasedStrings($data[$key], $contact, $nameShared, $genitiveShared);
+
+                    if ($value !== $data[$key]) {
+                        $data[$key] = $value;
+                        $changed = true;
+                    }
+                }
+
+                if ($changed) {
+                    $notification->update(['data' => $data]);
+                }
+            });
+
+        TelegramPending::query()
+            ->get()
+            ->each(function (TelegramPending $row) use ($contact, $contactUrl, $nameShared, $genitiveShared) {
+                $url = (string) ($row->url ?? '');
+
+                if (str_contains($url, $contactUrl)
+                    || array_any($this->deletedProjectPublicIds, fn (string $id) => str_contains($url, $id))) {
+                    $row->delete();
+
+                    return;
+                }
+
+                $title = $this->replaceErasedStrings($row->title, $contact, $nameShared, $genitiveShared);
+                $line = $row->line === null ? null : $this->replaceErasedStrings($row->line, $contact, $nameShared, $genitiveShared);
+
+                if ($title !== $row->title || $line !== $row->line) {
+                    if ($line === '[gelöscht]') {
+                        $row->delete();
+                    } else {
+                        $row->update(['title' => $title, 'line' => $line]);
+                    }
+                }
+            });
+    }
+
+    private function replaceErasedStrings(string $value, Contact $contact, bool $nameShared, bool $genitiveShared = false): string
+    {
+        foreach ($this->projectRenames as $old => $new) {
+            if ($old !== '' && $old !== $new && str_contains($value, $old)) {
+                $value = str_replace($old, $new, $value);
+            }
+        }
+
+        if (! $nameShared && $contact->name !== '') {
+            $value = $this->replaceWholeWord($value, $contact->name, '[gelöscht]', ! $genitiveShared);
+        }
+
+        if (filled($contact->email) && stripos($value, trim($contact->email)) !== false) {
+            $value = str_ireplace(trim($contact->email), '[gelöscht]', $value);
+        }
+
+        return $value;
+    }
+
+    private function replaceWholeWord(string $text, string $term, string $replacement, bool $allowGenitiveS = true): string
+    {
+        $suffix = $allowGenitiveS ? "(?:s|['’]s?)?" : "(?:['’]s?)?";
+
+        return preg_replace('/(?<![\pL\pN])'.preg_quote($term, '/').$suffix.'(?![\pL\pN])/u', $replacement, $text) ?? $text;
     }
 
     /**

@@ -46,7 +46,7 @@ class InvoiceDetailData extends Data
     /** @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself */
     public static function fromModel(Invoice $invoice, array $reminders = []): self
     {
-        $invoice->loadMissing(['items.installment', 'installments.plan', 'creditNotes', 'contact', 'case', 'views']);
+        $invoice->loadMissing(['items.installment', 'installments.plan', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views']);
 
         $figures = InvoiceFigures::forInvoice($invoice);
         $unclear = $invoice->installments->first()?->hasUnclearQuote() === true;
@@ -79,7 +79,7 @@ class InvoiceDetailData extends Data
                 'description' => $item->description,
                 'quantity' => (int) $item->quantity,
                 'unitPrice' => (int) $item->unit_price,
-                'total' => $item->asQuoteItem()->lineTotal(),
+                'total' => $item->asQuoteItem()->discountedLineTotal(),
                 // What the line costs the client, for a Gutschrift that takes lines back.
                 'gross' => $item->installment !== null
                     ? (int) $item->installment->amount
@@ -88,7 +88,7 @@ class InvoiceDetailData extends Data
             net: $figures->net,
             vat: $figures->vat,
             gross: $figures->gross,
-            vatRate: $figures->ratePercentage(),
+            vatRate: $figures->rateLabel(),
             taxLines: $figures->rates,
             timeline: self::timeline($invoice, $reminders),
             undoablePaymentId: self::undoable($invoice),
@@ -124,6 +124,17 @@ class InvoiceDetailData extends Data
 
         foreach ($invoice->creditNotes as $note) {
             $entries[] = TimelineEntryData::at('credited', $note->issued_at, amount: (int) $note->amount);
+        }
+
+        foreach ($invoice->installments as $row) {
+            foreach ($row->stripeCheckoutSettlements->where('applied', false) as $conflict) {
+                $entries[] = TimelineEntryData::at(
+                    'stripeConflict',
+                    $conflict->created_at,
+                    detail: $conflict->payment_intent_id ?: $conflict->session_id,
+                    amount: $conflict->amount,
+                );
+            }
         }
 
         if ($invoice->cancelled_at !== null) {

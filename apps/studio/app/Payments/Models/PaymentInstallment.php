@@ -9,6 +9,7 @@ use App\Models\StudioSettings;
 use App\Payments\Enums\OverdueReason;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Support\QuoteLines;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
@@ -119,6 +120,38 @@ class PaymentInstallment extends Model
         return $this->belongsTo(Invoice::class);
     }
 
+    public function stripeCheckoutSessions(): HasMany
+    {
+        return $this->hasMany(StripeCheckoutSession::class);
+    }
+
+    public function stripeCheckoutSettlements(): HasMany
+    {
+        return $this->hasMany(StripeCheckoutSettlement::class);
+    }
+
+    public function ownsCheckoutSession(string $sessionId): bool
+    {
+        return $this->stripe_checkout_session_id === $sessionId
+            || $this->stripeCheckoutSessions()->where('session_id', $sessionId)->exists();
+    }
+
+    public static function findByCheckoutSession(string $sessionId): ?self
+    {
+        return StripeCheckoutSession::query()
+            ->where('session_id', $sessionId)
+            ->with('installment')
+            ->first()?->installment
+            ?? self::query()->where('stripe_checkout_session_id', $sessionId)->first();
+    }
+
+    public function isStripeCheckoutSettled(): bool
+    {
+        return $this->relationLoaded('stripeCheckoutSettlements')
+            ? $this->stripeCheckoutSettlements->contains(fn (StripeCheckoutSettlement $settlement) => $settlement->applied)
+            : $this->stripeCheckoutSettlements()->where('applied', true)->exists();
+    }
+
     /** The plan's project, or the invoice's for a rate outside any plan. */
     public function case(): ?ClientCase
     {
@@ -173,7 +206,8 @@ class PaymentInstallment extends Model
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
-            && $this->payableOn()->lt(today());
+            && $this->payableOn()->lt(today())
+            && ! $this->isCoveredByFreeInvoices();
     }
 
     /** isLate() in SQL. */
@@ -181,7 +215,8 @@ class PaymentInstallment extends Model
     {
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notAwaitingInvoice()
-            ->payable('<', today()->toDateString());
+            ->payable('<', today()->toDateString())
+            ->where(fn (Builder $rate) => $rate->whereNotNull('invoice_id')->orWhere(fn (Builder $open) => $open->notInvoiced()->notCoveredByFreeInvoices()));
     }
 
     /** AURIC-341: the day the client has to have paid by; the rate's own date until it is billed. */
@@ -217,6 +252,21 @@ class PaymentInstallment extends Model
         $query->whereNull('invoice_id');
     }
 
+    /** Uninvoiced plan rate whose assigned quote is already fully billed via standing free invoices. */
+    public function isCoveredByFreeInvoices(): bool
+    {
+        if ($this->isInvoiced() || $this->payment_plan_id === null) {
+            return false;
+        }
+
+        $quote = $this->assignedQuote();
+
+        return $quote !== null
+            && $quote->gross() > 0
+            && QuoteLines::freeInvoiceBilling($quote)->isNotEmpty()
+            && QuoteLines::openGross($quote) <= 1;
+    }
+
     /**
      * AURIC-326: its date has come and the studio has not billed it yet, a
      * replacement rate from a Korrektur included. From the due date itself,
@@ -226,7 +276,8 @@ class PaymentInstallment extends Model
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! $this->isInvoiced()
-            && ! $this->due_on->gt(today());
+            && ! $this->due_on->gt(today())
+            && ! $this->isCoveredByFreeInvoices();
     }
 
     /** lacksInvoice() in SQL. */
@@ -235,6 +286,26 @@ class PaymentInstallment extends Model
         $query->whereIn('status', PaymentInstallmentStatus::open())
             ->notInvoiced()
             ->whereDate('due_on', '<=', today()->toDateString());
+
+        $query->notCoveredByFreeInvoices();
+    }
+
+    /** isCoveredByFreeInvoices() in SQL, for rates without an invoice. */
+    public function scopeNotCoveredByFreeInvoices(Builder $query): void
+    {
+        $covered = QuoteLines::coveredByFreeInvoices();
+
+        if ($covered['quoteIds'] !== []) {
+            $query->where(fn (Builder $rate) => $rate
+                ->whereNull('quote_id')
+                ->orWhereNotIn('quote_id', $covered['quoteIds']));
+        }
+
+        if ($covered['soleCaseIds'] !== []) {
+            $query->where(fn (Builder $rate) => $rate
+                ->whereNotNull('quote_id')
+                ->orWhereDoesntHave('plan', fn (Builder $plan) => $plan->whereIn('case_id', $covered['soleCaseIds'])));
+        }
     }
 
     /** One definition of "Rechnung fehlt" for the overview and the project. */
@@ -344,7 +415,72 @@ class PaymentInstallment extends Model
      */
     public function isFinal(): bool
     {
-        return $this->plan !== null && ($this->groupRows()->last()?->is($this) ?? false);
+        if ($this->plan === null) {
+            return false;
+        }
+
+        if (! $this->isInvoiced() && ($this->hasUnclearQuote() || $this->hasBlockingUnclearSiblings())) {
+            return false;
+        }
+
+        return $this->groupRows()->last()?->is($this) ?? false;
+    }
+
+    public function hasActiveUnclearInvoice(): bool
+    {
+        if ($this->quote_id !== null || ! $this->isInvoiced()) {
+            return false;
+        }
+
+        $invoice = $this->invoice;
+
+        if ($invoice === null || $invoice->isCancelled()) {
+            return false;
+        }
+
+        $invoice->loadMissing(['creditNotes', 'installments']);
+
+        return $invoice->creditedAmount() < $invoice->amount();
+    }
+
+    public function hasBlockingUnclearInvoicedSiblings(): bool
+    {
+        return $this->hasBlockingUnclearSiblings(fn (self $row) => $row->hasActiveUnclearInvoice());
+    }
+
+    /** @param  ?callable(self): bool  $matcher */
+    public function hasBlockingUnclearSiblings(?callable $matcher = null): bool
+    {
+        if ($this->plan === null || $this->hasUnclearQuote()) {
+            return false;
+        }
+
+        if (! ($this->acceptedQuotes()?->count() > 1)) {
+            return false;
+        }
+
+        $matcher ??= fn (self $row) => $row->quote_id === null && (! $row->isInvoiced() || $row->hasActiveUnclearInvoice());
+
+        if (! $this->live()->contains($matcher)) {
+            return false;
+        }
+
+        $group = $this->groupRows();
+
+        if (! ($group->last()?->is($this) ?? false)) {
+            return false;
+        }
+
+        $quote = $this->assignedQuote();
+
+        if ($quote === null) {
+            return true;
+        }
+
+        $freeBilled = (int) QuoteLines::freeInvoiceBilling($quote)->sum('billed');
+
+        // Planned rate amounts (not post-hoc credit notes) determine whether another open rate is still needed.
+        return ((int) $group->sum('amount') + $freeBilled) < $quote->gross() - 1;
     }
 
     /**

@@ -5,6 +5,7 @@ namespace App\Payments\Data;
 use App\Crm\Models\ClientCase;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\InvoicePaymentRule;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 /**
@@ -25,10 +26,31 @@ class PortalPaymentPlanData extends PaymentPlanData
      */
     public static function forCase(ClientCase $case): ?self
     {
-        $case->load('paymentPlan.installments.invoice.items', 'paymentPlan.installments.invoice.creditNotes', 'paymentPlan.installments.invoice.installments');
+        $case->load(
+            'paymentPlan.installments.invoice.items',
+            'paymentPlan.installments.invoice.creditNotes',
+            'paymentPlan.installments.invoice.installments.stripeCheckoutSettlements',
+            'paymentPlan.installments.invoice.installments.stripeCheckoutSessions',
+            'paymentPlan.installments.stripeCheckoutSettlements',
+            'paymentPlan.installments.stripeCheckoutSessions',
+        );
 
         $rows = ($case->paymentPlan?->installments ?? collect())
-            ->concat(Invoice::query()->own()->where('case_id', $case->id)->with('installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments')->get()->flatMap->installments)
+            ->concat(
+                Invoice::query()
+                    ->own()
+                    ->where('case_id', $case->id)
+                    ->with(
+                        'installments.invoice.items',
+                        'installments.invoice.creditNotes',
+                        'installments.invoice.installments.stripeCheckoutSettlements',
+                        'installments.invoice.installments.stripeCheckoutSessions',
+                        'installments.stripeCheckoutSettlements',
+                        'installments.stripeCheckoutSessions',
+                    )
+                    ->get()
+                    ->flatMap->installments
+            )
             ->unique('id')
             ->sortBy('due_on')
             ->values();
@@ -46,8 +68,10 @@ class PortalPaymentPlanData extends PaymentPlanData
             reference: $case->paymentPlan?->reference,
             settledOn: $case->paymentPlan?->settled_at?->format('Y-m-d'),
             installments: $rows->map(function (PaymentInstallment $row) {
-                $data = PortalInstallmentData::fromModel($row, self::labelForInstallment($row));
+                $data = PortalInstallmentData::fromModel($row, self::labelForInstallment($row), includeStudioSignals: false);
                 $data->portalState = $row->portalState();
+                $data->stripeProcessing = InvoicePaymentRule::hasPendingStripePayment($row);
+                $data->stripePayable = InvoicePaymentRule::allowsStripeCheckout($row);
 
                 return $data;
             })->all(),

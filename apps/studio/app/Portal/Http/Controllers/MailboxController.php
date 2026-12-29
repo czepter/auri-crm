@@ -7,6 +7,7 @@ use App\Engagement\Actions\PostMessage;
 use App\Engagement\Actions\StartThread;
 use App\Engagement\Data\ThreadData;
 use App\Engagement\Models\Thread;
+use App\Engagement\Models\ThreadParticipant;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Portal\Support\PortalSettings;
@@ -41,9 +42,22 @@ class MailboxController extends Controller
         $contact = auth('portal')->user();
 
         $threads = $this->threads($request, $contact)
-            ->with(['case', 'latestMessage'])
+            ->with('case')
+            ->get();
+
+        $participants = ThreadParticipant::query()
+            ->where('contact_id', $contact->id)
+            ->whereIn('thread_id', $threads->pluck('id'))
+            ->with('gaps')
             ->get()
-            ->sortByDesc(fn (Thread $thread) => $thread->latestMessage?->created_at ?? $thread->created_at)
+            ->keyBy('thread_id');
+
+        $latestByThread = $threads->mapWithKeys(fn (Thread $thread) => [
+            $thread->id => $participants->get($thread->id)?->latestVisibleMessage(),
+        ]);
+
+        $threads = $threads
+            ->sortByDesc(fn (Thread $thread) => $latestByThread->get($thread->id)?->created_at ?? $thread->created_at)
             ->values();
 
         // ?unterhaltung= names the thread to open; without one the newest is open,
@@ -54,26 +68,44 @@ class MailboxController extends Controller
             ? $threads->first()
             : $threads->firstWhere('public_id', $request->query('unterhaltung'));
 
-        $open?->load(['messages.contact', 'messages.author']);
+        $openParticipant = $open === null ? null : $participants->get($open->id);
+        $openCanReply = $openParticipant?->isActive() ?? false;
+
+        if ($open !== null && $openParticipant !== null) {
+            $open->setRelation(
+                'messages',
+                $open->messages()
+                    ->visibleToParticipant($openParticipant)
+                    ->with(['contact', 'author'])
+                    ->get(),
+            );
+        }
 
         return Inertia::render('Threads/Index', [
             'contact' => ['name' => $contact->name],
             'live' => LiveUpdate::subscribePortal($contact->public_id),
             'studioName' => StudioSettings::current()->display_name,
             'showSwitcher' => $contact->visibleProjects()->count() > 1,
-            'threads' => LiveUpdate::liveForContact($threads->map(fn (Thread $thread) => [
-                'id' => $thread->public_id,
-                'subject' => $thread->subject,
-                'reference' => $thread->case?->name,
-                'snippet' => $thread->latestMessage?->body,
-                'lastAt' => ($thread->latestMessage?->created_at ?? $thread->created_at)->toIso8601String(),
-                // The same question HandleInertiaRequests::portalNav() counts
-                // for the header badge, per row: whoever wrote the newest line
-                // owes the next one.
-                'waiting' => $thread->latestMessage !== null
-                    && $thread->latestMessage->contact_id === null,
-            ])->all(), $contact->public_id),
+            'threads' => LiveUpdate::liveForContact($threads->map(function (Thread $thread) use ($participants, $latestByThread) {
+                $participant = $participants->get($thread->id);
+                $latest = $latestByThread->get($thread->id);
+
+                return [
+                    'id' => $thread->public_id,
+                    'subject' => $thread->subject,
+                    'reference' => $thread->case?->name,
+                    'snippet' => $latest?->body,
+                    'lastAt' => ($latest?->created_at ?? $thread->created_at)->toIso8601String(),
+                    // The same question HandleInertiaRequests::portalNav() counts
+                    // for the header badge, per row: whoever wrote the newest line
+                    // owes the next one.
+                    'waiting' => ($participant?->isActive() ?? false)
+                        && $latest !== null
+                        && $latest->contact_id === null,
+                ];
+            })->all(), $contact->public_id),
             'openThread' => LiveUpdate::liveForContact($open === null ? null : ThreadData::fromModel($open), $contact->public_id),
+            'openCanReply' => LiveUpdate::liveForContact($openCanReply, $contact->public_id),
             'openReference' => $open?->case?->name,
             'bookings' => $this->bookings($contact, $this->scope($request)),
             'preselected' => $request->query('betrifft'),
@@ -116,6 +148,9 @@ class MailboxController extends Controller
         $contact = auth('portal')->user();
 
         $found = $this->threads($request, $contact)->where('threads.public_id', $thread)->firstOrFail();
+        $participant = $found->participants()->where('contact_id', $contact->id)->firstOrFail();
+
+        abort_unless($participant->isActive(), 403);
 
         $data = $request->validate(['body' => ['required', 'string', 'max:5000']]);
 

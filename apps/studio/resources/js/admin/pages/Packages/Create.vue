@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useForm } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
 import type { PackageItemRow } from '@/admin/lib/packageItem'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
@@ -12,6 +13,7 @@ import { Field } from '@/ui/field'
 import { Label } from '@/ui/label'
 
 defineProps<{ catalogItems: App.Catalog.Data.CatalogItemData[] }>()
+const { t } = useI18n()
 
 const form = useForm({
   name: '',
@@ -20,18 +22,34 @@ const form = useForm({
 })
 
 function submit() {
+  form.clearErrors()
+  let invalid = false
+
+  const items = form.items.map((item, index) => {
+    const unitPrice = eurosToCents(item.unitPrice)
+
+    if (unitPrice !== null && Number.isNaN(unitPrice)) {
+      form.setError(`items.${index}.unit_price` as never, t('common.invalid.amount'))
+      invalid = true
+    }
+
+    return {
+      title: item.title,
+      description: item.description || null,
+      quantity: item.quantity,
+      unit_price: unitPrice,
+      vat_rate: item.vatRate,
+      selectable: item.selectable,
+      selected: item.selected,
+    }
+  })
+
+  if (invalid) return
+
   form
     .transform((data) => ({
       ...data,
-      items: data.items.map((item) => ({
-        title: item.title,
-        description: item.description || null,
-        quantity: item.quantity,
-        unit_price: eurosToCents(item.unitPrice),
-        vat_rate: item.vatRate,
-        selectable: item.selectable,
-        selected: item.selected,
-      })),
+      items,
     }))
     .post('/pakete')
 }
@@ -53,7 +71,7 @@ function submit() {
 
           <div class="mt-8 first-of-type:mt-6">
             <div class="mb-2 text-small  font-semibold text-faint">{{ $t('packages.items') }}</div>
-            <PackageItemsEditor v-model="form.items" :catalog-items="catalogItems" />
+            <PackageItemsEditor v-model="form.items" :catalog-items="catalogItems" :errors="form.errors" />
           </div>
 
           <div class="mt-6 flex items-center gap-4">

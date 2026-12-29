@@ -11,9 +11,12 @@ use App\Notifications\NotificationService;
 use App\Portal\Notifications\TaskDue;
 use App\Portal\Support\ClientAudience;
 use App\Support\FibonacciReminderSchedule;
+use Throwable;
 
 class RemindClientTasks
 {
+    public const CEILING_DAYS = 80;
+
     public function __construct(
         private readonly NotificationService $notifications,
         private readonly ClientAudience $clients,
@@ -42,10 +45,11 @@ class RemindClientTasks
             ->with('case')
             ->orderBy('due_on')
             ->get()
-            ->reject(fn (Task $task) => $task->isBlocked())
+            ->reject(fn (Task $task) => $task->isBlocked() || $task->case === null || $task->case->isClosed())
             ->filter(fn (Task $task) => FibonacciReminderSchedule::isDue(
                 $task->due_on->toImmutable(),
                 $task->client_reminders_sent,
+                ceilingDays: self::CEILING_DAYS,
             ));
 
         foreach ($due as $task) {
@@ -55,19 +59,33 @@ class RemindClientTasks
                 continue;
             }
 
-            $questionnaire = TaskDue::soleQuestionnaire($task);
+            // Atomically claim the rung before mailing so overlapping runs or a mid-run crash never resend.
+            $nextRung = FibonacciReminderSchedule::reachedRungs(
+                $task->due_on->toImmutable(),
+                ceilingDays: self::CEILING_DAYS,
+            );
+            $claimed = Task::query()
+                ->whereKey($task->id)
+                ->where('client_reminders_sent', '<', $nextRung)
+                ->update(['client_reminders_sent' => $nextRung]);
 
-            foreach ($recipients as $contact) {
-                $link = $questionnaire === null
-                    ? null
-                    : ($this->issueLink)($contact, $task->case, DeepLinkTarget::Questionnaire, $questionnaire->public_id);
-
-                $this->notifications->send($contact, new TaskDue($task, $link));
+            if ($claimed === 0) {
+                continue;
             }
 
-            $task->forceFill([
-                'client_reminders_sent' => FibonacciReminderSchedule::reachedRungs($task->due_on->toImmutable()),
-            ])->save();
+            try {
+                $questionnaire = TaskDue::soleQuestionnaire($task);
+
+                foreach ($recipients as $contact) {
+                    $link = $questionnaire === null
+                        ? null
+                        : ($this->issueLink)($contact, $task->case, DeepLinkTarget::Questionnaire, $questionnaire->public_id);
+
+                    $this->notifications->send($contact, new TaskDue($task, $link));
+                }
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
     }
 }

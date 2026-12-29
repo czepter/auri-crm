@@ -62,12 +62,21 @@ function pick([file]: File[]) {
 }
 
 function submit() {
+  const amount = eurosToCents(form.amount)
+
+  if (amount !== null && Number.isNaN(amount)) {
+    form.setError('amount', t('common.invalid.amount'))
+    return
+  }
+
+  form.clearErrors('amount')
+
   form
     .transform((data) => ({
       ...data,
       contact_id: props.contactId ?? recipient.value?.id ?? null,
       number: data.number || null,
-      amount: eurosToCents(data.amount),
+      amount,
       case_id: props.contactId ? (data.case_id === NO_PROJECT ? null : data.case_id) : target.value?.id ?? null,
       note: data.note || null,
     }))
@@ -115,7 +124,7 @@ function submit() {
 
           <Field v-slot="{ id }" :label="$t('uploads.amount')" :error="form.errors.amount">
             <InputGroup>
-              <InputGroupInput :id="id" v-model="form.amount" class="tabular-nums" type="text" inputmode="decimal" pattern="\d+([.,]\d{1,2})?" />
+              <InputGroupInput :id="id" v-model="form.amount" class="tabular-nums" type="text" inputmode="decimal" />
               <InputGroupAddon align="inline-end">€</InputGroupAddon>
             </InputGroup>
           </Field>

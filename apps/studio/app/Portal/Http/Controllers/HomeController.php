@@ -4,7 +4,7 @@ namespace App\Portal\Http\Controllers;
 
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
-use App\Engagement\Models\Thread;
+use App\Engagement\Models\ThreadParticipant;
 use App\Gallery\Models\Gallery;
 use App\Http\Controllers\Controller;
 use App\Payments\Data\PortalPaymentPlanData;
@@ -203,11 +203,18 @@ class HomeController extends Controller
      */
     private function unanswered(Contact $contact)
     {
-        return $contact->threads()
-            ->with(['case', 'latestMessage'])
+        return ThreadParticipant::query()
+            ->where('contact_id', $contact->id)
+            ->active()
+            ->with('thread.case')
             ->get()
-            ->filter(fn (Thread $thread) => $thread->latestMessage?->contact_id === null
-                && $thread->latestMessage !== null);
+            ->filter(function (ThreadParticipant $participant) {
+                $latest = $participant->latestVisibleMessage();
+
+                return $latest !== null && $latest->contact_id === null;
+            })
+            ->map(fn (ThreadParticipant $participant) => $participant->thread)
+            ->filter();
     }
 
     /**
@@ -224,7 +231,8 @@ class HomeController extends Controller
         return $projects
             ->flatMap(fn (ClientCase $project) => $project->galleries)
             ->filter(fn (Gallery $gallery) => $gallery->currentVersion !== null
-                && ($gallery->expires_at === null || $gallery->expires_at->isFuture()))
+                && ! $gallery->isWithdrawn()
+                && ! $gallery->isExpired())
             ->map(function (Gallery $gallery) {
                 $version = $gallery->currentVersion;
                 $first = $version->assets[0]['key'] ?? null;

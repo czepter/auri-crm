@@ -139,6 +139,7 @@ const PUBLIC_ROUTES = [
         // GalleryDraftImageController itself — the same shape as the
         // password pass above, not an `audience:` guard.
         'api/galleries/{gallery}/entwurf-bilder/{key}',
+        'api/galleries/{gallery}/studio-preview',
         // Der Download des Gastes: Ansichtspass und PIN als Credentials, der
         // Mail-Link über sein Token, die Teile über die Signatur.
         'api/galleries/{gallery}/download/link', 'api/galleries/{gallery}/download/bild', 'api/galleries/{gallery}/download-mail/{token}',

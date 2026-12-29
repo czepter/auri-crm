@@ -53,7 +53,7 @@ class GalleryHomeController extends Controller
             return [
                 'mode' => 'overview',
                 'studio' => ['name' => $settings->display_name ?? config('app.name')],
-                'title' => $gallery === null ? null : ($gallery->currentVersion?->title ?? $gallery->title),
+                'title' => $gallery === null || $gallery->isExpired() ? null : ($gallery->currentVersion?->title ?? $gallery->title),
             ];
         }
 

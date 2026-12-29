@@ -35,6 +35,11 @@ class PostMessage
     public function __invoke(Thread $thread, Contact|User $actor, string $body, ?CarbonInterface $scheduledFor = null): Message
     {
         $message = DB::transaction(function () use ($thread, $actor, $body, $scheduledFor) {
+            if ($actor instanceof Contact) {
+                $existing = $thread->participants()->where('contact_id', $actor->id)->first();
+                abort_if($existing !== null && ! $existing->isActive(), 403);
+            }
+
             $thread->participants()->firstOrCreate(
                 $actor instanceof Contact ? ['contact_id' => $actor->id] : ['user_id' => $actor->id]
             );
@@ -57,7 +62,7 @@ class PostMessage
         });
 
         LiveUpdate::publishToContacts(Contact::query()
-            ->whereIn('id', $thread->participants()->whereNotNull('contact_id')->select('contact_id'))
+            ->whereIn('id', $thread->participants()->active()->whereNotNull('contact_id')->select('contact_id'))
             ->pluck('public_id'));
 
         // E-11 / E-13. Outside the transaction on purpose: a mail that has

@@ -4,6 +4,7 @@ namespace App\Payments\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Quotes\Enums\DiscountType;
+use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -37,6 +38,16 @@ class InvoiceItem extends Model
     public function installment(): BelongsTo
     {
         return $this->belongsTo(PaymentInstallment::class, 'payment_installment_id');
+    }
+
+    public function quoteItem(): BelongsTo
+    {
+        return $this->belongsTo(QuoteItem::class, 'quote_item_id');
+    }
+
+    public function timeQuote(): BelongsTo
+    {
+        return $this->belongsTo(Quote::class, 'time_quote_id');
     }
 
     /** The stored line, which may name a quote that is unclear today (AURIC-79). */

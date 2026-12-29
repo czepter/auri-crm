@@ -1,5 +1,99 @@
 import { describe, expect, it } from 'vitest'
-import { basisPointsToPercent, formatDiscount, formatPercent, parseDiscount, percentToBasisPoints } from './money'
+import {
+  basisPointsToPercent,
+  centsToEuros,
+  eurosToCents,
+  formatDiscount,
+  formatPercent,
+  isInvalidEuro,
+  parseDiscount,
+  percentToBasisPoints,
+  validCents,
+} from './money'
+
+describe('eurosToCents', () => {
+  it('returns null for empty input', () => {
+    expect(eurosToCents('')).toBeNull()
+    expect(eurosToCents('   ')).toBeNull()
+  })
+
+  it.each([
+    ['0', 0],
+    ['1500', 150_000],
+    ['1500,5', 150_050],
+    ['1500.50', 150_050],
+    ['1.50', 150],
+    ['0,50', 50],
+    ['19.99', 1999],
+    ['1.500', 150_000],
+    ['1.500,00', 150_000],
+    ['1.500,50', 150_050],
+    ['1.500,5', 150_050],
+    ['1.234.567,89', 123_456_789],
+    ['  1.500,00  ', 150_000],
+  ])('parses valid positive amount %s to %i cents', (input, expected) => {
+    expect(eurosToCents(input)).toBe(expected)
+    expect(isInvalidEuro(input)).toBe(false)
+    expect(validCents(input)).toBe(expected)
+  })
+
+  it.each([
+    ['-1500', -150_000],
+    ['-1.500', -150_000],
+    ['-1.500,50', -150_050],
+    ['-50,5', -5_050],
+    ['-0', 0],
+    ['-0,00', 0],
+  ])('parses negative deduction %s to %i cents', (input, expected) => {
+    expect(eurosToCents(input)).toBe(expected)
+    expect(Object.is(eurosToCents(input), -0)).toBe(false)
+  })
+
+  it.each([
+    '1.50.0',
+    'abc',
+    '1,500',
+    '1.500.00',
+    '1,234,56',
+    '12,345',
+    '1.2345',
+    '0.500',
+    '1500.000',
+    '12abc',
+    ',50',
+    '1500,',
+    '-',
+    '--5',
+    '1.500.50',
+    '1,500.00',
+    '1 500',
+    '999999999999',
+  ])('rejects invalid or ambiguous input %s as NaN', (input) => {
+    expect(Number.isNaN(eurosToCents(input))).toBe(true)
+    expect(isInvalidEuro(input)).toBe(true)
+    expect(validCents(input)).toBe(0)
+  })
+
+  it('round-trips through centsToEuros', () => {
+    expect(eurosToCents(centsToEuros(150_050))).toBe(150_050)
+    expect(eurosToCents(centsToEuros(-25_000))).toBe(-25_000)
+  })
+})
+
+describe('percentToBasisPoints', () => {
+  it('parses valid percentages with dot or comma', () => {
+    expect(percentToBasisPoints('')).toBeNull()
+    expect(percentToBasisPoints('19')).toBe(1900)
+    expect(percentToBasisPoints('19,00')).toBe(1900)
+    expect(percentToBasisPoints('12,5')).toBe(1250)
+    expect(percentToBasisPoints('12.50')).toBe(1250)
+    expect(percentToBasisPoints('0')).toBe(0)
+  })
+
+  it.each(['12abc', '12,345', '-5', '%', '.5', '1.500', '19,'])('rejects invalid percentage %s as NaN', (input) => {
+    expect(Number.isNaN(percentToBasisPoints(input))).toBe(true)
+  })
+})
 
 describe('parseDiscount', () => {
   it('reads a trailing percent sign as a percentage in basis points', () => {
@@ -11,6 +105,8 @@ describe('parseDiscount', () => {
   it('reads everything else as an amount in cents', () => {
     expect(parseDiscount('50')).toEqual({ type: 'amount', value: 5000 })
     expect(parseDiscount('50,00')).toEqual({ type: 'amount', value: 5000 })
+    expect(parseDiscount('1.500')).toEqual({ type: 'amount', value: 150_000 })
+    expect(parseDiscount('1.500,50')).toEqual({ type: 'amount', value: 150_050 })
   })
 
   it('reads an empty cell as no discount', () => {
@@ -18,9 +114,8 @@ describe('parseDiscount', () => {
     expect(parseDiscount('   ')).toEqual({ type: '', value: null })
   })
 
-  it('reads what is not a number as no discount rather than as NaN', () => {
-    expect(parseDiscount('abc')).toEqual({ type: '', value: null })
-    expect(parseDiscount('%')).toEqual({ type: '', value: null })
+  it.each(['abc', '%', '1,500', '-50', '-10%', '12abc%'])('marks invalid discount %s as NaN instead of dropping it', (input) => {
+    expect(Number.isNaN(parseDiscount(input).value)).toBe(true)
   })
 })
 

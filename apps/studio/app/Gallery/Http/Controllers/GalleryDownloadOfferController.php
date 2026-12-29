@@ -15,7 +15,6 @@ use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\ZipBuildPart;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
 
@@ -38,7 +37,7 @@ class GalleryDownloadOfferController extends Controller
 
     public function store(Request $request, Gallery $gallery, GallerySecretGate $gate, StartZipBuild $start): JsonResponse
     {
-        abort_if($gallery->isWithdrawn() || $gallery->currentVersion === null, 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired() || $gallery->currentVersion === null, 404);
 
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:255'],
@@ -53,17 +52,18 @@ class GalleryDownloadOfferController extends Controller
             return response()->json(['message' => __('gallery.pin_wrong'), 'errors' => ['pin' => [__('gallery.pin_wrong')]]], 422);
         }
 
-        $key = 'gallery-download:'.$gallery->public_id.':'.mb_strtolower(trim($validated['email']));
-        $galleryKey = 'gallery-download-gallery:'.$gallery->public_id;
+        $retryAfter = GalleryDownloadController::claimEmailQuota(
+            $gallery,
+            $validated['email'],
+            'gallery-download',
+            self::REQUESTS_PER_HOUR,
+            self::REQUESTS_PER_GALLERY_HOUR,
+        );
 
-        foreach ([[$key, self::REQUESTS_PER_HOUR], [$galleryKey, self::REQUESTS_PER_GALLERY_HOUR]] as [$limit, $max]) {
-            if (RateLimiter::tooManyAttempts($limit, $max)) {
-                return response()->json(['sent' => false, 'retryAfter' => RateLimiter::availableIn($limit)], 429);
-            }
+        if ($retryAfter !== null) {
+            return response()->json(['sent' => false, 'retryAfter' => (int) $retryAfter], 429)
+                ->header('Retry-After', (string) $retryAfter);
         }
-
-        RateLimiter::hit($key, 3600);
-        RateLimiter::hit($galleryKey, 3600);
 
         $start($gallery->currentVersion, ZipBuildSize::from($validated['size']), null, $validated['email'], GalleryDownloadController::PARTS_LIVE_HOURS, guests: true);
 
@@ -83,18 +83,20 @@ class GalleryDownloadOfferController extends Controller
         $version = $gallery->currentVersion;
 
         abort_unless($link !== null && $link->gallery_id === $gallery->id && $build !== null && $guest !== null, 404);
-        abort_if(in_array($gallery->lifecycle(), ['withdrawn', 'expired'], true) || $link->outlivedGates($gallery), 404);
+        abort_if($gallery->isWithdrawn() || $gallery->isExpired() || $link->outlivedGates($gallery), 404);
         abort_if($version === null || ! GalleryDownloadGate::allowsSize($gallery, $build->size), 404);
+
+        // Ein Portal-Bau wird im Portal neu angefordert, ein Gast-Bau auf der Galerie.
+        $again = $build->guests
+            ? $gallery->publicUrl().'/download'
+            : rtrim((string) config('portal.url'), '/')."/galerien/{$gallery->public_id}/download";
 
         // Eine neue Fassung hat andere Bilder: der alte Bau ist nicht mehr dieser Download.
         if ($link->isExpired() || $build->gallery_version_id !== $version->id) {
             return response()->json([
                 'state' => 'expired',
                 'gallery' => ['id' => $gallery->public_id, 'title' => $gallery->title, 'cover' => null],
-                // Ein Portal-Bau wird im Portal neu angefordert, ein Gast-Bau auf der Galerie.
-                'again' => $build->guests
-                    ? $gallery->publicUrl().'/download'
-                    : rtrim((string) config('portal.url'), '/')."/galerien/{$gallery->public_id}/download",
+                'again' => $again,
             ], 410);
         }
 
@@ -105,6 +107,14 @@ class GalleryDownloadOfferController extends Controller
 
         if ($build->galleryList !== null) {
             $keys = $keys->intersect($build->galleryList->items->pluck('asset_key'))->values();
+        }
+
+        if ($build->status === ZipBuildStatus::Stale || $keys->isEmpty()) {
+            return response()->json([
+                'state' => 'stale',
+                'gallery' => ['id' => $gallery->public_id, 'title' => $gallery->title, 'cover' => null],
+                'again' => $again,
+            ], 410);
         }
 
         // Das Titelbild hinter der Seite. Eine gesperrte Galerie zeigt
@@ -127,7 +137,7 @@ class GalleryDownloadOfferController extends Controller
             'expiresAt' => $link->expires_at->toIso8601String(),
         ];
 
-        // Neu gebaut, als privat markiert oder fehlgeschlagen: dieselbe Auswahl neu, die Mail kommt an den Gast des Links.
+        // Fehlgeschlagen oder noch im Bau: dieselbe Auswahl neu, die Mail kommt an den Gast des Links.
         if ($build->status !== ZipBuildStatus::Ready || ! $build->parts()->exists()) {
             $start($version, $build->size, $build->galleryList, $guest->email, GalleryDownloadController::PARTS_LIVE_HOURS, $build->guests);
 

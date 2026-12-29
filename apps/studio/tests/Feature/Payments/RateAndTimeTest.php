@@ -163,8 +163,7 @@ it('names why the time is refused', function (?string $earlier, array $lines, ar
 
 it('names why the time is refused after a rate was issued', function (bool $secondQuote, bool $timeBilled, array $lines, array $errors, string $path) {
     if ($secondQuote) {
-        auric444aAssign($this->rate, $this->quote, 'none');
-        Quote::factory()->create(['case_id' => $this->quote->case_id, 'status' => QuoteStatus::Accepted, 'accepted_at' => now()->subDay(), ...Quote::computeVat(0)]);
+        $this->rate->plan->installments()->update(['quote_id' => null]);
     }
 
     if ($timeBilled) {
@@ -174,6 +173,10 @@ it('names why the time is refused after a rate was issued', function (bool $seco
     }
 
     app(IssueInvoice::class)($this->rate->fresh());
+
+    if ($secondQuote) {
+        Quote::factory()->create(['case_id' => $this->quote->case_id, 'status' => QuoteStatus::Accepted, 'accepted_at' => now()->subDay(), ...Quote::computeVat(0)]);
+    }
     $invoices = Invoice::count();
     $open = $this->rate->plan->installments()->whereNull('invoice_id')->firstOrFail();
     [$rate, $time] = auric444aBody($this->quote, $open)['items'];

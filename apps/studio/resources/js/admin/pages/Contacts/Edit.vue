@@ -151,6 +151,31 @@ function revokeDeepLinks() {
 // Irreversible, and named as such — the same worded-to-the-scope guard
 // revokePortalAccess uses above, and the only one that takes the accent
 // button, because it is the only one that cannot be undone.
+const PORTAL_BOOLEAN_KEYS = new Set([
+  'portal_visible',
+  'accept_quotes',
+  'sign_contracts',
+  'payment_status',
+  'gallery_downloads',
+  'gallery_lists',
+  'gallery_comments',
+  'offers',
+])
+
+const PORTAL_CONTROL_KEYS = [
+  'portal_visible',
+  'accept_quotes',
+  'sign_contracts',
+  'payment_status',
+  'messaging_mode',
+  'gallery_downloads',
+  'gallery_lists',
+  'gallery_comments',
+  'offers',
+] as const
+
+type PortalControlKey = (typeof PORTAL_CONTROL_KEYS)[number]
+
 const portalValues = () => ({
   // On means every booking captured for this contact is born visible; the
   // switch on a single project still overrides it afterwards.
@@ -168,22 +193,92 @@ const portalValues = () => ({
   welcome_done: (props.portalOverrides.welcome_done as string) ?? '',
 })
 
+const confirmedPortal = ref(portalValues())
 const portal = useForm(portalValues())
+const portalSaveError = ref<string | null>(null)
+const failedPortalControls = ref<Partial<Record<PortalControlKey, string>> | null>(null)
 
 function asChoice(value: string | boolean | undefined) {
   return value === undefined ? '' : value ? '1' : '0'
 }
 
+function failPortal(attempted: ReturnType<typeof portalValues>, message: string) {
+  failedPortalControls.value = Object.fromEntries(
+    PORTAL_CONTROL_KEYS.map((key) => [key, attempted[key]]),
+  ) as Record<PortalControlKey, string>
+
+  for (const key of PORTAL_CONTROL_KEYS) {
+    portal[key] = confirmedPortal.value[key]
+  }
+
+  portalSaveError.value = message
+}
+
 function savePortal() {
+  const attempted = { ...portal.data() }
+  portalSaveError.value = null
+  portal.clearErrors()
+
   portal
     .transform((data) => Object.fromEntries(
       Object.entries(data).map(([key, value]) => [
         key,
-        value === '' ? null : value === '0' || value === '1' ? value === '1' : value,
+        value === ''
+          ? null
+          : PORTAL_BOOLEAN_KEYS.has(key)
+            ? value === '1'
+            : value,
       ]),
     ))
-    .patch(`/kontakte/${props.contact.id}/portal`, { preserveScroll: true })
+    .patch(`/kontakte/${props.contact.id}/portal`, {
+      preserveScroll: true,
+      onSuccess: () => {
+        portalSaveError.value = null
+        failedPortalControls.value = null
+        confirmedPortal.value = Object.fromEntries(
+          Object.entries(attempted).map(([key, value]) => [key, value.trim()]),
+        ) as ReturnType<typeof portalValues>
+      },
+      onError: (errors) => {
+        failPortal(attempted, Object.values(errors)[0] ?? t('contacts.portalSaveFailed'))
+      },
+      onHttpException: () => {
+        failPortal(attempted, t('contacts.portalSaveFailed'))
+
+        return false
+      },
+      onNetworkError: () => {
+        failPortal(attempted, t('contacts.portalSaveOffline'))
+
+        return false
+      },
+    })
 }
+
+function retryPortalSave() {
+  if (failedPortalControls.value) {
+    for (const key of PORTAL_CONTROL_KEYS) {
+      if (failedPortalControls.value[key] !== undefined) {
+        portal[key] = failedPortalControls.value[key]!
+      }
+    }
+  }
+
+  savePortal()
+}
+
+watch(() => props.portalOverrides, () => {
+  const next = portalValues()
+  const dirty = changedKeys<Record<string, string>>(confirmedPortal.value, portalPayload())
+
+  for (const key of Object.keys(next) as (keyof ReturnType<typeof portalValues>)[]) {
+    if (!dirty.includes(key)) {
+      portal[key] = next[key]
+    }
+  }
+
+  confirmedPortal.value = next
+})
 
 function day(iso: string | null) {
   return iso ? shortDate(iso) : '—'
@@ -250,8 +345,8 @@ const state = computed(() => saveState([{
   isDirty: changedKeys(saved, payload()).length > 0,
 }, {
   processing: portal.processing,
-  hasErrors: portal.hasErrors,
-  isDirty: changedKeys<Record<string, string>>(portalValues(), portalPayload()).length > 0,
+  hasErrors: portal.hasErrors || portalSaveError.value !== null,
+  isDirty: changedKeys<Record<string, string>>(confirmedPortal.value, portalPayload()).length > 0,
 }]))
 
 function take(withEmail: boolean) {
@@ -685,6 +780,17 @@ function eraseDsgvoData() {
 
             <div v-else-if="tab === 'portal'" class="flex items-start gap-6 max-[1180px]:flex-col">
               <div class="min-w-0 flex-1 space-y-6">
+                <div
+                  v-if="portalSaveError"
+                  role="alert"
+                  class="flex items-center justify-between gap-4 rounded-[var(--r-sm)] border border-destructive/30 bg-late-bg px-4 py-2 text-small text-destructive"
+                >
+                  <span>{{ portalSaveError }}</span>
+                  <Button type="button" variant="outline" :disabled="portal.processing" @click="retryPortalSave">
+                    {{ $t('contacts.portalSaveRetry') }}
+                  </Button>
+                </div>
+
                 <Panel :title="$t('portalSettings.welcomeSection')">
                   <ContactPortalFields group="welcome" :portal="portal" :defaults="portalDefaults" @change="savePortal" />
                 </Panel>

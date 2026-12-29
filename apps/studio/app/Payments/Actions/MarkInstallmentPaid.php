@@ -2,15 +2,20 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Actions\NotifyStudio;
 use App\Crm\Models\ClientCase;
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
 use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\Studio\StripePaymentConflict;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -44,33 +49,121 @@ class MarkInstallmentPaid
         ?User $actor = null,
         ?int $amount = null,
         ?string $checkoutSessionId = null,
+        ?int $expectedRemaining = null,
+        bool $exactAmount = false,
     ): PaymentInstallment {
         $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
 
-        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId) {
-            // IssueInvoice's order: project before rate, so audit/outbox FKs on cases cannot deadlock.
+        $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId, $expectedRemaining, $exactAmount) {
+            // IssueInvoice's order: project, invoice, rate, so locks across payment actions cannot deadlock.
             if ($caseId !== null) {
                 ClientCase::query()->whereKey($caseId)->lockForUpdate()->first();
             }
 
-            $current = $installment->newQuery()->lockForUpdate()->find($installment->id);
+            if ($installment->invoice_id !== null) {
+                Invoice::query()->whereKey($installment->invoice_id)->lockForUpdate()->first();
+            }
+
+            $current = $installment->newQuery()->with('invoice.installments.stripeCheckoutSettlements')->lockForUpdate()->find($installment->id);
 
             if ($current === null) {
                 if ($checkoutSessionId === null) {
                     throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
                 }
 
-                return ['recorded' => false, 'status' => null];
+                return ['recorded' => false, 'status' => null, 'conflict' => null];
             }
 
-            if ($current->status === PaymentInstallmentStatus::Cancelled) {
-                if ($checkoutSessionId === null) {
-                    throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
+            if ($checkoutSessionId === null && $current->status === PaymentInstallmentStatus::Cancelled) {
+                throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
+            }
+
+            if ($checkoutSessionId === null && ! InvoicePaymentRule::allowsManualPayment($current)) {
+                throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByStripe')]);
+            }
+
+            if ($checkoutSessionId === null && $expectedRemaining !== null && $current->remaining() !== $expectedRemaining) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.paymentChangedWithOpen', ['open' => DocumentMergeData::money($current->remaining())]),
+                ]);
+            }
+
+            if ($checkoutSessionId !== null) {
+                $incomingAmount = $amount ?? ($current->status === PaymentInstallmentStatus::Cancelled ? (int) $current->amount : $current->remaining());
+                $conflictKind = InvoicePaymentRule::stripeSettlementConflictKind($current, $incomingAmount);
+
+                if ($conflictKind !== null) {
+                    $claimed = StripeCheckoutSettlement::query()->insertOrIgnore([
+                        'tenant_id' => $current->tenant_id,
+                        'session_id' => $checkoutSessionId,
+                        'payment_installment_id' => $current->id,
+                        'payment_intent_id' => $reference,
+                        'amount' => $incomingAmount,
+                        'applied' => false,
+                        'created_at' => now(),
+                    ]);
+
+                    if ($claimed === 0) {
+                        return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
+                    }
+
+                    $auditEvent = $conflictKind === 'cancelled'
+                        ? 'payment_installment.stripe_on_cancelled'
+                        : 'payment_installment.stripe_overpaid';
+
+                    AuditLogger::record(
+                        event: $auditEvent,
+                        actor: null,
+                        context: [
+                            'kind' => $conflictKind,
+                            'session_id' => $checkoutSessionId,
+                            'payment_intent' => $reference,
+                            'amount' => $incomingAmount,
+                            'remaining' => $current->remaining(),
+                            'existing_method' => $current->settled_via?->value,
+                            'existing_reference' => $current->payment_reference,
+                        ],
+                        subject: $current->public_id,
+                        projectId: $current->case()?->id,
+                    );
+
+                    if ($conflictKind === 'cancelled') {
+                        $this->reportCancelled($current, $incomingAmount, $checkoutSessionId, $reference);
+                    } elseif ($method === SettledVia::Stripe) {
+                        $this->reportOverpaid($current, $incomingAmount, $checkoutSessionId, $reference);
+                    }
+
+                    return [
+                        'recorded' => false,
+                        'status' => $current->status,
+                        'conflict' => [
+                            'kind' => $conflictKind,
+                            'session_id' => $checkoutSessionId,
+                            'payment_intent' => $reference,
+                            'amount' => $incomingAmount,
+                        ],
+                    ];
+                }
+            }
+
+            if ($current->status === PaymentInstallmentStatus::Paid) {
+                if ($amount === null) {
+                    return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
                 }
 
-                $this->reportCancelled($current, $amount);
+                if ($exactAmount && $amount !== $current->remaining()) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.amountMismatch', ['expected' => DocumentMergeData::money($current->remaining())]),
+                    ]);
+                }
 
-                return ['recorded' => false, 'status' => $current->status];
+                if ($amount > $current->remaining()) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.amountExceedsRemaining', ['open' => DocumentMergeData::money($current->remaining())]),
+                    ]);
+                }
+
+                return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
             }
 
             if ($checkoutSessionId !== null) {
@@ -78,20 +171,15 @@ class MarkInstallmentPaid
                     'tenant_id' => $current->tenant_id,
                     'session_id' => $checkoutSessionId,
                     'payment_installment_id' => $current->id,
+                    'payment_intent_id' => $reference,
+                    'amount' => $amount ?? $current->remaining(),
+                    'applied' => true,
                     'created_at' => now(),
                 ]);
 
                 if ($claimed === 0) {
-                    return ['recorded' => false, 'status' => $current->status];
+                    return ['recorded' => false, 'status' => $current->status, 'conflict' => null];
                 }
-            }
-
-            if ($current->status === PaymentInstallmentStatus::Paid) {
-                if ($method === SettledVia::Stripe && $checkoutSessionId !== null) {
-                    $this->reportOverpaid($current, $amount, $checkoutSessionId);
-                }
-
-                return ['recorded' => false, 'status' => $current->status];
             }
 
             // For non-session calls (manual / legacy), guard against another payment arriving between load and lock.
@@ -109,6 +197,20 @@ class MarkInstallmentPaid
                 if ($booked < 1) {
                     throw ValidationException::withMessages(['amount' => __('payments.paidAmountRequired')]);
                 }
+
+                if ($exactAmount && $amount !== null && $amount !== $current->remaining()) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.amountMismatch', ['expected' => DocumentMergeData::money($current->remaining())]),
+                    ]);
+                }
+
+                if ($booked > $current->remaining()) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.amountExceedsRemaining', ['open' => DocumentMergeData::money($current->remaining())]),
+                    ]);
+                }
+
+                InvoicePaymentRule::expireOpenStripeSessions($current);
             }
 
             $paidAmount = (int) $current->paid_amount + $booked;
@@ -143,10 +245,20 @@ class MarkInstallmentPaid
                 WorkflowEvent::record(WorkflowEventType::PaymentReceived, $current->case()->id, ['installment' => $current->public_id]);
             }
 
-            return ['recorded' => true, 'status' => $status];
+            return ['recorded' => true, 'status' => $status, 'conflict' => null];
         }, 3);
 
         $installment = $installment->fresh();
+
+        if ($result['conflict'] !== null) {
+            app(NotifyStudio::class)(new StripePaymentConflict(
+                $installment,
+                $result['conflict']['kind'],
+                $result['conflict']['session_id'],
+                $result['conflict']['payment_intent'],
+                $result['conflict']['amount'],
+            ));
+        }
 
         if ($result['recorded'] && $result['status'] === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported()) {
             InstallmentPaid::dispatch($installment);
@@ -155,22 +267,24 @@ class MarkInstallmentPaid
         return $installment;
     }
 
-    private function reportCancelled(PaymentInstallment $installment, ?int $amount): void
+    private function reportCancelled(PaymentInstallment $installment, ?int $amount, string $sessionId, ?string $reference): void
     {
         report(new RuntimeException(sprintf(
-            'Zahlung für stornierte Rate %s eingegangen (Session %s, Betrag %s).',
+            'Zahlung für stornierte Rate %s eingegangen (Session %s, Intent %s, Betrag %s).',
             $installment->public_id,
-            $installment->stripe_checkout_session_id ?? '-',
+            $sessionId,
+            $reference ?? '-',
             $amount ?? $installment->remaining(),
         )));
     }
 
-    private function reportOverpaid(PaymentInstallment $installment, ?int $amount, string $sessionId): void
+    private function reportOverpaid(PaymentInstallment $installment, ?int $amount, string $sessionId, ?string $reference): void
     {
         report(new RuntimeException(sprintf(
-            'Stripe-Zahlung für bereits bezahlte Rate %s eingegangen (Session %s, Betrag %s).',
+            'Stripe-Zahlung für bereits bezahlte Rate %s eingegangen (Session %s, Intent %s, Betrag %s).',
             $installment->public_id,
             $sessionId,
+            $reference ?? '-',
             $amount ?? $installment->remaining(),
         )));
     }

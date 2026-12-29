@@ -5,6 +5,7 @@ namespace App\Gallery\Actions;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Notifications\GalleryExpiring;
 use App\Notifications\NotificationService;
+use Throwable;
 
 class RemindGalleryExpiry
 {
@@ -25,14 +26,25 @@ class RemindGalleryExpiry
             ->whereBetween('expires_at', [now(), now()->addDays(self::DAYS_AHEAD)])
             ->with('case')
             ->each(function (Gallery $gallery) use (&$sent) {
+                $claimed = Gallery::query()
+                    ->whereKey($gallery->id)
+                    ->whereNull('expiry_reminded_at')
+                    ->update(['expiry_reminded_at' => now()]);
+
+                if ($claimed === 0) {
+                    return;
+                }
+
                 $contact = $gallery->case?->primaryContact();
 
                 if (filled($contact?->email)) {
-                    $this->notifications->send($contact, new GalleryExpiring($gallery));
-                    $sent++;
+                    try {
+                        $this->notifications->send($contact, new GalleryExpiring($gallery));
+                        $sent++;
+                    } catch (Throwable $e) {
+                        report($e);
+                    }
                 }
-
-                $gallery->forceFill(['expiry_reminded_at' => now()])->save();
             });
 
         return $sent;

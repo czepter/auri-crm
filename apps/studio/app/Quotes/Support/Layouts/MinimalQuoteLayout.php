@@ -52,14 +52,22 @@ class MinimalQuoteLayout implements QuoteLayoutRenderer
             return '<tr><td>'.$title.$desc.'</td><td>'.$amount.'</td></tr>';
         })->implode('');
 
-        $rows .= '<tr class="dlm-total"><td>Zwischensumme</td><td>'.$this->money($quote->total).'</td></tr>';
+        if ($quote->vat_mode !== 'standard') {
+            if ($quote->discount_amount > 0) {
+                $rows .= '<tr class="dlm-total"><td>Zwischensumme</td><td>'.$this->money($quote->subtotal()).'</td></tr>';
+                $rows .= '<tr><td>Rabatt</td><td>−'.$this->money($quote->discount_amount).'</td></tr>';
+                $rows .= '<tr class="dlm-grand"><td>Gesamtbetrag</td><td>'.$this->money($quote->net).'</td></tr>';
+            } else {
+                $rows .= '<tr class="dlm-total dlm-grand"><td>Gesamtbetrag</td><td>'.$this->money($quote->net).'</td></tr>';
+            }
+        } else {
+            $rows .= '<tr class="dlm-total"><td>Zwischensumme</td><td>'.$this->money($quote->subtotal()).'</td></tr>';
 
-        if ($quote->discount_amount > 0) {
-            $rows .= '<tr><td>Rabatt</td><td>−'.$this->money($quote->discount_amount).'</td></tr>';
-            $rows .= '<tr><td>Netto</td><td>'.$this->money($quote->net).'</td></tr>';
-        }
+            if ($quote->discount_amount > 0) {
+                $rows .= '<tr><td>Rabatt</td><td>−'.$this->money($quote->discount_amount).'</td></tr>';
+                $rows .= '<tr><td>Netto</td><td>'.$this->money($quote->net).'</td></tr>';
+            }
 
-        if ($quote->vat_mode === 'standard') {
             // #412: eine Zeile je Steuersatz — bei einem Satz ist das
             // genau die eine Zeile, die hier immer stand.
             foreach ($quote->vatLines() as $line) {

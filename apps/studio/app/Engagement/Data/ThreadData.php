@@ -29,6 +29,7 @@ class ThreadData extends Data
             // Exactly who a reply would reach: SendStaffReply's own set, so
             // the composer cannot name somebody the mail never goes to.
             recipients: $thread->participants()
+                ->active()
                 ->whereNotNull('contact_id')
                 ->with('contact')
                 ->get()

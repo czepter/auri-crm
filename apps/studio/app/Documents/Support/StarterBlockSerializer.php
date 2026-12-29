@@ -103,6 +103,6 @@ class StarterBlockSerializer
      */
     private static function text(mixed $value): string
     {
-        return (string) $value;
+        return str_replace(["\r\n", "\r", "\n"], '<br>', (string) $value);
     }
 }

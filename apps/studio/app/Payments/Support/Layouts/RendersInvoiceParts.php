@@ -3,7 +3,6 @@
 namespace App\Payments\Support\Layouts;
 
 use App\Payments\Support\InvoiceDocument;
-use Illuminate\Support\Number;
 
 /**
  * The parts every invoice layout prints identically, because they carry no
@@ -126,9 +125,9 @@ trait RendersInvoiceParts
         }
 
         // § 14 Abs. 5 S. 2 UStG: the tax already invoiced is deducted by amount.
-        if (! $document->smallBusiness) {
-            $vat = array_sum(array_column($document->deposits, 'vatAmount'));
-            $rows .= $this->spanningRow($columns, 'davon USt', '−'.Number::currency($vat / 100, in: 'EUR', locale: 'de'));
+        $depositsVat = $document->depositsVat();
+        if ($depositsVat !== null) {
+            $rows .= $this->spanningRow($columns, 'davon USt', $depositsVat);
         }
 
         return $rows.$this->spanningRow($columns, 'Restbetrag', $document->gross);
