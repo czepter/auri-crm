@@ -46,8 +46,12 @@ class ConsumeGalleryEmailVerification
                 subject: $verification->public_id,
             );
 
-            $guest = GalleryGuest::forGallery($gallery, $verification->email, deriveName: $deriveName);
-            $guest->forceFill(['confirmed_at' => $guest->confirmed_at ?? now()])->save();
+            GalleryGuest::confirmForGallery(
+                $gallery,
+                $verification->email,
+                $verification->pending_name,
+                deriveName: $deriveName,
+            );
 
             return $verification->email;
         });

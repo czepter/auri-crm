@@ -65,25 +65,31 @@ class ConfirmGalleryGuest
 
     private function consume(Gallery $gallery, GalleryEmailVerification $verification): ?GalleryGuest
     {
-        $guest = GalleryGuest::query()
-            ->where('gallery_id', $gallery->id)
-            ->where('email', $verification->email)
-            ->first();
+        return DB::transaction(function () use ($gallery, $verification) {
+            $claimed = GalleryEmailVerification::query()
+                ->whereKey($verification->id)
+                ->whereNull('consumed_at')
+                ->update(['consumed_at' => now()]);
 
-        if ($guest === null) {
-            return null;
-        }
+            if ($claimed === 0) {
+                return null;
+            }
 
-        $verification->forceFill(['consumed_at' => now()])->save();
-        $guest->forceFill(['confirmed_at' => $guest->confirmed_at ?? now()])->save();
+            $guest = GalleryGuest::confirmForGallery(
+                $gallery,
+                $verification->email,
+                $verification->pending_name,
+                deriveName: false,
+            );
 
-        AuditLogger::record(
-            event: 'gallery.guest_confirmed',
-            context: ['gallery' => $gallery->public_id],
-            subject: $guest->public_id,
-        );
+            AuditLogger::record(
+                event: 'gallery.guest_confirmed',
+                context: ['gallery' => $gallery->public_id],
+                subject: $guest->public_id,
+            );
 
-        return $guest;
+            return $guest;
+        });
     }
 
     /**

@@ -150,4 +150,55 @@ describe('apps/gallery engagement with gate off and gate on', () => {
     expect(gatedHtml).not.toContain('name="gast_name"')
     expect(gatedHtml).not.toContain('deinen Namen und deine E-Mail')
   })
+
+  it('SSR gallery confirm without stored name keeps comment name input visible and never leaks an unconfirmed name', async () => {
+    const galleryPayload = {
+      gallery: {
+        public_id: 'gal-1',
+        title: 'Hochzeit',
+        draft: false,
+        design: { theme: 'dark', cover: 'zentriert', flow: 'zeilen', typography: 'klassisch', spacing: 'mittel' },
+        cover: { key: 'g/a.jpg', focal: null },
+        permissions: { favorites: true, comments: true, hide: false, share: true },
+        intro: false,
+        locked: false,
+        requiresVerifiedEmail: true,
+        downloads: false,
+        downloadSizes: [],
+        downloadPin: false,
+        downloadAfterPayment: false,
+        sets: [],
+        restricted: false,
+        signinUrl: 'https://portal.test/anmelden',
+        version: {
+          public_id: 'ver-1',
+          version: 1,
+          published_at: '2026-12-28T10:00:00Z',
+          assets: [{ key: 'g/a.jpg', set: null, width: 200, height: 100 }],
+        },
+      },
+    }
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (String(url).includes('/guest/bestaetigung')) {
+        return new Response(JSON.stringify({
+          confirmed: true,
+          name: null,
+          email: 'anna@example.test',
+          pass: 'signed-pass-1',
+        }), { status: 200 })
+      }
+      return new Response(JSON.stringify(galleryPayload), { status: 200 })
+    }))
+
+    const resp = await container.renderToResponse(GalleryPage, {
+      params: { prefix: 'meier', galleryId: 'feier' },
+      request: new Request('https://bilder.example/meier/feier?bestaetigung=valid-token'),
+      locals: { requestId: 'req-confirm' },
+    })
+    const html = await resp.text()
+    expect(html).toContain('data-lb-comment-name')
+    expect(html).toContain('anna@example.test')
+    expect(html).not.toContain('Angreifer')
+  })
 })

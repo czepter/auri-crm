@@ -20,6 +20,7 @@ class RequestGalleryEmailVerification
 {
     public function __invoke(Gallery $gallery, string $email, ?string $verifyPath = null): void
     {
+        $email = mb_strtolower(trim($email));
         $token = bin2hex(random_bytes(32));
 
         $verification = GalleryEmailVerification::create([

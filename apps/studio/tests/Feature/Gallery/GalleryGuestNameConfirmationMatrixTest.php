@@ -52,7 +52,7 @@ function captureGuestCodeAndToken(string $email): array
             return false;
         }
         $code = (new ReflectionProperty($notification, 'code'))->getValue($notification);
-        $url = (string) (new ReflectionProperty($notification, 'confirmUrl'))->getValue($notification);
+        $url = (string) (new ReflectionProperty($notification, 'url'))->getValue($notification);
         parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
         $token = $query['bestaetigung'] ?? null;
 
