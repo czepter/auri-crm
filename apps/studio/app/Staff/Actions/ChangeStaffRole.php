@@ -60,7 +60,7 @@ class ChangeStaffRole
             }
 
             $lockedTarget->update(['role' => $newRole]);
-            $lockedTarget->tokens()->where('name', 'mcp')->delete();
+            $lockedTarget->tokens()->delete();
             $promotedToAdmin = $previous !== StaffRole::Admin && $newRole === StaffRole::Admin;
 
             AuditLogger::record(
