@@ -25,12 +25,14 @@ use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Payments\Actions\CreatePaymentPlanFromQuote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Notifications\InvoiceSent;
 use App\Payments\Support\QuoteLines;
 use App\Payments\Support\StoredPdf;
 use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
@@ -57,17 +59,31 @@ class LeadBookingController extends Controller
         private readonly DraftCompetingInquiryDeclines $draftDeclines,
     ) {}
 
+    /** @return array<string, mixed>|null */
+    public static function pendingResultFor(?User $user, ClientCase $case): ?array
+    {
+        if ($user === null) {
+            return null;
+        }
+
+        $stored = Cache::get(self::resultCacheKey($user, $case));
+
+        return is_array($stored) ? $stored : null;
+    }
+
     public function store(Request $request, ClientCase $case): JsonResponse|RedirectResponse
     {
         $this->authorize('book', $case);
 
         $validated = $request->validate([
+            'quote_id' => ['sometimes', 'nullable', 'string', 'max:64'],
             'create_deposit' => ['sometimes', 'boolean'],
             'send_confirmation' => ['sometimes', 'boolean'],
             'create_decline_drafts' => ['sometimes', 'boolean'],
         ]);
 
         $actor = $request->user('staff');
+        $requestedQuoteId = $validated['quote_id'] ?? null;
         $createDeposit = (bool) ($validated['create_deposit'] ?? true);
         $sendConfirmation = (bool) ($validated['send_confirmation'] ?? true);
         $createDeclineDrafts = (bool) ($validated['create_decline_drafts'] ?? true);
@@ -75,15 +91,45 @@ class LeadBookingController extends Controller
         $result = Cache::lock("case-booking:{$case->id}", 30)->block(15, function () use (
             $case,
             $actor,
+            $requestedQuoteId,
             $createDeposit,
             $sendConfirmation,
             $createDeclineDrafts,
         ): array {
+            $acceptedQuote = $case->quotes()
+                ->own()
+                ->where('status', QuoteStatus::Accepted)
+                ->with(['items', 'paymentStages'])
+                ->latest('accepted_at')
+                ->latest('id')
+                ->first();
+
+            if ($acceptedQuote === null) {
+                throw ValidationException::withMessages(['quote_id' => __('crm.bookingQuoteRequired')]);
+            }
+
+            if (filled($requestedQuoteId) && $acceptedQuote->public_id !== $requestedQuoteId) {
+                throw ValidationException::withMessages(['quote_id' => __('crm.bookingQuoteMismatch')]);
+            }
+
             $calendar = $this->runCalendarStep($case, $actor);
             $fresh = $case->fresh(['lead', 'shoots', 'primaryShoot', 'contacts', 'paymentPlan.installments']);
 
-            [$depositStep, $depositInvoice] = $this->runDepositStep($fresh, $actor, $createDeposit);
-            $confirmationStep = $this->runConfirmationStep($fresh->fresh(['primaryShoot', 'contacts']), $actor, $sendConfirmation, $depositInvoice);
+            [$depositStep, $depositInvoice] = $this->runDepositStep(
+                $fresh,
+                $acceptedQuote,
+                $actor,
+                $createDeposit,
+                deferRender: $sendConfirmation,
+            );
+            $confirmationStep = $this->runConfirmationStep(
+                $fresh->fresh(['primaryShoot', 'contacts']),
+                $actor,
+                $sendConfirmation,
+                $createDeposit,
+                $depositStep,
+                $depositInvoice,
+            );
             $declineStep = $this->runDeclineDraftsStep($fresh, $createDeclineDrafts);
 
             $contractRequired = StudioSettings::current()->contractMode() === ContractMode::Always
@@ -95,6 +141,12 @@ class LeadBookingController extends Controller
                 'booked' => $fresh->isBooked(),
                 'contractRequired' => $contractRequired,
                 'contractHref' => "/auftraege/{$fresh->public_id}/vertrag",
+                'options' => [
+                    'quote_id' => $acceptedQuote->public_id,
+                    'create_deposit' => $createDeposit,
+                    'send_confirmation' => $sendConfirmation,
+                    'create_decline_drafts' => $createDeclineDrafts,
+                ],
                 'steps' => [
                     'calendar' => $calendar,
                     'deposit' => $depositStep,
@@ -104,6 +156,8 @@ class LeadBookingController extends Controller
             ];
         });
 
+        $this->persistPendingResult($actor, $case, $result);
+
         LiveUpdate::publish();
 
         if ($request->expectsJson()) {
@@ -111,6 +165,27 @@ class LeadBookingController extends Controller
         }
 
         return redirect("/auftraege/{$case->public_id}")->with('bookingResult', $result);
+    }
+
+    /** @param  array<string, mixed>  $result */
+    private function persistPendingResult(User $actor, ClientCase $case, array $result): void
+    {
+        $hasIssue = collect($result['steps'])->contains(
+            fn (array $step) => in_array($step['status'] ?? null, ['failed', 'blocked'], true),
+        );
+
+        if ($hasIssue) {
+            Cache::put(self::resultCacheKey($actor, $case), $result, now()->addMinutes(30));
+
+            return;
+        }
+
+        Cache::forget(self::resultCacheKey($actor, $case));
+    }
+
+    private static function resultCacheKey(User $user, ClientCase $case): string
+    {
+        return "booking-result:{$user->id}:{$case->id}";
     }
 
     /** @return array{status: string, alreadyDone: bool, date: ?string} */
@@ -135,36 +210,20 @@ class LeadBookingController extends Controller
     }
 
     /** @return array{0: array<string, mixed>, 1: ?Invoice} */
-    private function runDepositStep(ClientCase $case, User $actor, bool $createDeposit): array
-    {
+    private function runDepositStep(
+        ClientCase $case,
+        Quote $quote,
+        User $actor,
+        bool $createDeposit,
+        bool $deferRender,
+    ): array {
         if (! $createDeposit) {
             return [[
                 'status' => 'skipped',
                 'alreadyDone' => false,
                 'reason' => 'deselected',
                 'message' => null,
-                'missingFields' => [],
-                'invoiceId' => null,
-                'invoiceNumber' => null,
-                'amount' => null,
-                'installments' => [],
-            ], null];
-        }
-
-        $quote = $case->quotes()
-            ->own()
-            ->where('status', QuoteStatus::Accepted)
-            ->with(['items', 'paymentStages'])
-            ->latest('accepted_at')
-            ->latest('id')
-            ->first();
-
-        if ($quote === null) {
-            return [[
-                'status' => 'skipped',
-                'alreadyDone' => false,
-                'reason' => 'no_quote',
-                'message' => null,
+                'retryable' => false,
                 'missingFields' => [],
                 'invoiceId' => null,
                 'invoiceNumber' => null,
@@ -187,12 +246,45 @@ class LeadBookingController extends Controller
                 'alreadyDone' => true,
                 'reason' => null,
                 'message' => null,
+                'retryable' => false,
                 'missingFields' => [],
                 'invoiceId' => $existing->public_id,
                 'invoiceNumber' => $existing->number,
                 'amount' => $existing->amount(),
                 'installments' => $this->serializeInstallments($plan->installments),
             ], $existing];
+        }
+
+        $primary = $case->primaryContact();
+
+        if ($primary === null) {
+            return [[
+                'status' => 'blocked',
+                'alreadyDone' => false,
+                'reason' => 'no_primary_contact',
+                'message' => __('payments.invoiceNoPrimaryContact'),
+                'retryable' => false,
+                'missingFields' => [],
+                'invoiceId' => null,
+                'invoiceNumber' => null,
+                'amount' => null,
+                'installments' => [],
+            ], null];
+        }
+
+        if ($primary->isDsgvoErased()) {
+            return [[
+                'status' => 'blocked',
+                'alreadyDone' => false,
+                'reason' => 'recipient_erased',
+                'message' => __('payments.invoicePrimaryContactErased'),
+                'retryable' => false,
+                'missingFields' => [],
+                'invoiceId' => null,
+                'invoiceNumber' => null,
+                'amount' => null,
+                'installments' => [],
+            ], null];
         }
 
         $missing = $this->readiness->missingForInvoice();
@@ -203,6 +295,7 @@ class LeadBookingController extends Controller
                 'alreadyDone' => false,
                 'reason' => 'missing_invoice_data',
                 'message' => null,
+                'retryable' => false,
                 'missingFields' => $missing,
                 'invoiceId' => null,
                 'invoiceNumber' => null,
@@ -219,6 +312,7 @@ class LeadBookingController extends Controller
                 'alreadyDone' => false,
                 'reason' => 'already_billed',
                 'message' => __('payments.quoteNothingOpen'),
+                'retryable' => false,
                 'missingFields' => [],
                 'invoiceId' => null,
                 'invoiceNumber' => null,
@@ -236,6 +330,7 @@ class LeadBookingController extends Controller
                     'alreadyDone' => false,
                     'reason' => 'no_deposit_rule',
                     'message' => null,
+                    'retryable' => false,
                     'missingFields' => [],
                     'invoiceId' => null,
                     'invoiceNumber' => null,
@@ -257,6 +352,7 @@ class LeadBookingController extends Controller
                 'alreadyDone' => false,
                 'reason' => 'no_deposit_rule',
                 'message' => null,
+                'retryable' => false,
                 'missingFields' => [],
                 'invoiceId' => null,
                 'invoiceNumber' => null,
@@ -272,13 +368,14 @@ class LeadBookingController extends Controller
         );
 
         try {
-            $invoice = ($this->issueInvoice)($first, $actor);
+            $invoice = ($this->issueInvoice)($first, $actor, dispatchRender: ! $deferRender);
         } catch (ValidationException $e) {
             return [[
                 'status' => 'failed',
                 'alreadyDone' => false,
                 'reason' => 'error',
                 'message' => collect($e->errors())->flatten()->first(),
+                'retryable' => true,
                 'missingFields' => [],
                 'invoiceId' => null,
                 'invoiceNumber' => null,
@@ -286,9 +383,6 @@ class LeadBookingController extends Controller
                 'installments' => $this->serializeInstallments($plan->installments),
             ], null];
         } catch (Throwable $e) {
-            // Under sync queue, RenderInvoiceJob runs right after IssueInvoice commits
-            // the invoice. If Gotenberg threw, keep the issued invoice and let Step 3
-            // refuse sending until the PDF renders.
             $first->refresh();
             report($e);
 
@@ -298,6 +392,7 @@ class LeadBookingController extends Controller
                     'alreadyDone' => false,
                     'reason' => 'error',
                     'message' => $e->getMessage(),
+                    'retryable' => true,
                     'missingFields' => [],
                     'invoiceId' => null,
                     'invoiceNumber' => null,
@@ -316,6 +411,7 @@ class LeadBookingController extends Controller
             'alreadyDone' => false,
             'reason' => null,
             'message' => null,
+            'retryable' => false,
             'missingFields' => [],
             'invoiceId' => $invoice->public_id,
             'invoiceNumber' => $invoice->number,
@@ -324,15 +420,36 @@ class LeadBookingController extends Controller
         ], $invoice];
     }
 
-    /** @return array{status: string, alreadyDone: bool, reason: ?string, message: ?string, retryable: bool} */
-    private function runConfirmationStep(ClientCase $case, User $actor, bool $sendConfirmation, ?Invoice $invoice): array
-    {
+    /**
+     * @param  array<string, mixed>  $depositStep
+     * @return array{status: string, alreadyDone: bool, reason: ?string, message: ?string, retryable: bool}
+     */
+    private function runConfirmationStep(
+        ClientCase $case,
+        User $actor,
+        bool $sendConfirmation,
+        bool $createDeposit,
+        array $depositStep,
+        ?Invoice $invoice,
+    ): array {
         if (! $sendConfirmation) {
             return [
                 'status' => 'skipped',
                 'alreadyDone' => false,
                 'reason' => 'deselected',
                 'message' => null,
+                'retryable' => false,
+            ];
+        }
+
+        // Never fall back to BookingConfirmed when the requested deposit invoice failed or was blocked:
+        // sending BookingConfirmed would write project.booking_confirmation_sent and suppress InvoiceSent on retry.
+        if ($createDeposit && in_array($depositStep['status'], ['failed', 'blocked'], true)) {
+            return [
+                'status' => 'blocked',
+                'alreadyDone' => false,
+                'reason' => $depositStep['status'] === 'failed' ? 'deposit_failed' : 'deposit_blocked',
+                'message' => __('crm.bookingConfirmationWaitingForDeposit'),
                 'retryable' => false,
             ];
         }
@@ -366,6 +483,10 @@ class LeadBookingController extends Controller
         $recipient = MailRecipient::primaryOf($case, $notificationClass);
 
         if ($recipient->blocker !== null || $recipient->contact === null) {
+            if ($invoice !== null && $invoice->fresh()->pdf_path === null && $invoice->template_id !== null) {
+                RenderInvoiceJob::dispatch($invoice);
+            }
+
             return [
                 'status' => 'failed',
                 'alreadyDone' => false,
@@ -492,7 +613,7 @@ class LeadBookingController extends Controller
         ];
     }
 
-    /** @return array{status: string, alreadyDone: bool, reason: ?string, created: int, existing: int, drafts: list<array{id: string, caseId: string, caseName: string, href: string}>} */
+    /** @return array{status: string, alreadyDone: bool, reason: ?string, message: ?string, retryable: bool, created: int, existing: int, drafts: list<array{id: string, caseId: string, caseName: string, href: string}>} */
     private function runDeclineDraftsStep(ClientCase $case, bool $createDeclineDrafts): array
     {
         if (! $createDeclineDrafts) {
@@ -500,19 +621,38 @@ class LeadBookingController extends Controller
                 'status' => 'skipped',
                 'alreadyDone' => false,
                 'reason' => 'deselected',
+                'message' => null,
+                'retryable' => false,
                 'created' => 0,
                 'existing' => 0,
                 'drafts' => [],
             ];
         }
 
-        $summary = ($this->draftDeclines)($case);
+        try {
+            $summary = ($this->draftDeclines)($case);
+        } catch (Throwable $e) {
+            report($e);
+
+            return [
+                'status' => 'failed',
+                'alreadyDone' => false,
+                'reason' => 'error',
+                'message' => __('crm.bookingDeclineDraftsFailed'),
+                'retryable' => true,
+                'created' => 0,
+                'existing' => 0,
+                'drafts' => [],
+            ];
+        }
 
         if ($summary['created'] === 0 && $summary['existing'] === 0) {
             return [
                 'status' => 'skipped',
                 'alreadyDone' => false,
                 'reason' => 'none',
+                'message' => null,
+                'retryable' => false,
                 'created' => 0,
                 'existing' => 0,
                 'drafts' => [],
@@ -523,6 +663,8 @@ class LeadBookingController extends Controller
             'status' => 'done',
             'alreadyDone' => $summary['created'] === 0 && $summary['existing'] > 0,
             'reason' => null,
+            'message' => null,
+            'retryable' => false,
             'created' => $summary['created'],
             'existing' => $summary['existing'],
             'drafts' => $summary['drafts'],

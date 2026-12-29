@@ -350,6 +350,7 @@ function addTask() {
 
 const { t } = useI18n();
 const page = usePage();
+const canManageSettings = computed(() => (page.props.auth?.can ?? []).includes("manage_settings"));
 const byline = (author: string | null) =>
     page.props.soloStudio && author === page.props.auth.user?.name ? null : author;
 const base = computed(() => `/auftraege/${props.lead.id}`);
@@ -581,6 +582,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                     :lead-id="lead.id"
                     :lead-name="lead.name"
                     :can-book="header.canBook"
+                    :can-manage-settings="canManageSettings"
                     :booking="props.booking"
                 />
 

@@ -6,12 +6,14 @@ use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Shoot;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MergeFieldResolver;
 use App\Documents\Support\PlainTextBody;
 use App\Models\StudioSettings;
+use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 
@@ -24,12 +26,10 @@ class DraftCompetingInquiryDeclines
 {
     public function __construct(private readonly DocumentMergeData $mergeData) {}
 
-    /**
-     * @return Collection<int, ClientCase>
-     */
-    public function competitorsFor(ClientCase $bookedCase): Collection
+    /** @return list<string> */
+    public function bookedDatesOf(ClientCase $bookedCase): array
     {
-        $dates = $bookedCase->shoots()
+        return $bookedCase->shoots()
             ->uncancelled()
             ->whereNotNull('date')
             ->pluck('date')
@@ -37,6 +37,30 @@ class DraftCompetingInquiryDeclines
             ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * @param  list<string>  $bookedDates
+     */
+    public function collidingDateFor(ClientCase $competitor, array $bookedDates): ?CarbonInterface
+    {
+        $shoots = $competitor->relationLoaded('shoots')
+            ? $competitor->shoots
+            : $competitor->shoots()->get();
+
+        return $shoots
+            ->reject(fn (Shoot $shoot) => $shoot->isCancelled() || $shoot->date === null)
+            ->filter(fn (Shoot $shoot) => in_array($shoot->date->format('Y-m-d'), $bookedDates, true))
+            ->sortBy(fn (Shoot $shoot) => [$shoot->is_primary ? 0 : 1, $shoot->date->format('Y-m-d'), $shoot->id])
+            ->first()?->date;
+    }
+
+    /**
+     * @return Collection<int, ClientCase>
+     */
+    public function competitorsFor(ClientCase $bookedCase): Collection
+    {
+        $dates = $this->bookedDatesOf($bookedCase);
 
         if ($dates === []) {
             return collect();
@@ -64,6 +88,7 @@ class DraftCompetingInquiryDeclines
      */
     public function __invoke(ClientCase $bookedCase): array
     {
+        $bookedDates = $this->bookedDatesOf($bookedCase);
         $competitors = $this->competitorsFor($bookedCase);
 
         if ($competitors->isEmpty()) {
@@ -88,7 +113,8 @@ class DraftCompetingInquiryDeclines
                 continue;
             }
 
-            [$subject, $body] = $this->compose($competitor, $contact, $template);
+            $collidingDate = $this->collidingDateFor($competitor, $bookedDates);
+            [$subject, $body] = $this->compose($competitor, $contact, $template, $collidingDate);
             $key = hash('sha256', "booking-decline|{$bookedCase->id}|{$competitor->id}");
 
             try {
@@ -145,10 +171,17 @@ class DraftCompetingInquiryDeclines
     }
 
     /** @return array{0: string, 1: string} */
-    private function compose(ClientCase $competitor, Contact $contact, ?DocumentTemplate $template): array
+    private function compose(ClientCase $competitor, Contact $contact, ?DocumentTemplate $template, ?CarbonInterface $collidingDate): array
     {
+        $effectiveDate = $collidingDate ?? $competitor->primaryShoot?->date;
+
         if ($template !== null) {
             $data = $this->mergeData->forCase($competitor);
+
+            if ($effectiveDate !== null) {
+                $data['shoot']['date'] = $effectiveDate->format('d.m.Y');
+            }
+
             $subject = MergeFieldResolver::resolve($template->subject ?? "Wunschtermin für {$competitor->name}", $data);
             $body = PlainTextBody::fromHtml(MergeFieldResolver::resolve($template->body, $data));
 
@@ -157,7 +190,7 @@ class DraftCompetingInquiryDeclines
             }
         }
 
-        $date = $competitor->primaryShoot?->date?->format('d.m.Y');
+        $date = $effectiveDate?->format('d.m.Y');
         $formal = StudioSettings::current()->clientAddress($competitor->addresseeCount()) === 'sie';
         $greeting = $formal ? "Guten Tag {$contact->name}," : "Hallo {$contact->name},";
         $subject = $date !== null

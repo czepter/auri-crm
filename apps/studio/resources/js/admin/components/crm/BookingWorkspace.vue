@@ -8,6 +8,8 @@ import Chip from '@/ui/page/Chip.vue'
 import { formatEuros } from '@/lib/money'
 import { shortDate } from '@/admin/lib/dates'
 import { xsrfHeader } from '@/admin/lib/multipartUpload'
+import BookingResultPanel from './BookingResultPanel.vue'
+import type { BookingResult } from './BookingResultPanel.vue'
 
 export type BookingPreview = {
   quoteId: string
@@ -38,55 +40,27 @@ export type BookingPreview = {
   contractRequired: boolean
 }
 
-type BookingResult = {
-  caseId: string
-  projectHref: string
-  booked: boolean
-  contractRequired: boolean
-  contractHref: string
-  steps: {
-    calendar: { status: string; alreadyDone: boolean; date: string | null }
-    deposit: {
-      status: string
-      alreadyDone: boolean
-      reason: string | null
-      message: string | null
-      missingFields: string[]
-      invoiceId: string | null
-      invoiceNumber: string | null
-      amount: number | null
-      installments: { label: string | null; amount: number; dueOn: string }[]
-    }
-    confirmation: {
-      status: string
-      alreadyDone: boolean
-      reason: string | null
-      message: string | null
-      retryable: boolean
-    }
-    declineDrafts: {
-      status: string
-      alreadyDone: boolean
-      reason: string | null
-      created: number
-      existing: number
-      drafts: { id: string; caseId: string; caseName: string; href: string }[]
-    }
-  }
-}
-
-const props = defineProps<{
-  leadId: string
-  leadName: string
-  canBook: boolean
-  booking: BookingPreview
-}>()
+const props = withDefaults(
+  defineProps<{
+    leadId: string
+    leadName: string
+    canBook: boolean
+    canManageSettings?: boolean
+    booking: BookingPreview
+  }>(),
+  {
+    canManageSettings: false,
+  },
+)
 
 const { t } = useI18n()
 
+const mailableCompetitors = computed(() => props.booking.competingInquiries.filter((row) => row.hasEmail))
+const canCreateDeclineDrafts = computed(() => mailableCompetitors.value.length > 0)
+
 const createDeposit = ref(props.booking.deposit.selectable)
 const sendConfirmation = ref(props.booking.confirmation.selectable)
-const createDeclineDrafts = ref(props.booking.competingInquiries.length > 0)
+const createDeclineDrafts = ref(canCreateDeclineDrafts.value)
 const submitting = ref(false)
 const requestError = ref<string | null>(null)
 const result = ref<BookingResult | null>(null)
@@ -96,7 +70,7 @@ watch(
   () => {
     createDeposit.value = props.booking.deposit.selectable
     sendConfirmation.value = props.booking.confirmation.selectable
-    createDeclineDrafts.value = props.booking.competingInquiries.length > 0
+    createDeclineDrafts.value = canCreateDeclineDrafts.value
     submitting.value = false
     requestError.value = null
     result.value = null
@@ -105,16 +79,24 @@ watch(
 
 const formattedDate = computed(() => (props.booking.primaryDate ? shortDate(props.booking.primaryDate) : null))
 
-const hasRetryableFailure = computed(() => {
-  if (!result.value) return false
-  return result.value.steps.confirmation.status === 'failed' && result.value.steps.confirmation.retryable
-})
-
 const depositHint = computed(() => {
   const { reason } = props.booking.deposit
   if (reason === 'no_deposit_rule') return t('bookingFlow.stepDepositNoRule')
   if (reason === 'missing_invoice_data') return t('bookingFlow.stepDepositMissingData')
   if (reason === 'already_billed') return t('bookingFlow.stepDepositAlreadyBilled')
+  if (reason === 'recipient_erased') return t('bookingFlow.stepDepositRecipientErased')
+  if (reason === 'no_primary_contact') return t('bookingFlow.stepDepositNoPrimaryContact')
+  return null
+})
+
+const depositSettingsLink = computed(() => {
+  if (!props.canManageSettings) return null
+  if (props.booking.deposit.reason === 'missing_invoice_data') {
+    return { href: '/einstellungen/allgemein', label: t('bookingFlow.stepDepositProfileSettingsLink') }
+  }
+  if (props.booking.deposit.reason === 'no_deposit_rule') {
+    return { href: '/einstellungen/zahlung', label: t('bookingFlow.stepDepositSettingsLink') }
+  }
   return null
 })
 
@@ -126,20 +108,6 @@ function conflictLine(conflict: App.Crm.Data.DateConflictData): string {
     return t('lead.dateConflictAbsence', { label: conflict.label ?? '' })
   }
   return [conflict.projectName, conflict.venue].filter(Boolean).join(', ')
-}
-
-function statusTone(status: string): 'success' | 'neutral' | 'warn' | 'danger' {
-  if (status === 'done') return 'success'
-  if (status === 'failed') return 'danger'
-  if (status === 'blocked') return 'warn'
-  return 'neutral'
-}
-
-function statusLabel(status: string): string {
-  if (status === 'done') return t('bookingFlow.statusDone')
-  if (status === 'failed') return t('bookingFlow.statusFailed')
-  if (status === 'blocked') return t('bookingFlow.statusBlocked')
-  return t('bookingFlow.statusSkipped')
 }
 
 async function submit() {
@@ -156,9 +124,10 @@ async function submit() {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
+        quote_id: props.booking.quoteId,
         create_deposit: props.booking.deposit.selectable && createDeposit.value,
         send_confirmation: props.booking.confirmation.selectable && sendConfirmation.value,
-        create_decline_drafts: props.booking.competingInquiries.length > 0 && createDeclineDrafts.value,
+        create_decline_drafts: canCreateDeclineDrafts.value && createDeclineDrafts.value,
       }),
     })
 
@@ -240,118 +209,12 @@ async function submit() {
       <AlertTitle>{{ requestError }}</AlertTitle>
     </Alert>
 
-    <template v-if="result">
-      <div class="mt-4 flex flex-col gap-2">
-        <div
-          data-result-step="calendar"
-          :data-status="result.steps.calendar.status"
-          class="flex items-center justify-between gap-4 border-b border-rule py-2"
-        >
-          <div>
-            <div class="text-body font-semibold text-foreground">{{ $t('bookingFlow.stepCalendar') }}</div>
-            <div class="text-small text-muted-foreground">
-              {{ formattedDate ? $t('bookingFlow.stepCalendarDate', { date: formattedDate }) : $t('bookingFlow.stepCalendarNoDate') }}
-            </div>
-          </div>
-          <Chip :tone="statusTone(result.steps.calendar.status)">
-            {{ statusLabel(result.steps.calendar.status) }}
-          </Chip>
-        </div>
-
-        <div
-          data-result-step="deposit"
-          :data-status="result.steps.deposit.status"
-          class="flex items-center justify-between gap-4 border-b border-rule py-2"
-        >
-          <div>
-            <div class="text-body font-semibold text-foreground">{{ $t('bookingFlow.stepDeposit') }}</div>
-            <div v-if="result.steps.deposit.invoiceNumber" class="text-small text-muted-foreground">
-              {{ result.steps.deposit.invoiceNumber }}
-              <template v-if="result.steps.deposit.amount !== null">
-                · {{ formatEuros(result.steps.deposit.amount) }}
-              </template>
-            </div>
-            <div v-else-if="result.steps.deposit.message" class="text-small text-muted-foreground">
-              {{ result.steps.deposit.message }}
-            </div>
-          </div>
-          <Chip :tone="statusTone(result.steps.deposit.status)">
-            {{ statusLabel(result.steps.deposit.status) }}
-          </Chip>
-        </div>
-
-        <div
-          data-result-step="confirmation"
-          :data-status="result.steps.confirmation.status"
-          class="flex items-center justify-between gap-4 border-b border-rule py-2"
-        >
-          <div>
-            <div class="text-body font-semibold text-foreground">{{ $t('bookingFlow.stepConfirmation') }}</div>
-            <div v-if="result.steps.confirmation.message" class="text-small text-destructive">
-              {{ result.steps.confirmation.message }}
-            </div>
-          </div>
-          <Chip :tone="statusTone(result.steps.confirmation.status)">
-            {{ statusLabel(result.steps.confirmation.status) }}
-          </Chip>
-        </div>
-
-        <div
-          data-result-step="declineDrafts"
-          :data-status="result.steps.declineDrafts.status"
-          class="flex items-center justify-between gap-4 py-2"
-        >
-          <div>
-            <div class="text-body font-semibold text-foreground">{{ $t('bookingFlow.stepDeclineDrafts') }}</div>
-            <div v-if="result.steps.declineDrafts.drafts.length > 0" class="text-small text-muted-foreground">
-              {{ result.steps.declineDrafts.drafts.map((d) => d.caseName).join(', ') }}
-            </div>
-          </div>
-          <Chip :tone="statusTone(result.steps.declineDrafts.status)">
-            {{ statusLabel(result.steps.declineDrafts.status) }}
-          </Chip>
-        </div>
-      </div>
-
-      <div class="mt-4 flex flex-wrap items-center gap-2">
-        <Button
-          v-if="hasRetryableFailure && canBook"
-          data-action="retry"
-          variant="default"
-          type="button"
-          :disabled="submitting"
-          @click="submit"
-        >
-          {{ submitting ? $t('bookingFlow.submitting') : $t('bookingFlow.retry') }}
-        </Button>
-
-        <Button
-          :as="Link"
-          :variant="hasRetryableFailure ? 'secondary' : 'default'"
-          :href="result.projectHref"
-        >
-          {{ $t('bookingFlow.openProject') }}
-        </Button>
-
-        <Button
-          v-if="result.steps.declineDrafts.drafts.length > 0"
-          :as="Link"
-          variant="secondary"
-          href="/posteingang/entwuerfe"
-        >
-          {{ $t('bookingFlow.openDrafts') }}
-        </Button>
-
-        <Button
-          v-if="result.contractRequired"
-          :as="Link"
-          variant="secondary"
-          :href="result.contractHref"
-        >
-          {{ $t('bookingFlow.openContract') }}
-        </Button>
-      </div>
-    </template>
+    <BookingResultPanel
+      v-if="result"
+      :result="result"
+      :can-book="canBook"
+      :show-project-link="true"
+    />
 
     <template v-else>
       <div class="mt-4 flex flex-col gap-4">
@@ -400,11 +263,11 @@ async function submit() {
             >
               <span>{{ depositHint }}</span>
               <Link
-                v-if="booking.deposit.reason === 'no_deposit_rule' || booking.deposit.reason === 'missing_invoice_data'"
-                href="/einstellungen/zahlung"
+                v-if="depositSettingsLink"
+                :href="depositSettingsLink.href"
                 class="text-ring underline underline-offset-2"
               >
-                {{ $t('bookingFlow.stepDepositSettingsLink') }}
+                {{ depositSettingsLink.label }}
               </Link>
             </div>
           </div>
@@ -436,22 +299,23 @@ async function submit() {
         <label
           v-if="booking.competingInquiries.length > 0"
           data-step="declineDrafts"
-          class="flex cursor-pointer items-start gap-4 border-b border-rule pb-4"
+          class="flex items-start gap-4 border-b border-rule pb-4"
+          :class="canCreateDeclineDrafts ? 'cursor-pointer' : 'opacity-70'"
         >
           <input
             v-model="createDeclineDrafts"
             data-option="create_decline_drafts"
             type="checkbox"
             class="mt-1 size-4 flex-none"
-            :disabled="!canBook || submitting"
+            :disabled="!canCreateDeclineDrafts || !canBook || submitting"
           />
           <div class="min-w-0 flex-1">
             <div class="text-body font-semibold text-foreground">{{ $t('bookingFlow.stepDeclineDrafts') }}</div>
             <div class="text-small text-muted-foreground">
-              {{ booking.competingInquiries.map((row) => row.name).join(', ') }}
+              {{ (canCreateDeclineDrafts ? mailableCompetitors : booking.competingInquiries).map((row) => row.name).join(', ') }}
             </div>
-            <div class="mt-1 text-small text-muted-foreground">
-              {{ $t('bookingFlow.stepDeclineDraftsHint') }}
+            <div v-if="!canCreateDeclineDrafts" class="mt-1 text-small text-due">
+              {{ $t('bookingFlow.stepDeclineDraftsNoEmail') }}
             </div>
           </div>
         </label>

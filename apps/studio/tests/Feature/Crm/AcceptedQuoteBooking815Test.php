@@ -49,10 +49,11 @@ use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Notifications\Notification as BaseNotification;
+use Illuminate\Queue\Events\JobQueued;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -697,7 +698,7 @@ it('815-PDF-ORDER: never sends deposit mail when PDF rendering fails, and sends 
     $mock = $this->mock(GotenbergClient::class);
     $mock->shouldReceive('htmlToPdf')->andReturnUsing(function () use (&$calls) {
         $calls++;
-        if ($calls <= 2) {
+        if ($calls === 1) {
             throw new RuntimeException('Gotenberg unavailable');
         }
 
@@ -1020,13 +1021,19 @@ it('815-F3-DEPOSIT-FAILED: marks failed deposit as retryable without sending Boo
     );
 
     $realIssueInvoice = app(IssueInvoice::class);
-    $this->app->instance(IssueInvoice::class, new class extends IssueInvoice
+    $failOnce = true;
+    $this->app->instance(IssueInvoice::class, new class($realIssueInvoice, $failOnce) extends IssueInvoice
     {
-        public function __construct() {}
+        public function __construct(private readonly IssueInvoice $real, private bool &$failOnce) {}
 
         public function __invoke(iterable|PaymentInstallment $installments, ?User $actor = null, array $texts = [], bool $dispatchRender = true): Invoice
         {
-            throw new RuntimeException('Transient numbering failure');
+            if ($this->failOnce) {
+                $this->failOnce = false;
+                throw new RuntimeException('Transient numbering failure');
+            }
+
+            return ($this->real)($installments, $actor, $texts, $dispatchRender);
         }
     });
 
@@ -1048,9 +1055,7 @@ it('815-F3-DEPOSIT-FAILED: marks failed deposit as retryable without sending Boo
     Notification::assertNothingSent();
     expect(AuditLog::query()->where('case_id', $case->id)->where('event', 'project.booking_confirmation_sent')->exists())->toBeFalse();
 
-    // Restore real IssueInvoice and retry.
-    $this->app->instance(IssueInvoice::class, $realIssueInvoice);
-
+    // Retry delegates to real IssueInvoice.
     $retry = $this->actingAs($admin, 'staff')
         ->postJson("/anfragen/{$case->public_id}/buchen", [
             'quote_id' => $quote->public_id,
@@ -1159,13 +1164,19 @@ it('815-F7A-DECLINE-FAIL: catches Step 4 exception as retryable partial failure 
     [$competitor] = competingInquiry815(shootDate: '2027-06-12');
 
     $realDeclines = app(DraftCompetingInquiryDeclines::class);
-    $this->app->instance(DraftCompetingInquiryDeclines::class, new class extends DraftCompetingInquiryDeclines
+    $failOnce = true;
+    $this->app->instance(DraftCompetingInquiryDeclines::class, new class($realDeclines, $failOnce) extends DraftCompetingInquiryDeclines
     {
-        public function __construct() {}
+        public function __construct(private readonly DraftCompetingInquiryDeclines $real, private bool &$failOnce) {}
 
         public function __invoke(ClientCase $bookedCase): array
         {
-            throw new RuntimeException('Draft store unavailable');
+            if ($this->failOnce) {
+                $this->failOnce = false;
+                throw new RuntimeException('Draft store unavailable');
+            }
+
+            return ($this->real)($bookedCase);
         }
     });
 
@@ -1187,9 +1198,7 @@ it('815-F7A-DECLINE-FAIL: catches Step 4 exception as retryable partial failure 
 
     expect(AutomationRun::query()->whereMorphedTo('anchorable', $competitor)->count())->toBe(0);
 
-    // Restore real action and retry -> creates the draft without duplicating earlier steps.
-    $this->app->instance(DraftCompetingInquiryDeclines::class, $realDeclines);
-
+    // Retry delegates to real action -> creates the draft without duplicating earlier steps.
     $retry = $this->actingAs($admin, 'staff')
         ->postJson("/anfragen/{$case->public_id}/buchen", [
             'quote_id' => $quote->public_id,
@@ -1298,7 +1307,7 @@ it('815-F7C-DSGVO: marks deposit unselectable and blocked for DSGVO-erased prima
     expect(collect($export['automation_runs'])->pluck('status')->all())->toContain(AutomationRunStatus::AwaitingApproval->value);
 
     app(EraseContactDsgvo::class)($competitorContact, $admin);
-    expect($draft->fresh()->status)->toBe(AutomationRunStatus::Cancelled);
+    expect($draft->fresh())->toBeNull();
 });
 
 it('815-F7D-QUOTE-AND-REDIS: requires matching accepted quote_id and renders PDF only once under QUEUE_CONNECTION=redis', function () {
@@ -1342,7 +1351,12 @@ it('815-F7D-QUOTE-AND-REDIS: requires matching accepted quote_id and renders PDF
 
     // 3. Under redis queue + send_confirmation=true: RenderInvoiceJob is NOT doubly queued and Gotenberg runs once.
     config(['queue.default' => 'redis']);
-    Queue::fake([RenderInvoiceJob::class]);
+    $queuedRenderJobs = 0;
+    Event::listen(JobQueued::class, function (JobQueued $event) use (&$queuedRenderJobs): void {
+        if ($event->job instanceof RenderInvoiceJob) {
+            $queuedRenderJobs++;
+        }
+    });
 
     $gotenbergCalls = 0;
     $this->mock(GotenbergClient::class)
@@ -1364,8 +1378,8 @@ it('815-F7D-QUOTE-AND-REDIS: requires matching accepted quote_id and renders PDF
         ->assertJsonPath('steps.deposit.status', 'done')
         ->assertJsonPath('steps.confirmation.status', 'done');
 
-    Queue::assertNotPushed(RenderInvoiceJob::class);
-    expect($gotenbergCalls)->toBe(1);
+    expect($queuedRenderJobs)->toBe(0)
+        ->and($gotenbergCalls)->toBe(1);
     Notification::assertSentToTimes($contact, InvoiceSent::class, 1);
 
     // 4. Under redis queue + send_confirmation=false: RenderInvoiceJob IS queued asynchronously once.
@@ -1389,8 +1403,8 @@ it('815-F7D-QUOTE-AND-REDIS: requires matching accepted quote_id and renders PDF
         ->assertOk()
         ->assertJsonPath('steps.deposit.status', 'done');
 
-    Queue::assertPushed(RenderInvoiceJob::class, 1);
-    expect($gotenbergCalls)->toBe(1);
+    expect($queuedRenderJobs)->toBe(1)
+        ->and($gotenbergCalls)->toBe(1);
 });
 
 it('815-CLOSED: forbids booking a closed inquiry via /anfragen/{case}/buchen', function () {

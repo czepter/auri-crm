@@ -43,14 +43,7 @@ class ReadBookingPreview
             return null;
         }
 
-        $dates = $case->shoots()
-            ->uncancelled()
-            ->whereNotNull('date')
-            ->pluck('date')
-            ->map(fn ($date) => $date->format('Y-m-d'))
-            ->unique()
-            ->values()
-            ->all();
+        $dates = $this->declines->bookedDatesOf($case);
 
         $bookedConflicts = collect($this->availability->forDates($dates, $case))
             ->flatten(1)
@@ -60,7 +53,7 @@ class ReadBookingPreview
             ->all();
 
         $competitors = $this->declines->competitorsFor($case)
-            ->map(function (ClientCase $competitor): array {
+            ->map(function (ClientCase $competitor) use ($dates): array {
                 $primary = $competitor->primaryContact();
                 $hasEmail = ($primary !== null && $primary->dsgvo_erased_at === null && filled($primary->email))
                     || $competitor->clientContacts()
@@ -68,18 +61,20 @@ class ReadBookingPreview
                         ->whereNotNull('contacts.email')
                         ->get()
                         ->contains(fn ($contact) => filled($contact->email));
+                $collidingDate = $this->declines->collidingDateFor($competitor, $dates)
+                    ?? $competitor->primaryShoot?->date;
 
                 return [
                     'id' => $competitor->public_id,
                     'name' => $competitor->name,
-                    'date' => $competitor->primaryShoot?->date?->format('Y-m-d'),
+                    'date' => $collidingDate?->format('Y-m-d'),
                     'hasEmail' => $hasEmail,
                 ];
             })
             ->values()
             ->all();
 
-        $deposit = $this->depositPreview($quote);
+        $deposit = $this->depositPreview($quote, $case);
         $recipient = MailRecipient::primaryOf($case, InvoiceSent::class);
         $contractRequired = StudioSettings::current()->contractMode() === ContractMode::Always
             && ! $case->contracts()->whereHas('signature')->exists();
@@ -105,7 +100,7 @@ class ReadBookingPreview
     }
 
     /** @return array<string, mixed> */
-    private function depositPreview(Quote $quote): array
+    private function depositPreview(Quote $quote, ClientCase $case): array
     {
         $gross = $quote->gross();
         $open = QuoteLines::openGross($quote);
@@ -126,6 +121,13 @@ class ReadBookingPreview
             ];
         }
 
+        $primary = $case->primaryContact();
+        $recipientReason = match (true) {
+            $primary === null => 'no_primary_contact',
+            $primary->isDsgvoErased() => 'recipient_erased',
+            default => null,
+        };
+
         if ($quote->paymentStages->isNotEmpty() && $open > 0) {
             $split = PaymentStageSplitter::split($open, $quote->paymentStages);
             $amount = $split[0]['amount'] ?? null;
@@ -134,9 +136,15 @@ class ReadBookingPreview
                 fn (array $row) => ['label' => $row['label'], 'amount' => $row['amount']],
                 $split,
             );
+            $reason = match (true) {
+                $recipientReason !== null => $recipientReason,
+                $missing !== [] => 'missing_invoice_data',
+                ($amount ?? 0) <= 0 => 'no_deposit_rule',
+                default => null,
+            };
 
             return [
-                'selectable' => $missing === [] && ($amount ?? 0) > 0,
+                'selectable' => $reason === null,
                 'source' => 'stages',
                 'percentage' => null,
                 'amount' => $amount,
@@ -144,7 +152,7 @@ class ReadBookingPreview
                 'installments' => $installments,
                 'alreadyBilled' => false,
                 'missingInvoiceData' => $missing,
-                'reason' => $missing !== [] ? 'missing_invoice_data' : (($amount ?? 0) <= 0 ? 'no_deposit_rule' : null),
+                'reason' => $reason,
             ];
         }
 
@@ -161,9 +169,15 @@ class ReadBookingPreview
                     ['label' => 'Restbetrag', 'amount' => $rest],
                 ]
                 : [['label' => 'Anzahlung', 'amount' => $amount]];
+            $reason = match (true) {
+                $recipientReason !== null => $recipientReason,
+                $missing !== [] => 'missing_invoice_data',
+                $amount <= 0 => 'no_deposit_rule',
+                default => null,
+            };
 
             return [
-                'selectable' => $missing === [] && $amount > 0,
+                'selectable' => $reason === null,
                 'source' => 'studio_percentage',
                 'percentage' => $studioBps,
                 'amount' => $amount,
@@ -171,7 +185,7 @@ class ReadBookingPreview
                 'installments' => $installments,
                 'alreadyBilled' => false,
                 'missingInvoiceData' => $missing,
-                'reason' => $missing !== [] ? 'missing_invoice_data' : ($amount <= 0 ? 'no_deposit_rule' : null),
+                'reason' => $reason,
             ];
         }
 

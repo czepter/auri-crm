@@ -14,5 +14,9 @@ return [
     'inquiryChanged' => 'In der Zwischenzeit gab es eine neue Nachricht. Bitte prüfe den Verlauf.',
     'replyDeliveryFailed' => 'Die Antwort konnte nicht gesendet werden. Bitte versuche es erneut.',
     'bookingConfirmationFailed' => 'Die Bestätigung konnte nicht gesendet werden. Bitte versuche es erneut.',
+    'bookingConfirmationWaitingForDeposit' => 'Wartet auf Anzahlungsrechnung.',
+    'bookingDeclineDraftsFailed' => 'Absage-Entwürfe konnten nicht angelegt werden.',
+    'bookingQuoteRequired' => 'Kein angenommenes Angebot vorhanden.',
+    'bookingQuoteMismatch' => 'Das gewählte Angebot ist nicht mehr das angenommene Angebot.',
     'declineDefaultReason' => 'Termin vergeben',
 ];

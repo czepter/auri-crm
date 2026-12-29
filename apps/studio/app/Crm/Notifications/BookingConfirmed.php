@@ -4,11 +4,13 @@ namespace App\Crm\Notifications;
 
 use App\Concerns\AppliesStudioMailIdentity;
 use App\Crm\Concerns\WritesComposedMail;
-use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Documents\Enums\DocumentTemplateType;
+use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\DocumentMergeData;
-use App\Documents\Support\MailDefaults;
+use App\Documents\Support\MergeFieldResolver;
+use App\Documents\Support\PlainTextBody;
 use App\Models\StudioSettings;
 use App\Notifications\Contracts\Transactional;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -22,7 +24,6 @@ class BookingConfirmed extends Notification implements Transactional
     public function __construct(
         private readonly ClientCase $case,
         private readonly Contact $recipient,
-        private readonly ?IssuedDeepLink $link = null,
     ) {}
 
     /** @return list<string> */
@@ -33,16 +34,11 @@ class BookingConfirmed extends Notification implements Transactional
 
     public function toMail(object $notifiable): MailMessage
     {
-        $data = app(DocumentMergeData::class)->forCase($this->case);
-        $default = MailDefaults::resolve('booking_confirmed', $data);
-        $subject = $default['subject'] ?? "Buchungsbestätigung: {$this->case->name}";
-        $body = $default['message'] ?? $this->defaultBody();
+        [$subject, $body] = $this->resolveContent();
 
         $message = $this->composedMail($subject, $body);
 
-        if ($this->link !== null) {
-            $message->action('Projekt ansehen', $this->link->url)->line($this->link->validityLine());
-        } elseif ($this->case->portal_visible) {
+        if ($this->case->portal_visible) {
             $message->action(
                 'Projekt ansehen',
                 rtrim((string) config('portal.url'), '/')."/projekte/{$this->case->public_id}",
@@ -50,6 +46,30 @@ class BookingConfirmed extends Notification implements Transactional
         }
 
         return $this->appendStudioMailIdentity($message);
+    }
+
+    /** @return array{0: string, 1: string} */
+    private function resolveContent(): array
+    {
+        $fallbackSubject = "Buchungsbestätigung: {$this->case->name}";
+        $template = DocumentTemplate::query()
+            ->current()
+            ->ofType(DocumentTemplateType::Mail)
+            ->whereRaw('lower(name) = ?', ['buchung bestätigt'])
+            ->orderBy('id')
+            ->first();
+
+        if ($template !== null) {
+            $data = app(DocumentMergeData::class)->forCase($this->case);
+            $subject = MergeFieldResolver::resolve($template->subject ?? $fallbackSubject, $data);
+            $body = PlainTextBody::fromHtml(MergeFieldResolver::resolve($template->body, $data));
+
+            if (filled(trim($subject)) && filled(trim($body))) {
+                return [$subject, $body];
+            }
+        }
+
+        return [$fallbackSubject, $this->defaultBody()];
     }
 
     private function defaultBody(): string
