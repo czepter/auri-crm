@@ -171,6 +171,7 @@ class ExportContactDsgvoData
                 ->with('case')
                 ->orderBy('id')
                 ->get()
+                ->filter(fn (InvoiceDraft $draft) => $this->invoiceDraftBelongsToContact($draft, $contact, $normalizedEmail))
                 ->map(fn (InvoiceDraft $draft) => [
                     'id' => $draft->public_id,
                     'project' => $draft->case?->public_id,
@@ -187,7 +188,7 @@ class ExportContactDsgvoData
                     ])->all(),
                     'created_at' => $draft->created_at?->toIso8601String(),
                     'updated_at' => $draft->updated_at?->toIso8601String(),
-                ])->all(),
+                ])->values()->all(),
             'credit_note_drafts' => CreditNoteDraft::query()
                 ->whereHas('invoice', fn ($invoice) => $invoice
                     ->where('contact_id', $contact->id)
@@ -636,6 +637,39 @@ class ExportContactDsgvoData
                     'created_at' => $log->created_at?->toIso8601String(),
                 ])->all(),
         ];
+    }
+
+    private function invoiceDraftBelongsToContact(InvoiceDraft $draft, Contact $contact, ?string $normalizedEmail): bool
+    {
+        if ($draft->contact_id !== null) {
+            return $draft->contact_id === $contact->id;
+        }
+
+        $recipient = is_array($draft->payload['contact'] ?? null) ? $draft->payload['contact'] : [];
+        $recipientEmail = filled($recipient['email'] ?? null) ? mb_strtolower(trim((string) $recipient['email'])) : null;
+
+        if ($recipientEmail !== null) {
+            return $normalizedEmail !== null && $recipientEmail === $normalizedEmail;
+        }
+
+        $recipientName = filled($recipient['name'] ?? null) ? mb_strtolower(trim((string) $recipient['name'])) : null;
+        $contactName = filled($contact->name) ? mb_strtolower(trim($contact->name)) : null;
+
+        if ($recipientName !== null) {
+            return $contactName !== null && $recipientName === $contactName;
+        }
+
+        foreach (['street', 'postcode', 'city'] as $field) {
+            if (filled($recipient[$field] ?? null)) {
+                $expected = filled($contact->{$field}) ? mb_strtolower(trim((string) $contact->{$field})) : null;
+
+                if ($expected === null || mb_strtolower(trim((string) $recipient[$field])) !== $expected) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /** @return list<string> The contact's public id and those of every contact merged into it, transitively. */
