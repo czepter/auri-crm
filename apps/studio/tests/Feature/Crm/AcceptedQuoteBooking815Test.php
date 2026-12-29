@@ -1,5 +1,6 @@
 <?php
 
+use App\Automation\Actions\DraftCompetingInquiryDeclines;
 use App\Automation\Actions\SeedWorkflowTemplates;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Enums\WorkflowMode;
@@ -8,34 +9,50 @@ use App\Automation\Models\AutomationRun;
 use App\Automation\Models\WorkflowDefinition;
 use App\Automation\Models\WorkflowRun;
 use App\Automation\Notifications\AutomationReminder;
+use App\Crm\Actions\BookCase;
+use App\Crm\Enums\BookedVia;
 use App\Crm\Enums\CaseContactRole;
+use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
 use App\Crm\Enums\ShootStatus;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
+use App\Crm\Notifications\BookingConfirmed;
 use App\Documents\Actions\SeedStarterTemplates;
 use App\Documents\Support\StarterTemplateCatalog;
+use App\Enums\Capability;
 use App\Enums\ContractMode;
 use App\Enums\StaffRole;
+use App\Integration\Models\ApiToken;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
+use App\Models\User;
 use App\Notifications\Transports\MailTransport;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Notifications\InvoiceSent;
+use App\Payments\Support\InvoicePaymentRule;
+use App\Privacy\Actions\EraseContactDsgvo;
+use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuotePaymentStage;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\GotenbergClient;
+use App\Support\LiveUpdate;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Notifications\Notification as BaseNotification;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -814,4 +831,631 @@ it('815-CONFLICT-PREVIEW: surfaces an already-booked day and competing inquiries
         ->and($props['booking']['alreadyBookedConflicts'][0]['projectId'])->toBe($bookedProject->public_id)
         ->and($props['booking']['competingInquiries'])->toHaveCount(1)
         ->and($props['booking']['competingInquiries'][0]['id'])->toBe($competitor->public_id);
+});
+
+// ---------- Review 815: Blocker / Hoch / Mittel + Nachbarfälle ----------
+
+it('815-F2-MERCURE: preserves partial booking failure and retry options on /auftraege/{case} after Mercure live-reload redirect and non-JSON submit', function () {
+    config([
+        'services.mercure.url' => 'http://hub/.well-known/mercure',
+        'services.mercure.publisher_key' => 'publisher-key',
+        'services.mercure.subscriber_key' => 'subscriber-key',
+        'services.mercure.public_url' => '/hub',
+    ]);
+    Http::fake(['http://hub/.well-known/mercure' => Http::response('ok', 200)]);
+
+    $admin = staffMember(StaffRole::Admin);
+    [$case, $contact, $quote] = acceptedInquiry815(
+        netCents: 200_000,
+        vatRate: 0,
+        stages: [
+            ['percent' => 30, 'label' => 'Anzahlung'],
+            ['percent' => 70, 'label' => 'Restbetrag'],
+        ],
+    );
+
+    $attempts = 0;
+    $this->app->instance(MailTransport::class, new class($attempts) extends MailTransport
+    {
+        public function __construct(private int &$attempts) {}
+
+        public function sendNow(mixed $notifiable, BaseNotification $notification): void
+        {
+            $this->attempts++;
+            if ($this->attempts === 1) {
+                throw new RuntimeException('SMTP timeout');
+            }
+        }
+    });
+
+    // Step 3 fails during JSON submit while Mercure is active.
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ])
+        ->assertOk()
+        ->assertJsonPath('steps.confirmation.status', 'failed')
+        ->assertJsonPath('steps.confirmation.retryable', true)
+        ->assertJsonPath('options.quote_id', $quote->public_id)
+        ->assertJsonPath('options.create_deposit', true)
+        ->assertJsonPath('options.send_confirmation', true)
+        ->assertJsonPath('options.create_decline_drafts', false);
+
+    Http::assertSent(fn (HttpRequest $req) => $req['topic'] === LiveUpdate::topic());
+
+    // Mercure triggers a reload of /anfragen/{case}, which redirects to /auftraege/{case}.
+    $this->actingAs($admin, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertRedirect("/auftraege/{$case->public_id}");
+
+    // On /auftraege/{case}, bookingResult MUST still carry the failed step + retry options.
+    $projectPage = $this->actingAs($admin, 'staff')
+        ->get("/auftraege/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page');
+
+    expect($projectPage['props']['bookingResult'])->not->toBeNull()
+        ->and($projectPage['props']['bookingResult']['steps']['calendar']['status'])->toBe('done')
+        ->and($projectPage['props']['bookingResult']['steps']['deposit']['status'])->toBe('done')
+        ->and($projectPage['props']['bookingResult']['steps']['confirmation']['status'])->toBe('failed')
+        ->and($projectPage['props']['bookingResult']['steps']['confirmation']['retryable'])->toBeTrue()
+        ->and($projectPage['props']['bookingResult']['options']['create_deposit'])->toBeTrue()
+        ->and($projectPage['props']['bookingResult']['options']['send_confirmation'])->toBeTrue();
+
+    // Retry succeeds -> clears persisted partial-error state on subsequent page load.
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", $projectPage['props']['bookingResult']['options'])
+        ->assertOk()
+        ->assertJsonPath('steps.confirmation.status', 'done');
+
+    $afterRetry = $this->actingAs($admin, 'staff')
+        ->get("/auftraege/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page');
+
+    expect($afterRetry['props']['bookingResult'])->toBeNull();
+
+    // Non-JSON form POST redirects to /auftraege/{case} and exposes flashed bookingResult.
+    [$formCase, , $formQuote] = acceptedInquiry815(netCents: 150_000, vatRate: 0, name: 'Formular-Buchung');
+    $this->actingAs($admin, 'staff')
+        ->post("/anfragen/{$formCase->public_id}/buchen", [
+            'quote_id' => $formQuote->public_id,
+            'create_deposit' => false,
+            'send_confirmation' => false,
+            'create_decline_drafts' => false,
+        ])
+        ->assertRedirect("/auftraege/{$formCase->public_id}");
+
+    $formProject = $this->actingAs($admin, 'staff')
+        ->get("/auftraege/{$formCase->public_id}")
+        ->assertOk()
+        ->viewData('page');
+
+    expect($formProject['props']['bookingResult']['steps']['calendar']['status'])->toBe('done');
+});
+
+it('815-F3-DEPOSIT-BLOCKED: does not send BookingConfirmed when requested deposit is blocked by missing invoice data, and sends InvoiceSent after fixing settings', function () {
+    Notification::fake();
+    StudioSettings::query()->update(['bank_iban' => null, 'tax_number' => null, 'vat_id' => null]);
+    Cache::store('redis')->flush();
+    StudioSettings::forgetCurrent();
+
+    $admin = staffMember(StaffRole::Admin);
+    [$case, $contact, $quote] = acceptedInquiry815(
+        netCents: 200_000,
+        vatRate: 0,
+        stages: [
+            ['percent' => 30, 'label' => 'Anzahlung'],
+            ['percent' => 70, 'label' => 'Restbetrag'],
+        ],
+    );
+
+    $first = $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ]);
+
+    $first->assertOk()
+        ->assertJsonPath('steps.calendar.status', 'done')
+        ->assertJsonPath('steps.deposit.status', 'blocked')
+        ->assertJsonPath('steps.deposit.reason', 'missing_invoice_data')
+        ->assertJsonPath('steps.deposit.retryable', false)
+        ->assertJsonPath('steps.confirmation.status', 'blocked')
+        ->assertJsonPath('steps.confirmation.reason', 'deposit_blocked');
+
+    Notification::assertNothingSent();
+    expect(AuditLog::query()->where('case_id', $case->id)->where('event', 'project.booking_confirmation_sent')->exists())->toBeFalse();
+
+    // Admin completes invoice profile settings and retries.
+    StudioSettings::query()->update([
+        'bank_iban' => 'DE89370400440532013000',
+        'tax_number' => '22/123/45678',
+    ]);
+    Cache::store('redis')->flush();
+    StudioSettings::forgetCurrent();
+
+    $retry = $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ]);
+
+    $retry->assertOk()
+        ->assertJsonPath('steps.calendar.alreadyDone', true)
+        ->assertJsonPath('steps.deposit.status', 'done')
+        ->assertJsonPath('steps.deposit.alreadyDone', false)
+        ->assertJsonPath('steps.confirmation.status', 'done')
+        ->assertJsonPath('steps.confirmation.alreadyDone', false);
+
+    $invoice = Invoice::query()->where('case_id', $case->id)->sole();
+    expect($invoice->sent_at)->not->toBeNull();
+
+    Notification::assertSentTo($contact, InvoiceSent::class, function (InvoiceSent $mail) use ($contact) {
+        $message = $mail->toMail($contact);
+
+        return count($message->rawAttachments) === 1
+            && $message->rawAttachments[0]['data'] === '%PDF-1.4-test-invoice';
+    });
+    Notification::assertNotSentTo($contact, BookingConfirmed::class);
+});
+
+it('815-F3-DEPOSIT-FAILED: marks failed deposit as retryable without sending BookingConfirmed, and sends InvoiceSent on retry', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [$case, $contact, $quote] = acceptedInquiry815(
+        netCents: 200_000,
+        vatRate: 0,
+        stages: [
+            ['percent' => 30, 'label' => 'Anzahlung'],
+            ['percent' => 70, 'label' => 'Restbetrag'],
+        ],
+    );
+
+    $realIssueInvoice = app(IssueInvoice::class);
+    $this->app->instance(IssueInvoice::class, new class extends IssueInvoice
+    {
+        public function __construct() {}
+
+        public function __invoke(iterable|PaymentInstallment $installments, ?User $actor = null, array $texts = [], bool $dispatchRender = true): Invoice
+        {
+            throw new RuntimeException('Transient numbering failure');
+        }
+    });
+
+    $first = $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ]);
+
+    $first->assertOk()
+        ->assertJsonPath('steps.calendar.status', 'done')
+        ->assertJsonPath('steps.deposit.status', 'failed')
+        ->assertJsonPath('steps.deposit.retryable', true)
+        ->assertJsonPath('steps.confirmation.status', 'blocked')
+        ->assertJsonPath('steps.confirmation.reason', 'deposit_failed');
+
+    Notification::assertNothingSent();
+    expect(AuditLog::query()->where('case_id', $case->id)->where('event', 'project.booking_confirmation_sent')->exists())->toBeFalse();
+
+    // Restore real IssueInvoice and retry.
+    $this->app->instance(IssueInvoice::class, $realIssueInvoice);
+
+    $retry = $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ]);
+
+    $retry->assertOk()
+        ->assertJsonPath('steps.deposit.status', 'done')
+        ->assertJsonPath('steps.confirmation.status', 'done');
+
+    $invoice = Invoice::query()->where('case_id', $case->id)->sole();
+    expect($invoice->sent_at)->not->toBeNull();
+    Notification::assertSentToTimes($contact, InvoiceSent::class, 1);
+    Notification::assertNotSentTo($contact, BookingConfirmed::class);
+});
+
+it('815-F4-TOMAIL: executes BookingConfirmed::toMail with starter template and fallback, executes InvoiceSent::toMail with real PDF attachment, and removes dead BookOnClientAcceptance', function () {
+    expect(class_exists('App\\Crm\\Actions\\BookOnClientAcceptance'))->toBeFalse();
+
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    // 1. BookingConfirmed without starter template (fallback) + portal_visible = true
+    [$caseFallback, $contactFallback, $quoteFallback] = acceptedInquiry815(netCents: 200_000, vatRate: 0, name: 'Hochzeit Fallback');
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$caseFallback->public_id}/buchen", [
+            'quote_id' => $quoteFallback->public_id,
+            'create_deposit' => false,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ])
+        ->assertOk()
+        ->assertJsonPath('steps.confirmation.status', 'done');
+
+    Notification::assertSentTo($contactFallback, BookingConfirmed::class, function (BookingConfirmed $mail) use ($contactFallback, $caseFallback) {
+        $message = $mail->toMail($contactFallback);
+        $html = (string) $message->render();
+
+        return $message->subject === "Buchungsbestätigung: {$caseFallback->name}"
+            && str_contains($html, '12.06.2027')
+            && str_contains($html, $caseFallback->name)
+            && str_contains($html, "/projekte/{$caseFallback->public_id}");
+    });
+
+    // 2. BookingConfirmed with seeded starter template "Buchung bestätigt"
+    app(SeedStarterTemplates::class)(StarterTemplateCatalog::onboardingDefaults(), $admin, 'informal');
+    [$caseTemplate, $contactTemplate, $quoteTemplate] = acceptedInquiry815(netCents: 200_000, vatRate: 0, name: 'Hochzeit Vorlage');
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$caseTemplate->public_id}/buchen", [
+            'quote_id' => $quoteTemplate->public_id,
+            'create_deposit' => false,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ])
+        ->assertOk()
+        ->assertJsonPath('steps.confirmation.status', 'done');
+
+    Notification::assertSentTo($contactTemplate, BookingConfirmed::class, function (BookingConfirmed $mail) use ($contactTemplate, $caseTemplate) {
+        $message = $mail->toMail($contactTemplate);
+        $html = (string) $message->render();
+
+        return str_contains($html, 'Vorher melde ich mich rechtzeitig zur Abstimmung.')
+            && str_contains($html, $caseTemplate->name);
+    });
+
+    // 3. InvoiceSent real toMail() attaches the rendered PDF bytes
+    [$caseInvoice, $contactInvoice, $quoteInvoice] = acceptedInquiry815(
+        netCents: 200_000,
+        vatRate: 0,
+        stages: [
+            ['percent' => 30, 'label' => 'Anzahlung'],
+            ['percent' => 70, 'label' => 'Restbetrag'],
+        ],
+        name: 'Hochzeit PDF-Mail',
+    );
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$caseInvoice->public_id}/buchen", [
+            'quote_id' => $quoteInvoice->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ])
+        ->assertOk()
+        ->assertJsonPath('steps.confirmation.status', 'done');
+
+    Notification::assertSentTo($contactInvoice, InvoiceSent::class, function (InvoiceSent $mail) use ($contactInvoice) {
+        $message = $mail->toMail($contactInvoice);
+        $html = (string) $message->render();
+
+        return count($message->rawAttachments) === 1
+            && $message->rawAttachments[0]['data'] === '%PDF-1.4-test-invoice'
+            && str_ends_with($message->rawAttachments[0]['name'], '.pdf')
+            && str_contains($html, '600,00');
+    });
+});
+
+it('815-F7A-DECLINE-FAIL: catches Step 4 exception as retryable partial failure instead of HTTP 500 and creates draft on retry', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [$case, , $quote] = acceptedInquiry815(netCents: 200_000, vatRate: 0, shootDate: '2027-06-12');
+    [$competitor] = competingInquiry815(shootDate: '2027-06-12');
+
+    $realDeclines = app(DraftCompetingInquiryDeclines::class);
+    $this->app->instance(DraftCompetingInquiryDeclines::class, new class extends DraftCompetingInquiryDeclines
+    {
+        public function __construct() {}
+
+        public function __invoke(ClientCase $bookedCase): array
+        {
+            throw new RuntimeException('Draft store unavailable');
+        }
+    });
+
+    $first = $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => true,
+        ]);
+
+    $first->assertOk()
+        ->assertJsonPath('booked', true)
+        ->assertJsonPath('steps.calendar.status', 'done')
+        ->assertJsonPath('steps.deposit.status', 'done')
+        ->assertJsonPath('steps.confirmation.status', 'done')
+        ->assertJsonPath('steps.declineDrafts.status', 'failed')
+        ->assertJsonPath('steps.declineDrafts.retryable', true);
+
+    expect(AutomationRun::query()->whereMorphedTo('anchorable', $competitor)->count())->toBe(0);
+
+    // Restore real action and retry -> creates the draft without duplicating earlier steps.
+    $this->app->instance(DraftCompetingInquiryDeclines::class, $realDeclines);
+
+    $retry = $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => true,
+        ]);
+
+    $retry->assertOk()
+        ->assertJsonPath('steps.calendar.alreadyDone', true)
+        ->assertJsonPath('steps.deposit.alreadyDone', true)
+        ->assertJsonPath('steps.confirmation.alreadyDone', true)
+        ->assertJsonPath('steps.declineDrafts.status', 'done')
+        ->assertJsonPath('steps.declineDrafts.created', 1);
+
+    expect(Invoice::query()->where('case_id', $case->id)->count())->toBe(1)
+        ->and(AutomationRun::query()->whereMorphedTo('anchorable', $competitor)->count())->toBe(1);
+});
+
+it('815-F7B-SECONDARY-DATE: names the colliding secondary shoot date instead of the free primary date in preview and decline draft', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    app(SeedStarterTemplates::class)(StarterTemplateCatalog::onboardingDefaults(), $admin, 'informal');
+
+    [$case, , $quote] = acceptedInquiry815(netCents: 200_000, vatRate: 0, shootDate: '2027-06-12');
+    [$competitor] = competingInquiry815(shootDate: '2027-06-10', name: 'Zweitshooting-Konkurrenz');
+    // Secondary shoot collides on 2027-06-12 while primary shoot on 2027-06-10 is free.
+    Shoot::factory()->for($competitor, 'case')->create([
+        'date' => '2027-06-12',
+        'kind' => 'Standesamt',
+        'status' => ShootStatus::Requested->value,
+    ]);
+
+    $props = $this->actingAs($admin, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['booking']['competingInquiries'][0]['date'])->toBe('2027-06-12');
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => false,
+            'send_confirmation' => false,
+            'create_decline_drafts' => true,
+        ])
+        ->assertOk()
+        ->assertJsonPath('steps.declineDrafts.created', 1);
+
+    $draft = AutomationRun::query()->whereMorphedTo('anchorable', $competitor)->sole();
+    expect($draft->subject)->toContain('12.06.2027')
+        ->and($draft->subject)->not->toContain('10.06.2027')
+        ->and($draft->body)->toContain('12.06.2027')
+        ->and($draft->body)->not->toContain('10.06.2027');
+});
+
+it('815-F7C-DSGVO: marks deposit unselectable and blocked for DSGVO-erased primary contact, and covers decline drafts in DSGVO export and erasure', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [$case, $contact, $quote] = acceptedInquiry815(
+        netCents: 200_000,
+        vatRate: 0,
+        stages: [
+            ['percent' => 30, 'label' => 'Anzahlung'],
+            ['percent' => 70, 'label' => 'Restbetrag'],
+        ],
+        shootDate: '2027-09-18',
+    );
+    [$competitor, $competitorContact] = competingInquiry815(shootDate: '2027-09-18', name: 'DSGVO-Konkurrenz');
+
+    // Erase primary contact before booking.
+    $contact->forceFill(['dsgvo_erased_at' => now(), 'email' => null])->save();
+
+    $props = $this->actingAs($admin, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['booking']['deposit']['selectable'])->toBeFalse()
+        ->and($props['booking']['deposit']['reason'])->toBe('recipient_erased')
+        ->and($props['booking']['confirmation']['selectable'])->toBeFalse();
+
+    $response = $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => true,
+        ]);
+
+    $response->assertOk()
+        ->assertJsonPath('booked', true)
+        ->assertJsonPath('steps.calendar.status', 'done')
+        ->assertJsonPath('steps.deposit.status', 'blocked')
+        ->assertJsonPath('steps.deposit.reason', 'recipient_erased')
+        ->assertJsonPath('steps.deposit.retryable', false)
+        ->assertJsonPath('steps.confirmation.status', 'blocked')
+        ->assertJsonPath('steps.declineDrafts.created', 1);
+
+    expect(Invoice::query()->where('case_id', $case->id)->count())->toBe(0);
+
+    // DSGVO export & erasure of the competing inquiry's contact cover the decline draft.
+    $draft = AutomationRun::query()->whereMorphedTo('anchorable', $competitor)->sole();
+    $export = app(ExportContactDsgvoData::class)($competitorContact);
+    expect(collect($export['automation_runs'])->pluck('status')->all())->toContain(AutomationRunStatus::AwaitingApproval->value);
+
+    app(EraseContactDsgvo::class)($competitorContact, $admin);
+    expect($draft->fresh()->status)->toBe(AutomationRunStatus::Cancelled);
+});
+
+it('815-F7D-QUOTE-AND-REDIS: requires matching accepted quote_id and renders PDF only once under QUEUE_CONNECTION=redis', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    // 1. Inquiry without accepted quote is refused with 422.
+    $noQuoteCase = ClientCase::factory()->create(['name' => 'Ohne Angebot']);
+    $noQuoteContact = Contact::factory()->create(['email' => fake()->unique()->safeEmail()]);
+    $noQuoteCase->attachContact($noQuoteContact, CaseContactRole::Primary);
+    Lead::factory()->for($noQuoteCase, 'case')->atStage(LeadStage::New)->create();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$noQuoteCase->public_id}/buchen", [
+            'create_deposit' => false,
+            'send_confirmation' => false,
+            'create_decline_drafts' => false,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['quote_id']);
+
+    // 2. Mismatched quote_id is refused with 422.
+    [$case, $contact, $quote] = acceptedInquiry815(
+        netCents: 200_000,
+        vatRate: 0,
+        stages: [
+            ['percent' => 30, 'label' => 'Anzahlung'],
+            ['percent' => 70, 'label' => 'Restbetrag'],
+        ],
+    );
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => '000000000000000000000000',
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['quote_id']);
+
+    // 3. Under redis queue + send_confirmation=true: RenderInvoiceJob is NOT doubly queued and Gotenberg runs once.
+    config(['queue.default' => 'redis']);
+    Queue::fake([RenderInvoiceJob::class]);
+
+    $gotenbergCalls = 0;
+    $this->mock(GotenbergClient::class)
+        ->shouldReceive('htmlToPdf')
+        ->andReturnUsing(function () use (&$gotenbergCalls) {
+            $gotenbergCalls++;
+
+            return '%PDF-1.4-single-render';
+        });
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ])
+        ->assertOk()
+        ->assertJsonPath('steps.deposit.status', 'done')
+        ->assertJsonPath('steps.confirmation.status', 'done');
+
+    Queue::assertNotPushed(RenderInvoiceJob::class);
+    expect($gotenbergCalls)->toBe(1);
+    Notification::assertSentToTimes($contact, InvoiceSent::class, 1);
+
+    // 4. Under redis queue + send_confirmation=false: RenderInvoiceJob IS queued asynchronously once.
+    [$asyncCase, , $asyncQuote] = acceptedInquiry815(
+        netCents: 200_000,
+        vatRate: 0,
+        stages: [
+            ['percent' => 30, 'label' => 'Anzahlung'],
+            ['percent' => 70, 'label' => 'Restbetrag'],
+        ],
+        name: 'Async Render Fall',
+    );
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$asyncCase->public_id}/buchen", [
+            'quote_id' => $asyncQuote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => false,
+            'create_decline_drafts' => false,
+        ])
+        ->assertOk()
+        ->assertJsonPath('steps.deposit.status', 'done');
+
+    Queue::assertPushed(RenderInvoiceJob::class, 1);
+    expect($gotenbergCalls)->toBe(1);
+});
+
+it('815-CLOSED: forbids booking a closed inquiry via /anfragen/{case}/buchen', function () {
+    $admin = staffMember(StaffRole::Admin);
+    [$case, , $quote] = acceptedInquiry815(netCents: 200_000, vatRate: 0);
+    $case->forceFill(['closed_at' => now(), 'close_outcome' => LeadOutcome::Lost])->save();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => true,
+        ])
+        ->assertForbidden();
+
+    expect($case->fresh()->isBooked())->toBeFalse()
+        ->and(Invoice::query()->where('case_id', $case->id)->count())->toBe(0);
+});
+
+it('815-CONCURRENCY-AND-API: enforces book_project on API, handles concurrent booking cleanly, and produces Stripe-eligible deposit invoice', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [$case, $contact, $quote] = acceptedInquiry815(
+        netCents: 200_000,
+        vatRate: 0,
+        stages: [
+            ['percent' => 30, 'label' => 'Anzahlung'],
+            ['percent' => 70, 'label' => 'Restbetrag'],
+        ],
+    );
+
+    // 1. API token without book_project scope (e.g. Manager capabilities) is forbidden on POST /api/cases/{case}/book.
+    useSurface(Surface::API);
+    $managerToken = ApiToken::factory()->create([
+        'scopes' => array_map(fn (Capability $c) => $c->value, StaffRole::Manager->capabilities()),
+    ]);
+    $managerPlain = $managerToken->createToken($managerToken->name)->plainTextToken;
+
+    $this->withHeader('Authorization', "Bearer {$managerPlain}")
+        ->postJson("/api/cases/{$case->public_id}/book")
+        ->assertForbidden();
+
+    // 2. Concurrent booking via BookCase (e.g. API/second tab) right before /anfragen/{case}/buchen.
+    useSurface(Surface::ADMIN);
+    app(BookCase::class)($case, $admin, BookedVia::Manual);
+
+    $response = $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => true,
+            'send_confirmation' => true,
+            'create_decline_drafts' => false,
+        ]);
+
+    $response->assertOk()
+        ->assertJsonPath('booked', true)
+        ->assertJsonPath('steps.calendar.status', 'done')
+        ->assertJsonPath('steps.calendar.alreadyDone', true)
+        ->assertJsonPath('steps.deposit.status', 'done')
+        ->assertJsonPath('steps.confirmation.status', 'done');
+
+    $invoice = Invoice::query()->where('case_id', $case->id)->sole();
+    $depositInstallment = $invoice->installments()->sole();
+    expect(AuditLog::query()->where('event', 'project.booked')->where('case_id', $case->id)->count())->toBe(1)
+        ->and($case->fresh()->portal_visible)->toBeTrue()
+        ->and(InvoicePaymentRule::allowsStripeCheckout($depositInstallment->fresh(['invoice', 'plan'])))->toBeTrue();
 });

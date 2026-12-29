@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
+import BookingResultPanel from './BookingResultPanel.vue'
 import BookingWorkspace from './BookingWorkspace.vue'
 
 vi.mock('@inertiajs/vue3', async () => {
@@ -14,6 +15,7 @@ vi.mock('@inertiajs/vue3', async () => {
     }),
     router: {
       visit: vi.fn(),
+      reload: vi.fn(),
     },
   }
 })
@@ -87,12 +89,13 @@ function makeBooking(overrides: Partial<BookingPreview> = {}): BookingPreview {
 let container: HTMLElement
 let app: ReturnType<typeof createApp> | null = null
 
-function mountWorkspace(props: { canBook?: boolean; booking?: BookingPreview } = {}) {
+function mountWorkspace(props: { canBook?: boolean; canManageSettings?: boolean; booking?: BookingPreview } = {}) {
   const i18n = createI18n({ legacy: false, locale: 'de', messages: { de } })
   app = createApp(BookingWorkspace, {
     leadId: 'case-1',
     leadName: 'Hochzeit Anna & Ben',
     canBook: props.canBook ?? true,
+    canManageSettings: props.canManageSettings ?? (props.canBook ?? true),
     booking: props.booking ?? makeBooking(),
   })
   app.use(i18n)
@@ -291,6 +294,244 @@ describe('BookingWorkspace', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(container.querySelector('[data-result-step="confirmation"]')?.getAttribute('data-status')).toBe('done')
+    expect(container.querySelector('button[data-action="retry"]')).toBeNull()
+  })
+
+  it('links missing_invoice_data to /einstellungen/allgemein, no_deposit_rule to /einstellungen/zahlung, and hides settings links without manage_settings', async () => {
+    mountWorkspace({
+      canBook: true,
+      canManageSettings: true,
+      booking: makeBooking({
+        deposit: {
+          selectable: false,
+          source: 'stages',
+          percentage: null,
+          amount: 125000,
+          restAmount: 291500,
+          installments: [],
+          alreadyBilled: false,
+          missingInvoiceData: ['bank_iban', 'tax_number'],
+          reason: 'missing_invoice_data',
+        },
+      }),
+    })
+    await nextTick()
+
+    const profileLink = container.querySelector('[data-slot="deposit-hint"] a')
+    expect(profileLink?.getAttribute('href')).toBe('/einstellungen/allgemein')
+
+    app?.unmount()
+    mountWorkspace({
+      canBook: true,
+      canManageSettings: true,
+      booking: makeBooking({
+        deposit: {
+          selectable: false,
+          source: 'none',
+          percentage: null,
+          amount: null,
+          restAmount: null,
+          installments: [],
+          alreadyBilled: false,
+          missingInvoiceData: [],
+          reason: 'no_deposit_rule',
+        },
+      }),
+    })
+    await nextTick()
+
+    const paymentLink = container.querySelector('[data-slot="deposit-hint"] a')
+    expect(paymentLink?.getAttribute('href')).toBe('/einstellungen/zahlung')
+
+    app?.unmount()
+    mountWorkspace({
+      canBook: false,
+      canManageSettings: false,
+      booking: makeBooking({
+        deposit: {
+          selectable: false,
+          source: 'stages',
+          percentage: null,
+          amount: 125000,
+          restAmount: 291500,
+          installments: [],
+          alreadyBilled: false,
+          missingInvoiceData: ['bank_iban'],
+          reason: 'missing_invoice_data',
+        },
+      }),
+    })
+    await nextTick()
+
+    expect(container.querySelector('[data-slot="deposit-hint"] a')).toBeNull()
+  })
+
+  it('omits reassurance copy on decline drafts and disables decline checkbox when competitors have no email', async () => {
+    expect('stepDeclineDraftsHint' in (de.bookingFlow as Record<string, unknown>)).toBe(false)
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          caseId: 'case-1',
+          projectHref: '/auftraege/case-1',
+          booked: true,
+          contractRequired: false,
+          contractHref: '/auftraege/case-1/vertrag',
+          options: {
+            quote_id: 'quote-1',
+            create_deposit: true,
+            send_confirmation: true,
+            create_decline_drafts: false,
+          },
+          steps: {
+            calendar: { status: 'done', alreadyDone: false, date: '2027-06-12' },
+            deposit: {
+              status: 'done',
+              alreadyDone: false,
+              reason: null,
+              message: null,
+              retryable: false,
+              missingFields: [],
+              invoiceId: 'inv-1',
+              invoiceNumber: 'RE-2026-0001',
+              amount: 125000,
+              installments: [],
+            },
+            confirmation: { status: 'done', alreadyDone: false, reason: null, message: null, retryable: false },
+            declineDrafts: { status: 'skipped', alreadyDone: false, reason: 'deselected', message: null, retryable: false, created: 0, existing: 0, drafts: [] },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    mountWorkspace({
+      booking: makeBooking({
+        competingInquiries: [
+          { id: 'case-no-mail', name: 'Anfrage ohne Mail', date: '2027-06-12', hasEmail: false },
+        ],
+      }),
+    })
+    await nextTick()
+
+    expect(container.textContent).not.toContain('ohne automatischen Versand')
+    const declineBox = container.querySelector<HTMLInputElement>('input[data-option="create_decline_drafts"]')
+    expect(declineBox?.disabled).toBe(true)
+    expect(declineBox?.checked).toBe(false)
+
+    container.querySelector<HTMLButtonElement>('button[data-action="book"]')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await nextTick()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body ?? '{}'))
+    expect(payload.quote_id).toBe('quote-1')
+    expect(payload.create_decline_drafts).toBe(false)
+  })
+
+  it('shows retry button on failed deposit or declineDrafts steps and lets BookingResultPanel retry on /auftraege/{case}', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          caseId: 'case-1',
+          projectHref: '/auftraege/case-1',
+          booked: true,
+          contractRequired: false,
+          contractHref: '/auftraege/case-1/vertrag',
+          options: {
+            quote_id: 'quote-1',
+            create_deposit: true,
+            send_confirmation: true,
+            create_decline_drafts: true,
+          },
+          steps: {
+            calendar: { status: 'done', alreadyDone: true, date: '2027-06-12' },
+            deposit: {
+              status: 'done',
+              alreadyDone: false,
+              reason: null,
+              message: null,
+              retryable: false,
+              missingFields: [],
+              invoiceId: 'inv-1',
+              invoiceNumber: 'RE-2026-0001',
+              amount: 125000,
+              installments: [],
+            },
+            confirmation: { status: 'done', alreadyDone: false, reason: null, message: null, retryable: false },
+            declineDrafts: { status: 'done', alreadyDone: false, reason: null, message: null, retryable: false, created: 1, existing: 0, drafts: [] },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    const i18n = createI18n({ legacy: false, locale: 'de', messages: { de } })
+    app = createApp(BookingResultPanel, {
+      result: {
+        caseId: 'case-1',
+        projectHref: '/auftraege/case-1',
+        booked: true,
+        contractRequired: false,
+        contractHref: '/auftraege/case-1/vertrag',
+        options: {
+          quote_id: 'quote-1',
+          create_deposit: true,
+          send_confirmation: true,
+          create_decline_drafts: true,
+        },
+        steps: {
+          calendar: { status: 'done', alreadyDone: false, date: '2027-06-12' },
+          deposit: {
+            status: 'failed',
+            alreadyDone: false,
+            reason: 'error',
+            message: 'Nummernkreis blockiert',
+            retryable: true,
+            missingFields: [],
+            invoiceId: null,
+            invoiceNumber: null,
+            amount: null,
+            installments: [],
+          },
+          confirmation: {
+            status: 'blocked',
+            alreadyDone: false,
+            reason: 'deposit_failed',
+            message: 'Wartet auf Anzahlungsrechnung',
+            retryable: false,
+          },
+          declineDrafts: {
+            status: 'failed',
+            alreadyDone: false,
+            reason: 'error',
+            message: 'Entwurf fehlgeschlagen',
+            retryable: true,
+            created: 0,
+            existing: 0,
+            drafts: [],
+          },
+        },
+      },
+      canBook: true,
+      showProjectLink: false,
+    })
+    app.use(i18n)
+    app.mount(container)
+    await nextTick()
+
+    expect(container.querySelector('[data-result-step="deposit"]')?.getAttribute('data-status')).toBe('failed')
+    expect(container.querySelector('[data-result-step="declineDrafts"]')?.getAttribute('data-status')).toBe('failed')
+    const retryBtn = container.querySelector<HTMLButtonElement>('button[data-action="retry"]')
+    expect(retryBtn).not.toBeNull()
+
+    retryBtn?.click()
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await nextTick()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/anfragen/case-1/buchen')
+    expect(container.querySelector('[data-result-step="deposit"]')?.getAttribute('data-status')).toBe('done')
     expect(container.querySelector('button[data-action="retry"]')).toBeNull()
   })
 })
