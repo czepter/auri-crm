@@ -1,0 +1,477 @@
+<?php
+
+use App\Enums\Capability;
+use App\Enums\StaffRole;
+use App\Integration\Mcp\ApiTool;
+use App\Integration\Mcp\CrmServer;
+use App\Models\AuditLog;
+use App\Models\StudioSettings;
+use App\Payments\Actions\IssueCreditNote;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Enums\SettledVia;
+use App\Payments\Jobs\RenderCreditNoteJob;
+use App\Payments\Models\CreditNote;
+use App\Payments\Models\Invoice;
+use App\Payments\Models\StripeCheckoutSettlement;
+use App\Settings\Actions\UpdateStudioSetting;
+use App\Support\Surface;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Laravel\Mcp\Request as McpRequest;
+use Stripe\ApiRequestor;
+use Stripe\HttpClient\ClientInterface;
+use Tests\Support\FakeStripeHttpClient;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    Storage::fake('documents');
+    Bus::fake([RenderCreditNoteJob::class]);
+    Cache::store('redis')->flush();
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_refund_idemp',
+    ]);
+    StudioSettings::forgetCurrent();
+});
+
+afterEach(fn () => ApiRequestor::setHttpClient(null));
+
+function stripeCreditInvoice(string $intent = 'pi_refund_1', string $session = 'cs_refund_1'): Invoice
+{
+    $installment = creditableInstallment(SettledVia::Stripe, $intent, $session);
+
+    return $installment->invoice->fresh(['installments.stripeCheckoutSettlements', 'items']);
+}
+
+it('runs Stripe refund outside the DB transaction with metadata, never double-refunds on retry after >24h, and completes the credit note cleanly', function () {
+    $invoice = stripeCreditInvoice('pi_retry_24h', 'cs_retry_24h');
+    $admin = staffMember(StaffRole::Admin);
+
+    $txBefore = DB::transactionLevel();
+    $txDuringStripe = [];
+    $stripeCalls = [];
+
+    ApiRequestor::setHttpClient(new class($txDuringStripe, $stripeCalls) implements ClientInterface
+    {
+        public function __construct(public array &$txDuringStripe, public array &$stripeCalls) {}
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            $this->txDuringStripe[] = DB::transactionLevel();
+            $this->stripeCalls[] = compact('method', 'absUrl', 'headers', 'params');
+
+            return [json_encode([
+                'id' => 're_tx2_fail_1',
+                'object' => 'refund',
+                'amount' => 20_000,
+                'status' => 'succeeded',
+            ]), 200, []];
+        }
+    });
+
+    // Fail Tx2 right after Stripe succeeded (before CreditNote commits).
+    $failAuditOnce = true;
+    AuditLog::creating(function () use (&$failAuditOnce) {
+        if ($failAuditOnce) {
+            $failAuditOnce = false;
+            throw new RuntimeException('DB write lost during credit note finalization');
+        }
+    });
+
+    expect(fn () => app(IssueCreditNote::class)(
+        $invoice,
+        20_000,
+        'Teilleistung entfallen',
+        $admin,
+        idempotencyKey: 'tok-partial-24h',
+    ))->toThrow(RuntimeException::class, 'DB write lost during credit note finalization');
+
+    expect($txDuringStripe)->toBe([$txBefore])
+        ->and($stripeCalls)->toHaveCount(1)
+        ->and($stripeCalls[0]['params']['metadata']['auri_refund_key'] ?? null)->toBe('tok-partial-24h')
+        ->and(CreditNote::count())->toBe(0);
+
+    // >24h later (past Stripe's 24h idempotency window): retry must make ZERO Stripe calls and finalize cleanly.
+    $this->travel(25)->hours();
+
+    $retryFake = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($retryFake);
+
+    $note = app(IssueCreditNote::class)(
+        $invoice->fresh(),
+        20_000,
+        'Teilleistung entfallen',
+        $admin,
+        idempotencyKey: 'tok-partial-24h',
+    );
+
+    expect($retryFake->requests)->toHaveCount(0)
+        ->and(CreditNote::count())->toBe(1)
+        ->and($note->stripe_refund_id)->toBe('re_tx2_fail_1')
+        ->and((int) $note->amount)->toBe(20_000)
+        ->and((int) StripeCheckoutSettlement::query()->sole()->refunded_amount)->toBe(20_000);
+});
+
+it('reconciles across all Stripe refund pages after a crash between Stripe response and DB save (>24h), aborts without refunding when reconciliation fails, and finishes once reachable', function () {
+    $invoice = stripeCreditInvoice('pi_crash_save', 'cs_crash_save');
+    $admin = staffMember(StaffRole::Admin);
+
+    $capturedKey = null;
+
+    // Simulate process dying right after Stripe accepted POST /v1/refunds (before our code can persist re_page2).
+    ApiRequestor::setHttpClient(new class($capturedKey) implements ClientInterface
+    {
+        public function __construct(public ?string &$capturedKey) {}
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            $this->capturedKey = $params['metadata']['auri_refund_key'] ?? null;
+            Fiber::suspend();
+        }
+    });
+
+    (new Fiber(fn () => app(IssueCreditNote::class)(
+        $invoice,
+        20_000,
+        'Teilleistung nach Absturz',
+        $admin,
+        idempotencyKey: 'tok-crash-mid-save',
+    )))->start();
+
+    expect($capturedKey)->toBe('tok-crash-mid-save')
+        ->and(CreditNote::count())->toBe(0);
+
+    // >24h later: first retry hits Stripe 500 during reconciliation -> MUST abort with ValidationException and make ZERO POST /v1/refunds calls.
+    $this->travel(26)->hours();
+
+    $unreachableFake = new FakeStripeHttpClient([
+        ['status' => 500, 'body' => ['error' => ['type' => 'api_error', 'message' => 'Stripe temporarily unavailable']]],
+    ]);
+    ApiRequestor::setHttpClient($unreachableFake);
+
+    expect(fn () => app(IssueCreditNote::class)(
+        $invoice->fresh(),
+        20_000,
+        'Teilleistung nach Absturz',
+        $admin,
+        idempotencyKey: 'tok-crash-mid-save',
+    ))->toThrow(ValidationException::class);
+
+    expect($unreachableFake->requests)->toHaveCount(1)
+        ->and(strtolower($unreachableFake->requests[0]['method']))->toBe('get')
+        ->and(CreditNote::count())->toBe(0);
+
+    // Next retry: Stripe returns 2 pages of refunds; matching refund sits on page 2 -> MUST paginate, make ZERO POST /v1/refunds calls, and finalize CreditNote.
+    $pagedFake = new FakeStripeHttpClient([
+        [
+            'status' => 200,
+            'body' => [
+                'object' => 'list',
+                'has_more' => true,
+                'data' => [
+                    ['id' => 're_unrelated_1', 'object' => 'refund', 'amount' => 5_000, 'status' => 'succeeded', 'metadata' => ['auri_refund_key' => 'other-tok']],
+                ],
+            ],
+        ],
+        [
+            'status' => 200,
+            'body' => [
+                'object' => 'list',
+                'has_more' => false,
+                'data' => [
+                    ['id' => 're_page2_recovered', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded', 'metadata' => ['auri_refund_key' => 'tok-crash-mid-save']],
+                ],
+            ],
+        ],
+    ]);
+    ApiRequestor::setHttpClient($pagedFake);
+
+    // Studio reopening the form >24h later receives the pending refundToken so UI retry finishes without double-refunding.
+    $formProps = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($formProps['refundToken'])->toBe('tok-crash-mid-save');
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
+            'amount' => 20_000,
+            'reason' => 'Teilleistung nach Absturz',
+            'refund_token' => $formProps['refundToken'],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($pagedFake->requests)->toHaveCount(2)
+        ->and(strtolower($pagedFake->requests[0]['method']))->toBe('get')
+        ->and(strtolower($pagedFake->requests[1]['method']))->toBe('get')
+        ->and($pagedFake->requests[1]['params']['starting_after'] ?? null)->toBe('re_unrelated_1');
+
+    $note = CreditNote::query()->sole();
+    expect($note->stripe_refund_id)->toBe('re_page2_recovered')
+        ->and((int) $note->amount)->toBe(20_000)
+        ->and((int) StripeCheckoutSettlement::query()->sole()->refunded_amount)->toBe(20_000);
+});
+
+it('refunds two deliberately separate partial credit notes for the exact same amount through Stripe, even >24h apart', function () {
+    $invoice = stripeCreditInvoice('pi_two_same', 'cs_two_same');
+    $admin = staffMember(StaffRole::Admin);
+
+    $fake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_same_amt_1', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_same_amt_2', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake);
+
+    $props1 = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
+            'amount' => 20_000,
+            'reason' => 'Erste Teilgutschrift',
+            'refund_token' => $props1['refundToken'],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $this->travel(26)->hours();
+
+    $props2 = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props2['refundToken'])->not->toBe($props1['refundToken']);
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
+            'amount' => 20_000,
+            'reason' => 'Zweite Teilgutschrift',
+            'refund_token' => $props2['refundToken'],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect($fake->requests)->toHaveCount(2)
+        ->and(CreditNote::query()->orderBy('id')->pluck('stripe_refund_id')->all())->toBe(['re_same_amt_1', 're_same_amt_2'])
+        ->and((int) StripeCheckoutSettlement::query()->sole()->refunded_amount)->toBe(40_000);
+});
+
+it('guards against parallel clicks with the same token and reserves pending refund amounts against concurrent different-token requests', function () {
+    $invoice = stripeCreditInvoice('pi_parallel', 'cs_parallel');
+    $admin = staffMember(StaffRole::Admin);
+
+    // 1. Same token submitted twice: 1 Stripe refund, 1 CreditNote.
+    $fake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_par_1', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake);
+
+    $first = app(IssueCreditNote::class)($invoice, 20_000, 'Doppelklick', $admin, idempotencyKey: 'tok-double-click');
+    $second = app(IssueCreditNote::class)($invoice->fresh(), 20_000, 'Doppelklick', $admin, idempotencyKey: 'tok-double-click');
+
+    expect($second->id)->toBe($first->id)
+        ->and($fake->requests)->toHaveCount(1)
+        ->and(CreditNote::count())->toBe(1);
+
+    // 2. Pending attempt reserves 25_000 of remaining 30_000 -> parallel different-token request for 10_000 MUST be refused before touching Stripe.
+    ApiRequestor::setHttpClient(new class implements ClientInterface
+    {
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            Fiber::suspend();
+        }
+    });
+
+    (new Fiber(fn () => app(IssueCreditNote::class)(
+        $invoice->fresh(),
+        25_000,
+        'Hängender Versuch',
+        $admin,
+        idempotencyKey: 'tok-pending-reserve',
+    )))->start();
+
+    $noCallFake = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($noCallFake);
+
+    expect(fn () => app(IssueCreditNote::class)(
+        $invoice->fresh(),
+        10_000,
+        'Konkurrierender Tab',
+        $admin,
+        idempotencyKey: 'tok-other-tab',
+    ))->toThrow(ValidationException::class);
+
+    expect($noCallFake->requests)->toHaveCount(0);
+});
+
+it('handles manual-only and mixed Stripe plus transfer payments without double-refunding', function () {
+    $admin = staffMember(StaffRole::Admin);
+
+    // Part A: manual-only payment (transfer) — double-click deduplicates, two separate same-amount credits both succeed, zero Stripe calls.
+    $manualInstallment = creditableInstallment(SettledVia::Transfer);
+    $manualInvoice = $manualInstallment->invoice;
+    $noStripe = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($noStripe);
+
+    $m1 = app(IssueCreditNote::class)($manualInvoice, 20_000, 'Manuell 1', $admin, idempotencyKey: 'tok-manual-1');
+    $m1Dup = app(IssueCreditNote::class)($manualInvoice->fresh(), 20_000, 'Manuell 1', $admin, idempotencyKey: 'tok-manual-1');
+    $m2 = app(IssueCreditNote::class)($manualInvoice->fresh(), 20_000, 'Manuell 2', $admin, idempotencyKey: 'tok-manual-2');
+
+    expect($m1Dup->id)->toBe($m1->id)
+        ->and($m2->id)->not->toBe($m1->id)
+        ->and($noStripe->requests)->toHaveCount(0)
+        ->and($manualInvoice->fresh()->creditNotes()->count())->toBe(2);
+
+    // Part B: mixed invoice (30_000 Stripe + 20_000 transfer = 50_000) — Tx2 fails after Stripe refunds 30_000, retry >24h makes ZERO Stripe calls.
+    $plan = invoiceablePlan()->plan;
+    $plan->installments()->delete();
+    $plan->forceFill(['total' => 50_000])->save();
+    $rStripe = $plan->installments()->create(['amount' => 30_000, 'due_on' => '2026-09-01', 'sort_order' => 0]);
+    $rManual = $plan->installments()->create(['amount' => 20_000, 'due_on' => '2026-10-01', 'sort_order' => 1]);
+    $mixedInvoice = app(IssueInvoice::class)(collect([$rStripe, $rManual]));
+    $rStripe->fresh()->update(['status' => PaymentInstallmentStatus::Paid, 'settled_via' => SettledVia::Stripe, 'paid_on' => '2026-09-01', 'paid_amount' => 30_000, 'payment_reference' => 'pi_mixed_300']);
+    $rManual->fresh()->update(['status' => PaymentInstallmentStatus::Paid, 'settled_via' => SettledVia::Transfer, 'paid_on' => '2026-09-02', 'paid_amount' => 20_000]);
+    StripeCheckoutSettlement::create(['session_id' => 'cs_mixed_300', 'payment_installment_id' => $rStripe->id, 'payment_intent_id' => 'pi_mixed_300', 'amount' => 30_000, 'applied' => true]);
+
+    $mixFake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_mixed_300', 'object' => 'refund', 'amount' => 30_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($mixFake);
+
+    $failOnce = true;
+    AuditLog::creating(function () use (&$failOnce) {
+        if ($failOnce) {
+            $failOnce = false;
+            throw new RuntimeException('Tx2 failure on mixed credit note');
+        }
+    });
+
+    expect(fn () => app(IssueCreditNote::class)($mixedInvoice->fresh(), 40_000, 'Mischgutschrift', $admin, idempotencyKey: 'tok-mix-1'))
+        ->toThrow(RuntimeException::class);
+
+    $this->travel(25)->hours();
+    $zeroFake = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($zeroFake);
+
+    $mixedNote = app(IssueCreditNote::class)($mixedInvoice->fresh(), 40_000, 'Mischgutschrift', $admin, idempotencyKey: 'tok-mix-1');
+    $remainingManualNote = app(IssueCreditNote::class)($mixedInvoice->fresh(), 10_000, 'Rest manuell', $admin, idempotencyKey: 'tok-mix-2');
+
+    expect($zeroFake->requests)->toHaveCount(0)
+        ->and($mixedNote->stripe_refund_id)->toBe('re_mixed_300')
+        ->and($remainingManualNote->stripe_refund_id)->toBeNull();
+});
+
+it('prevents double Stripe refunds on API and MCP retries (>24h) while allowing two separate same-amount partial credit notes', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $invoice = stripeCreditInvoice('pi_api_cn', 'cs_api_cn');
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$admin->createToken('mcp', [Capability::ManageContracts->value])->plainTextToken;
+
+    // 1. API: Stripe succeeds, Tx2 fails -> EnsureIdempotentWrite drops claim -> retry >24h with same Idempotency-Key makes ZERO Stripe calls.
+    $apiFake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_api_1', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_api_2', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($apiFake);
+
+    $failApiOnce = true;
+    AuditLog::creating(function () use (&$failApiOnce) {
+        if ($failApiOnce) {
+            $failApiOnce = false;
+            throw new RuntimeException('DB lost after API Stripe refund');
+        }
+    });
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'api-cn-k1')
+        ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
+            'amount' => 20_000,
+            'reason' => 'API Teilgutschrift 1',
+        ])
+        ->assertStatus(500);
+
+    $this->travel(25)->hours();
+
+    $retryRes = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'api-cn-k1')
+        ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
+            'amount' => 20_000,
+            'reason' => 'API Teilgutschrift 1',
+        ])
+        ->assertCreated();
+
+    expect($apiFake->requests)->toHaveCount(1)
+        ->and($retryRes->json('data.amount'))->toBe(20_000)
+        ->and(CreditNote::query()->where('invoice_id', $invoice->id)->sole()->stripe_refund_id)->toBe('re_api_1');
+
+    // Second deliberately separate API partial credit note for the exact same amount with a new Idempotency-Key refunds again.
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'api-cn-k2')
+        ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
+            'amount' => 20_000,
+            'reason' => 'API Teilgutschrift 2',
+        ])
+        ->assertCreated();
+
+    expect($apiFake->requests)->toHaveCount(2)
+        ->and(CreditNote::query()->where('invoice_id', $invoice->id)->orderBy('id')->pluck('stripe_refund_id')->all())
+        ->toBe(['re_api_1', 're_api_2']);
+
+    // 2. MCP issue_credit_note: retry >24h after partial failure never double-refunds; separate call for same amount refunds again.
+    $mcpInvoice = stripeCreditInvoice('pi_mcp_cn', 'cs_mcp_cn');
+    $mcpFake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_mcp_1', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_mcp_2', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($mcpFake);
+    request()->headers->set('Authorization', $bearer);
+
+    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
+
+    $failMcpOnce = true;
+    AuditLog::creating(function () use (&$failMcpOnce) {
+        if ($failMcpOnce) {
+            $failMcpOnce = false;
+            throw new RuntimeException('DB lost after MCP Stripe refund');
+        }
+    });
+
+    $mcpArgs = [
+        'invoice' => $mcpInvoice->public_id,
+        'amount' => 15_000,
+        'reason' => 'MCP Teilgutschrift 1',
+    ];
+
+    $firstMcp = app()->call([$tool, 'handle'], ['request' => new McpRequest($mcpArgs)]);
+    expect($firstMcp->isError())->toBeTrue();
+
+    $this->travel(25)->hours();
+
+    $retryMcp = app()->call([$tool, 'handle'], ['request' => new McpRequest($mcpArgs)]);
+    expect($retryMcp->isError())->toBeFalse()
+        ->and($mcpFake->requests)->toHaveCount(1)
+        ->and(CreditNote::query()->where('invoice_id', $mcpInvoice->id)->sole()->stripe_refund_id)->toBe('re_mcp_1');
+
+    $secondMcp = app()->call([$tool, 'handle'], ['request' => new McpRequest([
+        'invoice' => $mcpInvoice->public_id,
+        'amount' => 15_000,
+        'reason' => 'MCP Teilgutschrift 2',
+    ])]);
+    expect($secondMcp->isError())->toBeFalse()
+        ->and($mcpFake->requests)->toHaveCount(2)
+        ->and(CreditNote::query()->where('invoice_id', $mcpInvoice->id)->orderBy('id')->pluck('stripe_refund_id')->all())
+        ->toBe(['re_mcp_1', 're_mcp_2']);
+});
