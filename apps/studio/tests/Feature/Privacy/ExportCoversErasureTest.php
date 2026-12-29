@@ -520,7 +520,6 @@ it('AURIC-618: filters third-party workflow_drafts on sole cases and exports pro
         'contact_id' => null,
         'payload' => [
             'intro' => 'Projektgebundener Rechnungsentwurf ohne Kontakt',
-            'contact' => ['name' => 'Lena'],
             'items' => [],
         ],
     ]);
@@ -555,4 +554,101 @@ it('AURIC-618: filters third-party workflow_drafts on sole cases and exports pro
     app(EraseContactDsgvo::class)($lena->fresh());
     expect(json_encode((new ExportContactDsgvoData)($lena->fresh()), JSON_UNESCAPED_UNICODE))
         ->not->toContain('Projektgebundener Rechnungsentwurf ohne Kontakt');
+});
+
+it('AURIC-618: exports sole-project invoice_drafts without recipient or matching own recipient, but excludes foreign Neuer Kontakt recipients', function () {
+    $lena = Contact::factory()->create([
+        'name' => 'Lena Meier',
+        'email' => 'lena@example.test',
+        'street' => 'Hafenstraße 5',
+    ]);
+    $case = ClientCase::factory()->create(['name' => 'Lena Meier — Portrait']);
+    $case->attachContact($lena, CaseContactRole::Primary);
+
+    // 1. Project-bound draft without payload.contact -> exported.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => ['intro' => 'Entwurf ohne Empfänger', 'items' => []],
+    ]);
+
+    // 2. Project-bound draft with own inline recipient (matching email) -> exported.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Entwurf eigener Empfänger mit Mail',
+            'contact' => ['name' => 'Lena Meier', 'email' => 'LENA@EXAMPLE.TEST'],
+            'items' => [],
+        ],
+    ]);
+
+    // 3. Project-bound draft with own inline recipient (matching name, no email) -> exported.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Entwurf eigener Empfänger nur Name',
+            'contact' => ['name' => 'Lena Meier'],
+            'items' => [],
+        ],
+    ]);
+
+    // 4. Foreign "Neuer Kontakt" recipient with email -> MUST NOT leak.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Entwurf externer Zahler mit Mail',
+            'contact' => ['name' => 'Externer Zahler GmbH', 'email' => 'zahler@extern.test', 'street' => 'Fremdweg 9'],
+            'items' => [],
+        ],
+    ]);
+
+    // 5. Foreign "Neuer Kontakt" recipient without email (different name) -> MUST NOT leak.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Entwurf externer Zahler ohne Mail',
+            'contact' => ['name' => 'Mutter Zahler', 'street' => 'Elternstraße 3'],
+            'items' => [],
+        ],
+    ]);
+
+    // 6. Same name as case contact but foreign email -> MUST NOT leak.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Entwurf gleicher Name fremde Mail',
+            'contact' => ['name' => 'Lena Meier', 'email' => 'fremd@extern.test'],
+            'items' => [],
+        ],
+    ]);
+
+    // 7. Foreign address only -> MUST NOT leak.
+    InvoiceDraft::create([
+        'case_id' => $case->id,
+        'contact_id' => null,
+        'payload' => [
+            'intro' => 'Entwurf nur fremde Adresse',
+            'contact' => ['street' => 'Fremdweg 99'],
+            'items' => [],
+        ],
+    ]);
+
+    $lenaJson = json_encode((new ExportContactDsgvoData)($lena), JSON_UNESCAPED_UNICODE);
+
+    expect($lenaJson)
+        ->toContain('Entwurf ohne Empfänger')
+        ->toContain('Entwurf eigener Empfänger mit Mail')
+        ->toContain('Entwurf eigener Empfänger nur Name')
+        ->not->toContain('Entwurf externer Zahler mit Mail')
+        ->not->toContain('Externer Zahler GmbH')
+        ->not->toContain('zahler@extern.test')
+        ->not->toContain('Entwurf externer Zahler ohne Mail')
+        ->not->toContain('Mutter Zahler')
+        ->not->toContain('Entwurf gleicher Name fremde Mail')
+        ->not->toContain('Entwurf nur fremde Adresse');
 });
