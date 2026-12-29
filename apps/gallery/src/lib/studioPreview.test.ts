@@ -31,6 +31,8 @@ describe('studioPreview', () => {
     const { buyPass } = await import('./viewPass')
     const { requestCode, confirm } = await import('./guest')
     const { requestDownloadLink, readDownloadLink } = await import('./download')
+    const { downloadImage } = await import('./imageDownload')
+    const { versionImageBase, draftImageBase } = await import('./images')
     const { signUpForPrerelease } = await import('./prerelease')
     const { countView } = await import('./views')
 
@@ -46,6 +48,7 @@ describe('studioPreview', () => {
     await confirm('http://api.test', evilRef, 'req-4', { email: 'a@b.test', code: '123456' })
     await requestDownloadLink('http://api.test', evilRef, 'req-5', { email: 'a@b.test', size: 'web', pin: null }, null)
     await readDownloadLink('http://api.test', evilRef, 'req-6', 'tok')
+    await downloadImage('http://api.test', evilRef, 'photo.jpg', null, null, null)
     await signUpForPrerelease('http://api.test', evilRef, 'req-7', 'a@b.test', '', 5)
     await countView('http://api.test', evilRef, 'v1', null, null)
 
@@ -57,8 +60,11 @@ describe('studioPreview', () => {
       `http://api.test/api/galleries/${encoded}/guest/bestaetigung`,
       `http://api.test/api/galleries/${encoded}/download/link`,
       `http://api.test/api/galleries/${encoded}/download-mail/tok`,
+      `http://api.test/api/galleries/${encoded}/download/bild`,
       `http://api.test/api/galleries/${encoded}/benachrichtigung`,
       `http://api.test/api/galleries/${encoded}/aufruf`,
     ])
+    expect(versionImageBase(evilRef)).toBe(`/api/gallery-versions/${encoded}/images`)
+    expect(draftImageBase(evilRef)).toBe(`/api/galleries/${encoded}/entwurf-bilder`)
   })
 })
