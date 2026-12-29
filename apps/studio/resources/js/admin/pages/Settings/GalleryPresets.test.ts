@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp } from 'vue'
+import { createApp, reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
 import { formatPresetSets, parsePresetSets } from '@/admin/lib/galleryPreset'
@@ -340,5 +340,29 @@ describe('Board 56 standalone gallery presets page', () => {
       }),
       expect.any(Object),
     )
+  })
+
+  it('selects the newly created preset by id diff when existing presets sort after it (N-Neu-1)', async () => {
+    const presets = reactive([
+      makePreset({ id: 'p-1', name: 'Hochzeit', isDefault: true }),
+      makePreset({ id: 'p-2', name: 'Porträt', isDefault: false }),
+      makePreset({ id: 'p-3', name: 'Zweite', isDefault: false }),
+    ])
+
+    inertiaMocks.post.mockImplementationOnce((_url: string, data: { name: string }, opts?: { onSuccess?: () => void }) => {
+      presets.push(makePreset({ id: 'p-new', name: data.name, isDefault: false }))
+      presets.sort((a, b) => a.name.localeCompare(b.name, 'de'))
+      opts?.onSuccess?.()
+    })
+
+    const root = mountPage({ presets })
+    await settle()
+
+    const addBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.includes('Neue Vorlage'))!
+    addBtn.click()
+    await settle()
+
+    expect(root.querySelector('#vorlage h2')?.textContent?.trim()).toBe(de.galleryPresets.untitled)
+    expect(root.querySelector<HTMLInputElement>('#preset-name')?.value).toBe(de.galleryPresets.untitled)
   })
 })
