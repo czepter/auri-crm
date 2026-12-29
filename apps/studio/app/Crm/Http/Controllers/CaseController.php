@@ -545,6 +545,9 @@ class CaseController extends Controller
 
         $thread = $case->activeThread()->with('messages.contact', 'messages.author')->first()
             ?? $case->latestThread()->with('messages.contact', 'messages.author')->first();
+        if ($thread?->isUnsentOnly()) {
+            $thread = null;
+        }
 
         return Inertia::render('Projects/Messages', [
             'header' => LiveUpdate::live($this->header($case)),

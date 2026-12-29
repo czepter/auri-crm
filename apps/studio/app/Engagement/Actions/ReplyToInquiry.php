@@ -116,12 +116,20 @@ class ReplyToInquiry
 
                 $thread = $locked->latestThread()->first();
 
-                if ($sendToken !== null && $thread !== null
-                    && $thread->messages()
+                $alreadySent = ($sendToken !== null && $thread !== null)
+                    ? $thread->messages()
                         ->where('delivery_state', 'sent')
                         ->whereJsonContains('send_tokens', $sendToken)
-                        ->exists()) {
-                    return [null, null, null, null, collect(), false, false, []];
+                        ->latest('id')
+                        ->first()
+                    : null;
+
+                if ($alreadySent !== null) {
+                    if ($alreadySent->subject === $subject && $alreadySent->body === $body) {
+                        return [null, null, null, null, collect(), false, false, []];
+                    }
+
+                    throw ValidationException::withMessages(['reply' => __('crm.inquiryChanged')]);
                 }
 
                 if ($locked->isClosed()) {
@@ -183,6 +191,10 @@ class ReplyToInquiry
                         $thread->participants()->firstOrCreate(['contact_id' => $primary->id]);
                     }
 
+                    if ($alreadyDeliveredIds !== [] && ($incomplete->subject !== $subject || $incomplete->body !== $body)) {
+                        throw ValidationException::withMessages(['reply' => __('crm.inquiryChanged')]);
+                    }
+
                     if ($alreadyDeliveredIds === []) {
                         $incomplete->forceFill([
                             'subject' => $subject,
@@ -224,6 +236,10 @@ class ReplyToInquiry
                         ->get()
                         ->each(fn (Contact $contact) => $thread->participants()->firstOrCreate(['contact_id' => $contact->id]));
                 } else {
+                    if ($thread->isUnsentOnly()) {
+                        $thread->forceFill(['subject' => $subject])->save();
+                    }
+
                     $hasMailableParticipant = $thread->participants()
                         ->active()
                         ->whereNotNull('contact_id')

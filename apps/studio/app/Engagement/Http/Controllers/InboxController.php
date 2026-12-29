@@ -111,6 +111,7 @@ class InboxController extends Controller
             // reason: the alternative is a conversation nobody at the studio
             // ever finds because no project screen lists it.
             'unfiled' => LiveUpdate::live(Thread::query()
+                ->visible()
                 ->whereNull('case_id')
                 ->with('latestMessage')
                 ->latest()
