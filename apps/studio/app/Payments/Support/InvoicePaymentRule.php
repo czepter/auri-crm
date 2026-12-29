@@ -337,23 +337,27 @@ final class InvoicePaymentRule
         }
 
         $stripeEnabled = (bool) StudioSettings::current()->payments_stripe_enabled;
-        $secret = PaymentSettings::activeStripeSecretKey();
-        $client = $secret === null ? null : new StripeClient($secret);
-        $secretIsLive = $secret !== null && (str_starts_with($secret, 'sk_live_') || str_starts_with($secret, 'rk_live_'));
-        $secretIsTest = $secret !== null && (str_starts_with($secret, 'sk_test_') || str_starts_with($secret, 'rk_test_'));
+        $activeSecret = PaymentSettings::activeStripeSecretKey();
+        $liveSecret = PaymentSettings::liveStripeSecretKey();
+        $activeClient = $activeSecret === null ? null : new StripeClient($activeSecret);
+        $liveIsLive = $liveSecret !== null && (str_starts_with($liveSecret, 'sk_live_') || str_starts_with($liveSecret, 'rk_live_'));
+        $liveClient = ! $liveIsLive ? null : ($liveSecret === $activeSecret ? $activeClient : new StripeClient($liveSecret));
+        $activeIsLive = $activeSecret !== null && (str_starts_with($activeSecret, 'sk_live_') || str_starts_with($activeSecret, 'rk_live_'));
 
         foreach ($sessionMap as $sessionId => $meta) {
-            $isTestInLive = $secretIsLive && str_starts_with($sessionId, 'cs_test_');
-            $isLiveInTest = $secretIsTest && str_starts_with($sessionId, 'cs_live_');
+            $isTestSession = str_starts_with($sessionId, 'cs_test_');
+            $isLiveSession = str_starts_with($sessionId, 'cs_live_');
             $isStale = $meta['created_at'] !== null && $meta['created_at']->lte(now()->subHours(self::STRIPE_SESSION_MAX_AGE_HOURS));
 
-            if ($isTestInLive) {
+            if ($activeIsLive && $isTestSession) {
                 self::recordExpiredSession($tracked->get($sessionId), $installment, $sessionId, $meta['installment_id']);
 
                 continue;
             }
 
-            if ($client === null || $isLiveInTest) {
+            $client = $isLiveSession ? $liveClient : $activeClient;
+
+            if ($client === null) {
                 if (! $isStale) {
                     throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByStripeExpireFailed')]);
                 }

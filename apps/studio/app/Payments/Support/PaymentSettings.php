@@ -32,6 +32,11 @@ final class PaymentSettings
         return self::key(StudioSettings::current()->payments_stripe_mode, 'secret');
     }
 
+    public static function liveStripeSecretKey(): ?string
+    {
+        return self::key('live', 'secret');
+    }
+
     public static function activeStripePublishableKey(): ?string
     {
         return self::key(StudioSettings::current()->payments_stripe_mode, 'publishable');
