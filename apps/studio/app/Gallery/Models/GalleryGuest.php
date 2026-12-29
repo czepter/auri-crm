@@ -64,6 +64,11 @@ class GalleryGuest extends Model
     {
         $email = mb_strtolower(trim($email));
         $guest = self::query()->firstOrNew(['gallery_id' => $gallery->id, 'email' => $email]);
+
+        if ($guest->isConfirmed()) {
+            return $guest;
+        }
+
         $cleanName = $name !== null && trim($name) !== '' ? trim($name) : null;
 
         $guest->forceFill([
