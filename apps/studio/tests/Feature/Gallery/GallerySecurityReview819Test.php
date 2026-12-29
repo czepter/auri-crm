@@ -797,3 +797,26 @@ it('does not drop digest events beyond 200 and renders legacy favorites without 
             && ! str_contains($lines, 'Hochzeit Sommer: Hochzeit Sommer');
     });
 });
+
+// ---------- Follow-up Finding 6 (PO freigegeben): gallery-home hides unpublished gallery titles ----------
+
+it('does not leak the title of unpublished draft galleries via gallery-home', function () {
+    useSurface(Surface::API);
+
+    $draft = Gallery::factory()->create(['title' => 'Geheimer Entwurf']);
+    $draftWithPassword = Gallery::factory()->create(['title' => 'Geheimer Entwurf Mit Passwort']);
+    $draftWithPassword->rotateViewPassword('geheim');
+    [$published] = reviewGallery(overrides: ['title' => 'Veröffentlichte Galerie']);
+
+    $this->getJson('/api/gallery-home?adresse='.urlencode("{$draft->prefix}/{$draft->slug}"))
+        ->assertOk()
+        ->assertJsonPath('title', null);
+
+    $this->getJson('/api/gallery-home?adresse='.urlencode("{$draftWithPassword->prefix}/{$draftWithPassword->slug}"))
+        ->assertOk()
+        ->assertJsonPath('title', null);
+
+    $this->getJson('/api/gallery-home?adresse='.urlencode("{$published->prefix}/{$published->slug}"))
+        ->assertOk()
+        ->assertJsonPath('title', 'Veröffentlichte Galerie');
+});
