@@ -31,6 +31,11 @@ class DraftPaymentReminders
 
     private const ESCALATION_DAYS = 7;
 
+    public static function secondReminderDraftKey(PaymentInstallment $installment): string
+    {
+        return hash('sha256', "payment-reminder-second|{$installment->id}");
+    }
+
     public function __construct(
         private readonly NotificationService $notifications,
     ) {}
@@ -99,6 +104,31 @@ class DraftPaymentReminders
                 $contact = $recipient->contact;
                 $now = now('UTC');
                 $draft = (new PaymentReminder($locked))->secondDraft($contact);
+                $draftKey = self::secondReminderDraftKey($locked);
+
+                if ($this->hasUnresolvedStripeSession($locked)) {
+                    AutomationRun::query()->firstOrCreate(
+                        ['idempotency_key' => $draftKey],
+                        [
+                            'anchorable_type' => $locked->getMorphClass(),
+                            'anchorable_id' => $locked->getKey(),
+                            'fired_at' => $now,
+                            'status' => AutomationRunStatus::AwaitingApproval,
+                            'subject' => $draft['subject'],
+                            'body' => $draft['body'],
+                            'contact_ids' => [$contact->id],
+                        ],
+                    );
+
+                    return null;
+                }
+
+                if (AutomationRun::query()
+                    ->where('idempotency_key', $draftKey)
+                    ->where('status', AutomationRunStatus::Skipped)
+                    ->exists()) {
+                    return null;
+                }
 
                 $openDrafts = AutomationRun::query()
                     ->whereMorphedTo('anchorable', $locked)
@@ -232,5 +262,39 @@ class DraftPaymentReminders
                 );
             }
         }
+    }
+
+    private function hasUnresolvedStripeSession(PaymentInstallment $installment): bool
+    {
+        $rows = $installment->invoice !== null
+            ? $installment->invoice->installments
+            : collect([$installment]);
+
+        $settledSessionIds = $rows
+            ->flatMap(fn (PaymentInstallment $row) => $row->stripeCheckoutSettlements->pluck('session_id'))
+            ->flip()
+            ->all();
+
+        foreach ($rows as $row) {
+            $trackedIds = [];
+
+            foreach ($row->stripeCheckoutSessions as $session) {
+                $trackedIds[$session->session_id] = true;
+
+                if ($session->expired_at === null
+                    && $session->failed_at === null
+                    && ! isset($settledSessionIds[$session->session_id])) {
+                    return true;
+                }
+            }
+
+            if ($row->stripe_checkout_session_id !== null
+                && ! isset($trackedIds[$row->stripe_checkout_session_id])
+                && ! isset($settledSessionIds[$row->stripe_checkout_session_id])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
