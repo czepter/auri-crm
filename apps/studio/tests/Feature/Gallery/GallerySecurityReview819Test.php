@@ -7,9 +7,12 @@ use App\Enums\StaffRole;
 use App\Gallery\Actions\ReplyToAssetComment;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
+use App\Gallery\Models\AssetHide;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryGuest;
+use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
+use App\Gallery\Models\PrivateAsset;
 use App\Gallery\Notifications\AssetCommented;
 use App\Gallery\Notifications\AssetFavorited;
 use App\Gallery\Notifications\GalleryEmailVerificationLink;
@@ -691,3 +694,49 @@ it('gives portal guests an email confirmation path independent of download_rule 
         ->assertOk()
         ->assertInertia(fn ($page) => $page->where('step', 'pin'));
 });
+
+// ---------- Follow-up Finding 3 (Mittel): Client writes blocked on expired, withdrawn and locked galleries ----------
+
+it('blocks client writes on eure-auswahl, ausblenden and privat when gallery is expired, withdrawn or locked', function (string $state, int $expectedStatus) {
+    $tz = StudioSettings::current()->localTimezone();
+    $overrides = match ($state) {
+        'expired' => ['expires_at' => now($tz)->subDay()->toDateString()],
+        'withdrawn' => ['unpublished_at' => now()],
+        'locked' => ['view_mode' => 'locked'],
+    };
+
+    [$gallery, , $contact] = reviewGallery(overrides: $overrides);
+    $list = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $contact->id,
+        'name' => 'Bestehend',
+    ]);
+    $key = 'galleries/sec/a.jpg';
+
+    useSurface(Surface::PORTAL);
+    $this->actingAs($contact, 'portal');
+
+    $this->post("/galerien/{$gallery->public_id}/eure-auswahl/listen", ['name' => 'Neu'])
+        ->assertStatus($expectedStatus);
+    $this->patch("/galerien/{$gallery->public_id}/eure-auswahl/listen/{$list->public_id}", ['name' => 'Anders'])
+        ->assertStatus($expectedStatus);
+    $this->delete("/galerien/{$gallery->public_id}/eure-auswahl/listen/{$list->public_id}")
+        ->assertStatus($expectedStatus);
+    $this->postJson("/galerien/{$gallery->public_id}/eure-auswahl/listen/herz/bild", ['key' => $key])
+        ->assertStatus($expectedStatus);
+    $this->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden")
+        ->assertStatus($expectedStatus);
+    $this->postJson("/galerien/{$gallery->public_id}/ausblenden", ['key' => $key])
+        ->assertStatus($expectedStatus);
+    $this->postJson("/galerien/{$gallery->public_id}/privat", ['keys' => [$key], 'private' => true])
+        ->assertStatus($expectedStatus);
+
+    expect(AssetFavorite::count())->toBe(0)
+        ->and(AssetHide::count())->toBe(0)
+        ->and(PrivateAsset::count())->toBe(0)
+        ->and($list->fresh()->name)->toBe('Bestehend');
+})->with([
+    'expired' => ['expired', 404],
+    'withdrawn' => ['withdrawn', 404],
+    'locked' => ['locked', 403],
+]);
