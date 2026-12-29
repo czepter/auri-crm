@@ -558,3 +558,44 @@ it('documents guest_pass, guest_id and name accurately in openapi.json for galle
     expect($favoriteSchema['properties'])->toHaveKeys(['guest_pass', 'guest_id'])
         ->and($favoriteSchema['required'] ?? [])->not->toContain('guest_id');
 });
+
+// ---------- Follow-up Finding 1 (Mittel): Confirmed guest name never overwritten without code ----------
+
+it('never overwrites or injects a confirmed gallery guest name via unconfirmed code request', function () {
+    Notification::fake();
+    [$gallery, $version] = reviewGallery(requiresVerifiedEmail: true);
+    $key = 'galleries/sec/a.jpg';
+    [$namedGuest, $namedPass] = confirmedGuest($gallery, 'anna@example.test', 'Anna');
+    [$namelessGuest, $namelessPass] = confirmedGuest($gallery, 'ohne-name@example.test', '');
+    $namelessGuest->forceFill(['name' => null])->save();
+
+    useSurface(Surface::API);
+
+    // Unauthenticated attacker requests codes with spoofed names, never redeems them
+    $this->postJson("/api/galleries/{$gallery->public_id}/guest", [
+        'email' => 'anna@example.test',
+        'name' => 'Gefälschter Name',
+    ])->assertOk();
+
+    $this->postJson("/api/galleries/{$gallery->public_id}/guest", [
+        'email' => 'ohne-name@example.test',
+        'name' => 'Eingeschleuster Name',
+    ])->assertOk();
+
+    expect($namedGuest->fresh()->name)->toBe('Anna')
+        ->and($namelessGuest->fresh()->name)->toBeNull();
+
+    // Subsequent comment by confirmed guest without explicit name keeps original name
+    $this->postJson("/api/gallery-versions/{$version->public_id}/comments", [
+        'guest_pass' => $namedPass,
+        'asset_key' => $key,
+        'body' => 'Echter Kommentar',
+    ])->assertCreated()->assertJsonPath('comment.author', 'Anna');
+
+    // Nameless confirmed guest still has to supply their own name when commenting
+    $this->postJson("/api/gallery-versions/{$version->public_id}/comments", [
+        'guest_pass' => $namelessPass,
+        'asset_key' => $key,
+        'body' => 'Noch ohne Name',
+    ])->assertUnprocessable()->assertJsonValidationErrors('name');
+});
