@@ -26,6 +26,7 @@ use App\Models\StudioSettings;
 use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Privacy\Actions\EraseContactDsgvo;
+use App\Privacy\Data\RetentionPolicyData;
 use App\Support\Surface;
 use Aws\S3\S3Client;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -535,4 +536,224 @@ it('N2 closes open album-sent tasks when reopening so re-sending creates only on
 
     app(SendGalleryList::class)($album->fresh(), $primary, 'Bitte Leineneinband');
     expect(Task::query()->where('gallery_list_id', $album->id)->whereNull('completed_at')->count())->toBe(1);
+});
+
+it('H-Neu-1 preserves shared album list, items and lock on DSGVO erasure of either partner while scrubbing erased PII', function (string $erasedRole, string $state, bool $fullDsgvo) {
+    [$gallery, $primary, $partner, $case, $assets] = coupleGallery821();
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    // Primary creates the shared album list; Partner also adds an image.
+    $album = GalleryList::albumFor($gallery, $primary);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+    GalleryListItem::create(['gallery_list_id' => $album->id, 'asset_key' => $assets[1]->key, 'position' => 2]);
+
+    $sender = $erasedRole === 'primary' ? $partner : $primary;
+    $senderNote = $erasedRole === 'primary' ? 'Notiz von Partner' : 'Notiz von Primary';
+
+    if (in_array($state, ['sent_by_erased', 'accepted_by_erased', 'reopened'], true)) {
+        $erasedContact = $erasedRole === 'primary' ? $primary : $partner;
+        $erasedNote = $erasedRole === 'primary' ? 'Notiz von Lena Beispiel' : 'Notiz von Jonas Beispiel';
+        app(SendGalleryList::class)($album->fresh(), $erasedContact, $erasedNote);
+        if ($state === 'accepted_by_erased') {
+            $album->fresh()->update(['accepted_at' => now(), 'accepted_by_user_id' => $admin->id]);
+        }
+        if ($state === 'reopened') {
+            app(ReopenGalleryList::class)($album->fresh(), $admin);
+        }
+    } elseif ($state === 'sent_by_remaining') {
+        app(SendGalleryList::class)($album->fresh(), $sender, $senderNote);
+    } elseif ($state === 'accepted_by_remaining') {
+        app(SendGalleryList::class)($album->fresh(), $sender, $senderNote);
+        $album->fresh()->update(['accepted_at' => now(), 'accepted_by_user_id' => $admin->id]);
+    }
+
+    $erased = $erasedRole === 'primary' ? $primary : $partner;
+    $remaining = $erasedRole === 'primary' ? $partner : $primary;
+    $policy = $fullDsgvo ? RetentionPolicyData::everything() : RetentionPolicyData::fromStored(['name']);
+
+    app(EraseContactDsgvo::class)($erased, $admin, $policy);
+
+    $surviving = GalleryList::query()->whereKey($album->id)->first();
+    expect($surviving)->not->toBeNull()
+        ->and($surviving->is_album)->toBeTrue()
+        ->and($surviving->contact_id)->toBe($remaining->id)
+        ->and($surviving->items()->pluck('asset_key')->all())->toEqualCanonicalizing([$assets[0]->key, $assets[1]->key]);
+
+    $expectLocked = in_array($state, ['sent_by_erased', 'accepted_by_erased', 'sent_by_remaining', 'accepted_by_remaining'], true);
+    expect($gallery->fresh()->hasLockedAlbum())->toBe($expectLocked)
+        ->and($surviving->isLocked())->toBe($expectLocked);
+
+    if (in_array($state, ['sent_by_erased', 'accepted_by_erased', 'reopened'], true)) {
+        expect($surviving->sent_by_contact_id)->toBeNull()
+            ->and($surviving->submitted_note)->toBeNull();
+    } elseif (in_array($state, ['sent_by_remaining', 'accepted_by_remaining'], true)) {
+        expect($surviving->sent_by_contact_id)->toBe($remaining->id)
+            ->and($surviving->submitted_note)->toBe($senderNote);
+    }
+
+    // Remaining partner still sees the surviving list in the portal (and lock if locked).
+    useSurface(Surface::PORTAL);
+    $props = $this->actingAs($remaining->fresh(), 'portal')
+        ->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['album']['count'])->toBe(2)
+        ->and($props['album']['locked'])->toBe($expectLocked);
+})->with([
+    'primary erased, draft, full DSGVO' => ['primary', 'draft', true],
+    'primary erased, sent by remaining, full DSGVO' => ['primary', 'sent_by_remaining', true],
+    'primary erased, accepted by remaining, full DSGVO' => ['primary', 'accepted_by_remaining', true],
+    'primary erased, sent by erased, full DSGVO' => ['primary', 'sent_by_erased', true],
+    'primary erased, accepted by erased, full DSGVO' => ['primary', 'accepted_by_erased', true],
+    'primary erased, reopened, full DSGVO' => ['primary', 'reopened', true],
+    'primary erased, sent by remaining, name-only retention' => ['primary', 'sent_by_remaining', false],
+    'partner erased, sent by erased, full DSGVO' => ['partner', 'sent_by_erased', true],
+    'partner erased, accepted by remaining, full DSGVO' => ['partner', 'accepted_by_remaining', true],
+    'partner erased, reopened with erased name in note, full DSGVO' => ['partner', 'reopened', true],
+    'partner erased, draft, name-only retention' => ['partner', 'draft', false],
+]);
+
+it('H-Neu-1-legacy preserves locked legacy album list when erasing its owner on a shared project with two legacy album lists', function () {
+    [$gallery, $primary, $partner, , $assets] = coupleGallery821();
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    $listA = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $primary->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $listA->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+
+    $listB = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $partner->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $listB->id, 'asset_key' => $assets[1]->key, 'position' => 1]);
+
+    app(SendGalleryList::class)($listA, $primary, 'Notiz von Primary');
+
+    app(EraseContactDsgvo::class)($primary, $admin, RetentionPolicyData::everything());
+
+    expect(GalleryList::query()->whereKey($listA->id)->exists())->toBeTrue()
+        ->and($listA->fresh()->contact_id)->toBe($partner->id)
+        ->and($listA->fresh()->sent_by_contact_id)->toBeNull()
+        ->and($listA->fresh()->submitted_note)->toBeNull()
+        ->and($listA->fresh()->isLocked())->toBeTrue()
+        ->and($listA->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[0]->key])
+        ->and($gallery->fresh()->hasLockedAlbum())->toBeTrue()
+        ->and($listB->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[1]->key]);
+});
+
+it('M-Neu-1 removes orphaned album reminder drafts during partial retention bulk gallery deletion without touching sent runs', function () {
+    $case = ClientCase::factory()->create(['portal_visible' => true, 'name' => 'Solo Aufbewahrung']);
+    $contact = Contact::factory()->create(['name' => 'Solo Person', 'email' => 'solo-ret@example.test']);
+    $case->attachContact($contact, CaseContactRole::Primary);
+
+    $gallery = Gallery::factory()->for($case, 'case')->create([
+        'title' => 'Solo Aufbewahrung',
+        'album_limit' => 20,
+        'album_reminder_after_days' => 7,
+    ]);
+    $set = GallerySet::query()->where('gallery_id', $gallery->id)->firstOrFail();
+    Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => 'originals/ret/a.jpg',
+        'filename' => 'a.jpg',
+        'status' => AssetStatus::Ready,
+    ]);
+    $gallery->fresh()->publish();
+    GalleryVersion::query()->where('gallery_id', $gallery->id)->update(['published_at' => now()->subDays(10)]);
+
+    expect(app(DraftAlbumSelectionReminders::class)())->toBe(1);
+    $draftRun = AutomationRun::query()->where('anchorable_id', $gallery->id)->sole();
+
+    $sentRun = AutomationRun::query()->create([
+        'anchorable_type' => Gallery::class,
+        'anchorable_id' => $gallery->id,
+        'idempotency_key' => hash('sha256', "ret-sent-{$gallery->id}"),
+        'fired_at' => now()->subDays(3),
+        'status' => AutomationRunStatus::Sent,
+        'subject' => 'Bereits gesendet',
+        'body' => 'Historie',
+        'contact_ids' => [$contact->id],
+    ]);
+
+    Storage::fake('media');
+    Storage::fake('documents');
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    app(EraseContactDsgvo::class)($contact, $admin, RetentionPolicyData::fromStored(['galleries']));
+
+    expect(Gallery::query()->whereKey($gallery->id)->exists())->toBeFalse()
+        ->and(AutomationRun::query()->whereKey($draftRun->id)->exists())->toBeFalse()
+        ->and(AutomationRun::awaitingFor($admin)->contains('id', $draftRun->id))->toBeFalse()
+        ->and(AutomationRun::query()->whereKey($sentRun->id)->exists())->toBeTrue();
+});
+
+it('N-Neu-1 keeps studio and both partners on the reopened second legacy album list without deleting or merging the first', function () {
+    [$gallery, $primary, $partner, , $assets] = coupleGallery821();
+    $admin = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+
+    $listA = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $primary->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $listA->id, 'asset_key' => $assets[0]->key, 'position' => 1]);
+
+    $listB = GalleryList::create([
+        'gallery_id' => $gallery->id,
+        'contact_id' => $partner->id,
+        'name' => GalleryList::ALBUM,
+        'is_album' => true,
+    ]);
+    GalleryListItem::create(['gallery_list_id' => $listB->id, 'asset_key' => $assets[1]->key, 'position' => 1]);
+    GalleryListItem::create(['gallery_list_id' => $listB->id, 'asset_key' => $assets[2]->key, 'position' => 2]);
+
+    // Partner sends legacy list B (higher id than list A).
+    useSurface(Surface::PORTAL);
+    $this->actingAs($partner, 'portal')
+        ->post("/galerien/{$gallery->public_id}/eure-auswahl/listen/album/senden", ['submitted_note' => 'Von Liste B'])
+        ->assertRedirect();
+
+    expect(GalleryList::activeAlbumFor($gallery)->id)->toBe($listB->id);
+
+    // Studio reopens list B.
+    useSurface(Surface::ADMIN);
+    $this->actingAs($admin, 'staff')
+        ->post("/galerien/{$gallery->public_id}/listen/{$listB->public_id}/freigeben")
+        ->assertRedirect();
+
+    // Studio and BOTH partners continue to see list B; list A stays untouched (neither deleted nor merged).
+    expect(GalleryList::activeAlbumFor($gallery)->id)->toBe($listB->id)
+        ->and(GalleryList::findAlbumFor($gallery, $primary)->id)->toBe($listB->id)
+        ->and(GalleryList::findAlbumFor($gallery, $partner)->id)->toBe($listB->id);
+
+    $studioProps = $this->actingAs($admin, 'staff')
+        ->get("/galerien/{$gallery->public_id}/auswahl")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($studioProps['albumSelection']['list']['id'])->toBe($listB->public_id);
+
+    useSurface(Surface::PORTAL);
+    $primaryProps = $this->actingAs($primary, 'portal')
+        ->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $partnerProps = $this->actingAs($partner, 'portal')
+        ->get("/galerien/{$gallery->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect(collect($primaryProps['lists'])->firstWhere('id', 'album')['listId'])->toBe($listB->public_id)
+        ->and(collect($partnerProps['lists'])->firstWhere('id', 'album')['listId'])->toBe($listB->public_id)
+        ->and(GalleryList::query()->where('gallery_id', $gallery->id)->where('is_album', true)->count())->toBe(2)
+        ->and($listA->fresh()->items()->pluck('asset_key')->all())->toBe([$assets[0]->key])
+        ->and($listB->fresh()->items()->pluck('asset_key')->all())->toEqualCanonicalizing([$assets[1]->key, $assets[2]->key]);
 });

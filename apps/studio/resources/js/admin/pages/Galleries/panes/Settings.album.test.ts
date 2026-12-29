@@ -111,12 +111,14 @@ describe('Gallery Settings album extra price handling (N1)', () => {
     const input = root.querySelector<HTMLInputElement>('#gallery-album-extra-price')!
     expect(input).not.toBeNull()
 
-    input.value = '8,00 €'
+    input.value = '€ 8,00'
     input.dispatchEvent(new Event('input'))
+    await nextTick()
     input.dispatchEvent(new Event('blur'))
     await nextTick()
 
-    expect(patches.some((p) => p.album_extra_price_cents === null)).toBe(false)
+    expect(patches).toHaveLength(1)
+    expect(patches[0].album_extra_price_cents).toBe('€ 8,00')
 
     formErrors.album_extra_price_cents = 'Ungültiger Betrag'
     await nextTick()
