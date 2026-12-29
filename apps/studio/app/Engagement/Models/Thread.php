@@ -7,6 +7,7 @@ use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Task;
 use Database\Factories\Engagement\ThreadFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -87,7 +88,10 @@ class Thread extends Model
     {
         // By when it was said, not by insertion: RecordMessage writes lines in
         // after the fact, and an old one must not become the newest.
-        return $this->hasOne(Message::class)->latestOfMany('created_at');
+        return $this->hasOne(Message::class)->ofMany(
+            ['created_at' => 'max', 'id' => 'max'],
+            fn (Builder $query) => $query->where(fn (Builder $q) => $q->whereNull('delivery_state')->orWhere('delivery_state', '!=', 'sending')),
+        );
     }
 
     public function tasks(): HasMany

@@ -17,6 +17,7 @@ use App\Crm\Support\CrmVocabulary;
 use App\Crm\Support\MailRecipient;
 use App\Engagement\Exceptions\InquiryReplyDeliveryException;
 use App\Engagement\Models\Message;
+use App\Engagement\Models\MessageDelivery;
 use App\Engagement\Models\Thread;
 use App\Engagement\Notifications\StaffReplyPosted;
 use App\Engagement\Support\InboundAddress;
@@ -27,14 +28,16 @@ use App\Models\User;
 use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Support\LiveUpdate;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class ReplyToInquiry
 {
+    private const ADVISORY_LOCK_NAMESPACE = 718293;
+
     public function __construct(
         private readonly NotificationService $notifications,
         private readonly IssueClientDeepLink $issueLink,
@@ -53,13 +56,38 @@ class ReplyToInquiry
         bool $decline = false,
         ?string $declineReason = null,
     ): ?Message {
-        $tokenKey = $sendToken === null ? null : "inquiry-reply-token:{$case->id}:{$sendToken}";
-        $partialKey = "inquiry-reply-partial:{$case->id}";
+        // Session advisory lock serializes concurrent clicks per case and is
+        // released automatically by PostgreSQL if a worker dies mid-SMTP.
+        DB::selectOne('select pg_advisory_lock(?, ?)', [self::ADVISORY_LOCK_NAMESPACE, $case->id]);
 
-        if ($tokenKey !== null && ! Cache::add($tokenKey, true, now()->addMinutes(10))) {
-            return null;
+        try {
+            return $this->send(
+                $case,
+                $actor,
+                $subject,
+                $body,
+                $sendToken,
+                $checkExpectedLatestMessage,
+                $expectedLatestMessageId,
+                $decline,
+                $declineReason,
+            );
+        } finally {
+            DB::selectOne('select pg_advisory_unlock(?, ?)', [self::ADVISORY_LOCK_NAMESPACE, $case->id]);
         }
+    }
 
+    private function send(
+        ClientCase $case,
+        User $actor,
+        string $subject,
+        string $body,
+        ?string $sendToken,
+        bool $checkExpectedLatestMessage,
+        ?string $expectedLatestMessageId,
+        bool $decline,
+        ?string $declineReason,
+    ): ?Message {
         try {
             [
                 $locked,
@@ -70,21 +98,30 @@ class ReplyToInquiry
                 $createdThread,
                 $resumed,
                 $alreadyDeliveredIds,
-                $previousLatestPublicId,
             ] = DB::transaction(function () use (
                 $case,
                 $actor,
                 $subject,
                 $body,
+                $sendToken,
                 $checkExpectedLatestMessage,
                 $expectedLatestMessageId,
-                $partialKey,
             ) {
                 $locked = ClientCase::query()->lockForUpdate()->findOrFail($case->id);
                 $lead = $locked->lead()->first();
 
                 if ($lead === null) {
                     throw ValidationException::withMessages(['reply' => __('crm.noInquiry')]);
+                }
+
+                $thread = $locked->latestThread()->first();
+
+                if ($sendToken !== null && $thread !== null
+                    && $thread->messages()
+                        ->where('delivery_state', 'sent')
+                        ->whereJsonContains('send_tokens', $sendToken)
+                        ->exists()) {
+                    return [null, null, null, null, collect(), false, false, []];
                 }
 
                 if ($locked->isClosed()) {
@@ -95,45 +132,64 @@ class ReplyToInquiry
                     throw ValidationException::withMessages(['reply' => __('crm.inquiryBooked')]);
                 }
 
-                $thread = $locked->latestThread()->first();
-                $latestMessage = $thread?->latestMessage()->first();
-                $partial = Cache::get($partialKey);
-                $resumedMessage = null;
-                $alreadyDeliveredIds = [];
-                $previousLatestPublicId = $latestMessage?->public_id;
-
-                if (is_array($partial)
-                    && $thread !== null
-                    && ($partial['thread_id'] ?? null) === $thread->id
-                    && $latestMessage !== null
-                    && $latestMessage->id === ($partial['message_id'] ?? null)
-                    && $latestMessage->delivery_state === 'failed'
-                    && $latestMessage->subject === $subject
-                    && $latestMessage->body === $body) {
-                    $resumedMessage = $latestMessage;
-                    $alreadyDeliveredIds = array_values(array_map('intval', $partial['delivered_contact_ids'] ?? []));
-                    $previousLatestPublicId = $partial['previous_latest_message_id'] ?? null;
-                }
+                $latestVisible = $thread?->latestMessage()->first();
+                $incomplete = $thread?->messages()
+                    ->whereNotNull('author_id')
+                    ->whereIn('delivery_state', ['sending', 'failed'])
+                    ->latest('id')
+                    ->first();
 
                 if ($checkExpectedLatestMessage) {
-                    $actualLatest = $latestMessage?->public_id;
+                    $actualLatest = $latestVisible?->public_id;
                     $expected = $expectedLatestMessageId === '' ? null : $expectedLatestMessageId;
+                    $beforeIncomplete = null;
+
+                    if ($incomplete !== null && ($latestVisible === null || $latestVisible->id === $incomplete->id)) {
+                        $beforeIncomplete = $thread->messages()
+                            ->where('id', '<', $incomplete->id)
+                            ->where(fn (Builder $q) => $q->whereNull('delivery_state')->orWhere('delivery_state', '!=', 'sending'))
+                            ->latest('id')
+                            ->value('public_id');
+                    }
+
                     $matches = $actualLatest === $expected
-                        || ($resumedMessage !== null && $expected === $previousLatestPublicId);
+                        || ($incomplete !== null
+                            && ($latestVisible === null || $latestVisible->id === $incomplete->id)
+                            && $expected === $beforeIncomplete);
 
                     if (! $matches) {
                         throw ValidationException::withMessages(['reply' => __('crm.inquiryChanged')]);
                     }
                 }
 
-                if ($resumedMessage !== null) {
+                if ($incomplete !== null) {
+                    $alreadyDeliveredIds = $incomplete->deliveries()
+                        ->pluck('contact_id')
+                        ->map(fn ($id) => (int) $id)
+                        ->all();
+
+                    $tokens = array_values(array_unique([
+                        ...($incomplete->send_tokens ?? []),
+                        ...($sendToken !== null ? [$sendToken] : []),
+                    ]));
+
+                    $updates = ['send_tokens' => $tokens];
+
+                    if ($alreadyDeliveredIds === []) {
+                        $updates['subject'] = $subject;
+                        $updates['body'] = $body;
+                        $updates['delivery_state'] = 'sending';
+                    }
+
+                    $incomplete->forceFill($updates)->save();
                     $thread->participants()->firstOrCreate(['user_id' => $actor->id]);
+
                     $recipients = $this->recipients($thread)
                         ->reject(fn (Contact $contact) => in_array($contact->id, $alreadyDeliveredIds, true))
                         ->values();
-                    $resumedMessage->setRelation('thread', $thread);
+                    $incomplete->setRelation('thread', $thread);
 
-                    return [$locked, $lead, $thread, $resumedMessage, $recipients, false, true, $alreadyDeliveredIds, $previousLatestPublicId];
+                    return [$locked, $lead, $thread, $incomplete, $recipients, false, true, $alreadyDeliveredIds];
                 }
 
                 $primary = MailRecipient::primaryOf($locked, StaffReplyPosted::class)->orFail('recipient');
@@ -170,122 +226,106 @@ class ReplyToInquiry
                     throw ValidationException::withMessages(['recipient' => __('crm.noRecipient')]);
                 }
 
-                // Temporary future scheduled_for hides the row from clients while SMTP runs; cleared once delivered.
                 $message = $thread->messages()->create([
                     'author_id' => $actor->id,
                     'subject' => $subject,
                     'body' => $body,
-                    'scheduled_for' => now()->addMinutes(5),
                 ]);
 
                 $message->forceFill([
                     'email_message_id' => MessageIdentifier::for($message),
+                    'delivery_state' => 'sending',
+                    'send_tokens' => $sendToken !== null ? [$sendToken] : [],
                 ])->save();
 
-                return [$locked, $lead, $thread, $message, $recipients, $createdThread, false, [], $previousLatestPublicId];
+                return [$locked, $lead, $thread, $message, $recipients, $createdThread, false, []];
             });
         } catch (ValidationException $e) {
-            if ($tokenKey !== null) {
-                Cache::forget($tokenKey);
-            }
-
             throw $e;
         } catch (Throwable $e) {
-            if ($tokenKey !== null) {
-                Cache::forget($tokenKey);
-            }
-
             report($e);
 
             throw new InquiryReplyDeliveryException(__('crm.replyDeliveryFailed'), previous: $e);
         }
 
+        if ($locked === null) {
+            return null;
+        }
+
         if ($resumed && $recipients->isEmpty()) {
-            DB::transaction(function () use ($lead, $message, $actor, $decline, $declineReason) {
-                $message->forceFill(['scheduled_for' => null, 'delivery_state' => 'sent'])->save();
+            DB::transaction(function () use ($locked, $lead, $message, $actor, $decline, $declineReason) {
+                $message->forceFill(['delivery_state' => 'sent'])->save();
+                $this->recordStudioRepliedOnce($locked, $message);
                 $this->finalizeLead($lead, $actor, $decline, $declineReason, deliveredAll: true);
             });
 
-            Cache::forget($partialKey);
             LiveUpdate::publish();
 
             return $message;
         }
 
-        // Mail leaves the building outside any DB transaction: an already-sent
-        // message and its deep link cannot be rolled back.
+        // Mail leaves the building outside any DB transaction: each delivered
+        // recipient is persisted immediately in message_deliveries so a crash
+        // or retry never sends a duplicate mail.
         [$deliveredContacts, $deliveryError] = $this->deliver($message, $locked, $recipients);
 
-        if ($deliveredContacts === []) {
-            if (! $resumed) {
-                DB::transaction(function () use ($message, $thread, $createdThread) {
-                    $message->delete();
+        $hasAnyDelivery = $alreadyDeliveredIds !== [] || $deliveredContacts !== [];
 
-                    if ($createdThread) {
-                        $lockedThread = Thread::query()->lockForUpdate()->find($thread->id);
+        if (! $hasAnyDelivery) {
+            DB::transaction(function () use ($message, $thread, $createdThread) {
+                $message->delete();
 
-                        if ($lockedThread !== null && ! $lockedThread->messages()->exists()) {
-                            $lockedThread->delete();
-                        }
+                if ($createdThread) {
+                    $lockedThread = Thread::query()->lockForUpdate()->find($thread->id);
+
+                    if ($lockedThread !== null && ! $lockedThread->messages()->exists()) {
+                        $lockedThread->delete();
                     }
-                });
-            }
-
-            if ($tokenKey !== null) {
-                Cache::forget($tokenKey);
-            }
+                }
+            });
 
             throw new InquiryReplyDeliveryException(__('crm.replyDeliveryFailed'), previous: $deliveryError);
         }
 
-        $allDeliveredIds = array_values(array_unique([
-            ...$alreadyDeliveredIds,
-            ...array_column($deliveredContacts, 'id'),
-        ]));
-        $deliveredPublicIds = array_column($deliveredContacts, 'public_id');
-
-        DB::transaction(function () use ($locked, $lead, $message, $actor, $decline, $declineReason, $deliveryError, $resumed) {
+        DB::transaction(function () use ($locked, $lead, $message, $actor, $decline, $declineReason, $deliveryError) {
             $message->forceFill([
-                'scheduled_for' => null,
                 'delivery_state' => $deliveryError === null ? 'sent' : 'failed',
             ])->save();
 
-            if (! $resumed) {
-                WorkflowEvent::record(
-                    WorkflowEventType::StudioReplied,
-                    $locked->id,
-                    ['message' => $message->public_id],
-                );
-            }
-
+            $this->recordStudioRepliedOnce($locked, $message);
             $this->finalizeLead($lead, $actor, $decline, $declineReason, deliveredAll: $deliveryError === null);
         });
 
-        if ($deliveryError === null) {
-            Cache::forget($partialKey);
-        } else {
-            Cache::put($partialKey, [
-                'message_id' => $message->id,
-                'thread_id' => $thread->id,
-                'subject' => $subject,
-                'body' => $body,
-                'previous_latest_message_id' => $previousLatestPublicId,
-                'delivered_contact_ids' => $allDeliveredIds,
-            ], now()->addHours(24));
-
-            if ($tokenKey !== null) {
-                Cache::forget($tokenKey);
-            }
-        }
-
         LiveUpdate::publish();
-        LiveUpdate::publishToContacts(collect($deliveredPublicIds));
+
+        if ($deliveredContacts !== []) {
+            LiveUpdate::publishToContacts(collect(array_column($deliveredContacts, 'public_id')));
+        }
 
         if ($deliveryError !== null) {
             throw new InquiryReplyDeliveryException(__('crm.replyDeliveryFailed'), previous: $deliveryError);
         }
 
         return $message;
+    }
+
+    private function recordStudioRepliedOnce(ClientCase $case, Message $message): void
+    {
+        $exists = WorkflowEvent::query()
+            ->where('type', WorkflowEventType::StudioReplied)
+            ->where('case_id', $case->id)
+            ->where('payload->message', $message->public_id)
+            ->exists();
+
+        if ($exists) {
+            return;
+        }
+
+        WorkflowEvent::record(
+            WorkflowEventType::StudioReplied,
+            $case->id,
+            ['message' => $message->public_id],
+        );
     }
 
     private function finalizeLead(Lead $lead, User $actor, bool $decline, ?string $declineReason, bool $deliveredAll): void
@@ -346,6 +386,12 @@ class ReplyToInquiry
                     : null;
 
                 $this->notifications->sendNow($contact, new StaffReplyPosted($message, $replyTo, $link));
+
+                MessageDelivery::query()->firstOrCreate(
+                    ['message_id' => $message->id, 'contact_id' => $contact->id],
+                    ['delivered_at' => now()],
+                );
+
                 $delivered[] = ['id' => $contact->id, 'public_id' => $contact->public_id];
             } catch (Throwable $e) {
                 if ($link !== null && str_contains($link->url, '#')) {

@@ -56,6 +56,7 @@ class MergeContacts
     public const MOVED_UNIQUE = [
         'case_contacts.contact_id' => ['case_id'],
         'thread_participants.contact_id' => ['thread_id'],
+        'message_deliveries.contact_id' => ['message_id'],
         'contract_signers.contact_id' => ['contract_id'],
         'service_suggestions.contact_id' => ['package_id'],
         'asset_hides.contact_id' => ['gallery_id', 'asset_key'],

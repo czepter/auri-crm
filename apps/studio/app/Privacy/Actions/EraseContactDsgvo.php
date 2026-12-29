@@ -30,6 +30,7 @@ use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\ErasedInboundMessage;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
+use App\Engagement\Models\MessageDelivery;
 use App\Engagement\Models\Thread;
 use App\Engagement\Models\ThreadParticipant;
 use App\Gallery\Actions\DeleteGallery;
@@ -180,6 +181,7 @@ class EraseContactDsgvo
 
             if ($policy->messages) {
                 Task::where('contact_id', $contact->id)->update(['contact_id' => null]);
+                MessageDelivery::where('contact_id', $contact->id)->delete();
                 Message::where('contact_id', $contact->id)->delete();
                 ThreadParticipant::where('contact_id', $contact->id)->delete();
                 $inbound = InboundMessage::query()

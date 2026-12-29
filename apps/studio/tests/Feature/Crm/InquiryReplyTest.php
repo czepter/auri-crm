@@ -1166,8 +1166,9 @@ it('N-1 (partial failure retries): never double-sends after text edit, reload, c
 
     $sent2 = [];
     $fail2 = true;
-    $this->mock(NotificationService::class)
-        ->shouldReceive('sendNow')
+    $mock2 = $this->mock(NotificationService::class);
+    $mock2->shouldReceive('send')->zeroOrMoreTimes();
+    $mock2->shouldReceive('sendNow')
         ->andReturnUsing(function (Contact $contact) use (&$sent2, &$fail2, $second2) {
             if ($contact->id === $second2->id && $fail2) {
                 $fail2 = false;

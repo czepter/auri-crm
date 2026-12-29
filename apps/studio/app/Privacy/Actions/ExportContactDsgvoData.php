@@ -788,7 +788,9 @@ class ExportContactDsgvoData
         $messages = match (true) {
             $participant !== null => Message::query()->visibleToParticipant($participant)->orderBy('id')->get(),
             ! $attached => $thread->messages()->where('contact_id', $contact->id)->orderBy('id')->get(),
-            ! $shared || $thread->messages()->where('contact_id', $contact->id)->exists() => $thread->messages()->orderBy('id')->get(),
+            ! $shared || $thread->messages()->where('contact_id', $contact->id)->exists() => $thread->messages()
+                ->where(fn (Builder $q) => $q->whereNull('delivery_state')->orWhere('delivery_state', '!=', 'sending'))
+                ->orderBy('id')->get(),
             default => collect(),
         };
 

@@ -31,6 +31,7 @@ use App\Documents\Support\DocumentMergeData;
 use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Data\ThreadData;
 use App\Engagement\Exceptions\InquiryReplyDeliveryException;
+use App\Engagement\Models\Message;
 use App\Engagement\Notifications\StaffReplyPosted;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -221,7 +222,7 @@ class LeadCaseController extends Controller
             ),
             'replyToken' => (string) Str::uuid(),
             'replyBlocker' => MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker,
-            'latestMessageId' => $conversation?->messages?->last()?->public_id,
+            'latestMessageId' => $conversation?->messages?->reject(fn (Message $message) => $message->delivery_state === 'sending')->last()?->public_id,
             'canManageMessages' => $viewer->can('manageMessages', $case) && $viewer->can('update', $lead),
             'canManageQuotes' => $viewer->can('manageQuotes', $case),
             'canManageShoots' => $viewer->can('manageShoots', $case),
