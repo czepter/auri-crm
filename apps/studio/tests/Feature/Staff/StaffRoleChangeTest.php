@@ -249,3 +249,25 @@ it('rejects demoting the sole remaining admin inside the locked transaction', fu
     expect($queries->contains(fn (string $sql) => str_contains(strtolower($sql), 'for update')))->toBeTrue()
         ->and($soleAdmin->fresh()->role)->toBe(StaffRole::Admin);
 });
+
+it('revokes all user tokens on role downgrade', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $otherAdmin = staffMember(StaffRole::Admin);
+    $scopes = [Capability::ManageSettings->value, Capability::ManageContacts->value];
+
+    $mcpBearer = 'Bearer '.$otherAdmin->createToken('mcp', $scopes)->plainTextToken;
+    $customBearer = 'Bearer '.$otherAdmin->createToken('custom-api', $scopes)->plainTextToken;
+
+    $this->actingAs($admin, 'staff')
+        ->patch("/team/{$otherAdmin->public_id}/rolle", ['role' => StaffRole::Manager->value])
+        ->assertRedirect();
+
+    expect($otherAdmin->tokens()->count())->toBe(0);
+
+    useSurface(Surface::API);
+
+    foreach ([$mcpBearer, $customBearer] as $bearer) {
+        Auth::forgetGuards();
+        $this->withHeader('Authorization', $bearer)->getJson('/api/contacts')->assertUnauthorized();
+    }
+});
