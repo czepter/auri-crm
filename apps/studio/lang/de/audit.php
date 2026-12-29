@@ -180,6 +180,7 @@ return [
     'staff.carddav.secret_regenerated' => 'Adressbuch-Passwort erneuert',
     'staff.mfa.throttled' => 'Zweiter Faktor gesperrt',
     'staff.ownership_transferred' => 'Inhaber übertragen',
+    'staff.role_changed' => 'Rolle geändert',
     'staff.passkey.deleted' => 'Passkey gelöscht',
     'staff.passkey.registered' => 'Passkey hinzugefügt',
     'staff.password_reset' => 'Passwort zurückgesetzt',

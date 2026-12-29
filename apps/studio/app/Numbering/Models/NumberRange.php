@@ -4,6 +4,7 @@ namespace App\Numbering\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Models\StudioSettings;
 use App\Numbering\Enums\DocumentType;
 use App\Numbering\Enums\NumberRangeResetRule;
 use Database\Factories\Settings\NumberRangeFactory;
@@ -47,7 +48,7 @@ class NumberRange extends Model
             ->where('document_type', $this->document_type->value);
 
         if ($this->reset_rule === NumberRangeResetRule::Yearly) {
-            $query->where('year', now('UTC')->year);
+            $query->where('year', now(StudioSettings::current()->localTimezone())->year);
         }
 
         return $query->exists();

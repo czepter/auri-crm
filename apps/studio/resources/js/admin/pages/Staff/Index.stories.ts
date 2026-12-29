@@ -17,12 +17,14 @@ const roles = [
 
 const christian = {
   id: 'u1',
+  isSelf: true,
   name: 'Christian Zepter',
   email: 'christian@atelier-nordlicht.de',
   role: 'admin',
   roleLabel: 'Admin',
   mfaConfirmed: true,
   transferable: false,
+  canChangeRole: false,
 }
 
 const meta = {
@@ -34,12 +36,14 @@ const meta = {
       christian,
       {
         id: 'u2',
+        isSelf: false,
         name: 'Marie Ohlsen',
         email: 'marie@atelier-nordlicht.de',
         role: 'contributor',
         roleLabel: 'Mitwirkender',
         mfaConfirmed: false,
         transferable: true,
+        canChangeRole: true,
       },
     ],
     invitations: [

@@ -9,9 +9,11 @@ use App\Gallery\Models\Gallery;
 use App\Http\Controllers\Controller;
 use App\Media\Models\Asset;
 use App\Models\StudioSettings;
+use App\Payments\Models\Invoice;
 use App\Privacy\Actions\StudioDeletionConfirmation;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\LiveUpdate;
+use App\Support\SettingsAccessDeniedException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -28,10 +30,12 @@ class StudioDeletionController extends Controller
         self::authorizeOwner();
 
         return Inertia::render('Settings/StudioDeletion', [
+            'studioName' => LiveUpdate::live(StudioSettings::current()->display_name),
             'codeSent' => LiveUpdate::live($confirmation->pending()),
             'graceDays' => StudioSettings::DELETION_GRACE_DAYS,
             'counts' => [
                 'projects' => ClientCase::query()->booked()->count(),
+                'invoices' => Invoice::query()->count(),
                 'contacts' => Contact::query()->count(),
                 'galleries' => Gallery::query()->count(),
                 'files' => Asset::query()->count(),
@@ -69,6 +73,8 @@ class StudioDeletionController extends Controller
 
     private static function authorizeOwner(): void
     {
-        abort_unless(auth('staff')->user()?->role === StaffRole::Admin, 404);
+        if (auth('staff')->user()?->role !== StaffRole::Admin) {
+            throw new SettingsAccessDeniedException;
+        }
     }
 }

@@ -1,22 +1,30 @@
 <script setup lang="ts">
-import { watch } from 'vue'
-import FormSection from '@/ui/page/FormSection.vue'
-import { debounced } from '@/admin/lib/autosave'
+import { computed, ref, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { debounced } from '@/admin/lib/autosave'
 import { Textarea } from '@/ui/textarea'
 import { Checkbox } from '@/ui/checkbox'
 import { Label } from '@/ui/label'
 import { Field } from '@/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
-import Chip from '@/ui/page/Chip.vue'
+import { SectionTabs } from '@/ui/section-tabs'
+import { useI18n } from 'vue-i18n'
 
-const props = defineProps<{ settings: App.Settings.Data.PortalSettingsData }>()
-const emit = defineEmits<{ saved: [] }>()
+type WelcomeState = 'inquiry' | 'active' | 'done'
 
-// Die drei Zustände, in denen ein Kunde das Portal öffnet. Der Fremde mit
-// einer Anfrage und der Kunde, dessen Bilder fertig sind, sind nicht
-// derselbe Leser — vorher teilten sie sich einen Text.
+const props = defineProps<{
+  settings: App.Settings.Data.PortalSettingsData
+  welcomeState: WelcomeState
+}>()
+
+const emit = defineEmits<{
+  saved: []
+  'update:welcomeState': [value: WelcomeState]
+}>()
+
+const { t } = useI18n()
+
 const STATES = ['inquiry', 'active', 'done'] as const
 
 const form = useForm({
@@ -32,14 +40,38 @@ const form = useForm({
   portal_welcome_done: props.settings.welcomeDone ?? '',
 })
 
+const maintenanceOpen = ref(props.settings.maintenanceEnabled)
+
 const CAPABILITIES = [
-  { field: 'portal_accept_quotes_enabled', label: 'portalSettings.acceptQuotesEnabledLabel' },
-  { field: 'portal_payment_status_enabled', label: 'portalSettings.paymentStatusEnabledLabel' },
-  // Eigener Schalter und nicht an „Angebote annehmen" gehängt: ein Kunde
-  // mitten in einer Reklamation soll nichts angeboten bekommen, darf aber
-  // weiter annehmen, was er schon hat.
-  { field: 'portal_offers_enabled', label: 'portalSettings.offersEnabledLabel' },
+  {
+    field: 'portal_accept_quotes_enabled',
+    label: 'portalSettings.acceptQuotesEnabledLabel',
+    desc: 'portalSettings.acceptQuotesEnabledDesc',
+  },
+  {
+    field: 'portal_payment_status_enabled',
+    label: 'portalSettings.paymentStatusEnabledLabel',
+    desc: 'portalSettings.paymentStatusEnabledDesc',
+  },
+  {
+    field: 'portal_offers_enabled',
+    label: 'portalSettings.offersEnabledLabel',
+    desc: 'portalSettings.offersEnabledDesc',
+  },
 ] as const
+
+const welcomeTabs = computed(() =>
+  STATES.map((state) => ({
+    key: state,
+    label: t(`portalSettings.welcomeState.${state}`),
+    controls: `welcome-panel-${state}`,
+  })),
+)
+
+const activeState = computed<WelcomeState>({
+  get: () => props.welcomeState,
+  set: (value) => emit('update:welcomeState', value),
+})
 
 function submit() {
   form
@@ -53,8 +85,6 @@ function submit() {
     .patch('/einstellungen/portal', { preserveScroll: true, onSuccess: () => emit('saved') })
 }
 
-// Die Begrüßungstexte speichern beim Tippen mit Denkpause; die übrigen
-// Schalter bleiben beim Speichern-Knopf.
 const autosave = debounced(() => form.isDirty && !form.processing && submit(), 800)
 
 watch(() => STATES.map((state) => form[`portal_welcome_${state}`]), autosave)
@@ -63,29 +93,102 @@ defineExpose({ form, submit })
 </script>
 
 <template>
-  <form id="portal-settings-form" @submit.prevent="submit">
-    <FormSection :title="$t('portalSettings.welcomeSection')">
-      <div class="mb-2 overflow-hidden surface-card">
-        <div v-for="state in STATES" :key="state" class="px-4 py-3 not-first:border-t not-first:border-border">
-          <div class="mb-2 flex flex-wrap items-center gap-2">
-            <Chip>{{ $t(`portalSettings.welcomeState.${state}`) }}</Chip>
-            <Label variant="inline" :for="`ta-welcome-${state}`">{{ $t(`portalSettings.welcomeWhen.${state}`) }}</Label>
+  <form id="portal-settings-form" class="flex flex-col gap-4" @submit.prevent="submit">
+    <section class="surface-card rounded-[var(--r-lg)] p-6 max-[640px]:p-4">
+      <div class="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="text-body font-semibold">{{ $t('portalSettings.capabilitiesSection') }}</h2>
+        <span class="text-small text-muted-foreground">{{ $t('portalSettings.perContactHint') }}</span>
+      </div>
+
+      <div>
+        <div
+          v-for="capability in CAPABILITIES"
+          :key="capability.field"
+          class="border-t border-border py-3 first:border-t-0"
+        >
+          <div class="flex items-start gap-4">
+            <Checkbox :id="`cb-${capability.field}`" v-model="form[capability.field]" class="mt-1" />
+            <div class="min-w-0 flex-1">
+              <Label variant="inline" :for="`cb-${capability.field}`" class="block font-semibold text-foreground">
+                {{ $t(capability.label) }}
+              </Label>
+              <p class="mt-1 text-small text-muted-foreground">{{ $t(capability.desc) }}</p>
+            </div>
           </div>
-          <Textarea :id="`ta-welcome-${state}`" v-model="form[`portal_welcome_${state}`]" rows="2" />
+
+          <Field
+            v-if="capability.field === 'portal_payment_status_enabled' && form.portal_payment_status_enabled"
+            id="d-invoice-link-days"
+            class="mt-4 ml-8 max-w-[240px]"
+            :label="$t('portalSettings.invoiceLinkDaysLabel')"
+            :error="form.errors.portal_invoice_link_days"
+          >
+            <InputGroup>
+              <InputGroupInput
+                id="d-invoice-link-days"
+                v-model.number="form.portal_invoice_link_days"
+                class="tabular-nums"
+                type="number"
+                min="1"
+                max="365"
+              />
+              <InputGroupAddon align="inline-end">{{ $t('common.unitDays') }}</InputGroupAddon>
+            </InputGroup>
+          </Field>
         </div>
       </div>
-      <span class="text-small  text-faint">{{ $t('portalSettings.perContactHint') }}</span>
-    </FormSection>
 
-    <!-- T-08: a temporary closure, worded and switched separately from
-         A-04's hide-project/revoke-contact forms — never a third
-         catch-all access control. -->
-    <FormSection :title="$t('portalSettings.maintenanceSection')">
-      <div>
-        <div class="flex items-center gap-2">
-          <Checkbox id="cb-portal-maintenance-enabled" v-model="form.portal_maintenance_enabled" />
-          <Label variant="inline" for="cb-portal-maintenance-enabled">{{ $t('portalSettings.maintenanceEnabledLabel') }}</Label>
-        </div>
+      <div class="mt-2 border-t border-border pt-4">
+        <fieldset class="border-0 p-0">
+          <legend class="mb-2 text-body font-semibold text-foreground">{{ $t('portalSettings.messagingLabel') }}</legend>
+          <RadioGroup v-model="form.portal_messaging_mode" class="flex-row flex-wrap gap-6">
+            <div v-for="mode in ['off', 'booking', 'any']" :key="mode" class="flex min-h-8 items-center gap-2">
+              <RadioGroupItem :id="`rb-messaging-${mode}`" :value="mode" />
+              <Label variant="inline" :for="`rb-messaging-${mode}`">
+                {{ $t(`portalSettings.messagingMode.${mode}`) }}
+              </Label>
+            </div>
+          </RadioGroup>
+        </fieldset>
+      </div>
+    </section>
+
+    <section class="surface-card rounded-[var(--r-lg)] p-6 max-[640px]:p-4">
+      <h2 class="mb-4 text-body font-semibold">{{ $t('portalSettings.welcomeSection') }}</h2>
+
+      <SectionTabs
+        v-model="activeState"
+        :tabs="welcomeTabs"
+        :aria-label="$t('portalSettings.welcomeTabsLabel')"
+        class="mb-4"
+      />
+
+      <div :id="`welcome-panel-${activeState}`" role="tabpanel">
+        <Field :id="`ta-welcome-${activeState}`" :label="$t('portalSettings.welcomeLabel')">
+          <Textarea
+            :id="`ta-welcome-${activeState}`"
+            v-model="form[`portal_welcome_${activeState}`]"
+            rows="3"
+          />
+        </Field>
+      </div>
+    </section>
+
+    <div v-if="!maintenanceOpen && !form.portal_maintenance_enabled">
+      <button
+        type="button"
+        class="min-h-10 cursor-pointer border-0 bg-transparent p-0 text-left text-small font-semibold text-destructive underline-offset-4 hover:underline max-[640px]:min-h-11"
+        @click="maintenanceOpen = true"
+      >
+        {{ $t('portalSettings.maintenanceCloseLink') }}
+      </button>
+    </div>
+
+    <section v-else class="surface-card rounded-[var(--r-lg)] p-6 max-[640px]:p-4">
+      <h2 class="mb-4 text-body font-semibold">{{ $t('portalSettings.maintenanceSection') }}</h2>
+      <div class="flex items-center gap-2">
+        <Checkbox id="cb-portal-maintenance-enabled" v-model="form.portal_maintenance_enabled" />
+        <Label variant="inline" for="cb-portal-maintenance-enabled">{{ $t('portalSettings.maintenanceEnabledLabel') }}</Label>
       </div>
       <div v-if="form.portal_maintenance_enabled" class="mt-4">
         <Field :error="form.errors.portal_maintenance_message" v-slot="{ id }">
@@ -93,50 +196,6 @@ defineExpose({ form, submit })
           <Textarea :id v-model="form.portal_maintenance_message" rows="3" />
         </Field>
       </div>
-    </FormSection>
-
-    <!-- T-08: every switch below defaults to off — a studio opts the
-         portal into each capability, whether or not the feature behind
-         it already ships elsewhere. -->
-    <FormSection :title="$t('portalSettings.capabilitiesSection')">
-      <div class="mb-2 overflow-hidden surface-card">
-        <div
-          v-for="capability in CAPABILITIES"
-          :key="capability.field"
-          class="flex items-center gap-2 px-4 py-3 not-first:border-t not-first:border-border"
-        >
-          <Label variant="inline" :for="`cb-${capability.field}`">{{ $t(capability.label) }}</Label>
-          <Checkbox :id="`cb-${capability.field}`" v-model="form[capability.field]" class="ml-auto" />
-        </div>
-      </div>
-      <span class="text-small  text-faint">{{ $t('portalSettings.perContactHint') }}</span>
-      <Field
-        v-if="form.portal_payment_status_enabled"
-        id="d-invoice-link-days"
-        class="mt-4 max-w-[240px]"
-        :label="$t('portalSettings.invoiceLinkDaysLabel')"
-        :error="form.errors.portal_invoice_link_days"
-      >
-        <InputGroup>
-          <InputGroupInput id="d-invoice-link-days" v-model.number="form.portal_invoice_link_days" class="tabular-nums" type="number" min="1" max="365" />
-          <InputGroupAddon align="inline-end">{{ $t('common.unitDays') }}</InputGroupAddon>
-        </InputGroup>
-      </Field>
-    </FormSection>
-
-    <!-- P-04 (#223) made a thread without a booking possible, which is a
-         third state rather than a second position of one switch. -->
-    <FormSection :title="$t('portalSettings.messagingLabel')">
-      <div>
-        <RadioGroup v-model="form.portal_messaging_mode">
-          <div v-for="mode in ['off', 'booking', 'any']" :key="mode" class="flex items-center gap-2">
-            <RadioGroupItem :id="`rb-messaging-${mode}`" :value="mode" />
-            <Label variant="inline" :for="`rb-messaging-${mode}`">
-              {{ $t(`portalSettings.messagingMode.${mode}`) }}
-            </Label>
-          </div>
-        </RadioGroup>
-      </div>
-    </FormSection>
+    </section>
   </form>
 </template>

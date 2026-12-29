@@ -21,6 +21,8 @@ onMounted(() => bar.value?.querySelector('[data-open]')?.scrollIntoView({ inline
 // Grouped the same way AdminLayout's own sidebar groups: a `group` entry is a
 // heading, everything after it belongs to it until the next one.
 const items: { group?: string; key?: string; href?: string; label?: string; external?: boolean; owner?: boolean; apart?: boolean }[] = [
+  { key: 'overview', href: '/einstellungen', label: 'settings.navAll' },
+
   { group: 'settings.groupStudio' },
   { key: 'general', href: '/einstellungen/allgemein', label: 'settings.navGeneral' },
   // Der Absender gilt studioweit, für jede Mail — das Portal
@@ -71,23 +73,26 @@ const shown = computed(() =>
        Zeile ordnen sie nichts, sie stehen nur im Weg. -->
   <nav
     ref="bar"
-    class="flex w-[196px] flex-none flex-col gap-1 max-[640px]:w-full max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:pb-1"
+    :aria-label="$t('settings.kicker')"
+    class="flex w-[200px] flex-none flex-col gap-1 max-[640px]:w-full max-[640px]:flex-row max-[640px]:overflow-x-auto max-[640px]:pb-1"
   >
     <template v-for="item in shown" :key="item.key ?? item.group">
       <div
         v-if="item.group"
-        class="mt-4 px-2 pb-1 text-small text-ink-2 first:mt-0 max-[640px]:hidden"
+        class="mt-4 px-3 pb-1 text-small font-semibold text-muted-foreground first:mt-0 max-[640px]:hidden"
       >
         {{ $t(item.group) }}
       </div>
       <Link
         v-else
-        class="flex items-center gap-2 rounded-[7px] px-2 py-2 text-body  whitespace-nowrap no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-muted [&_svg]:size-[17px]" :class="[
+        class="flex min-h-8 items-center gap-2 rounded-[var(--r)] px-3 py-1 text-body whitespace-nowrap no-underline transition-[background-color] duration-[.12s] ease-out hover:bg-sunk max-[640px]:min-h-11 [&_svg]:size-[17px]"
+        :class="[
           item.key === active && !item.external
-            ? 'font-semibold text-foreground [&_svg]:opacity-100'
-            : 'font-normal text-muted-foreground [&_svg]:opacity-75',
+            ? 'bg-sunk font-semibold text-foreground [&_svg]:opacity-100'
+            : 'font-normal text-foreground [&_svg]:opacity-75',
           item.apart && 'mt-4 max-[640px]:mt-0',
         ]"
+        :aria-current="item.key === active && !item.external ? 'page' : undefined"
         :data-open="(item.key === active && !item.external) || undefined"
         :href="item.href!"
       >{{ $t(item.label!) }}</Link>

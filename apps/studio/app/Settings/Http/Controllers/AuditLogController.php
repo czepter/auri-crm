@@ -13,6 +13,7 @@ use App\Models\StudioSettings;
 use App\Models\User;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\LiveUpdate;
+use App\Support\SettingsAccessDeniedException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -38,7 +39,9 @@ class AuditLogController extends Controller
 
     public function index(Request $request): Response
     {
-        abort_unless(auth('staff')->user()?->role === StaffRole::Admin, 404);
+        if (auth('staff')->user()?->role !== StaffRole::Admin) {
+            throw new SettingsAccessDeniedException;
+        }
 
         $filters = $request->validate([
             'ereignis' => ['nullable', 'string'],

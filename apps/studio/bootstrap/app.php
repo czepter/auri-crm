@@ -48,6 +48,7 @@ use App\Privacy\Console\Commands\EraseExpiredInquiries;
 use App\Quotes\Console\Commands\ExpireQuotesCommand;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
 use App\Staff\Console\Commands\SendStudioDigestsCommand;
+use App\Support\SettingsAccessDeniedException;
 use App\Support\Surface;
 use Aws\Exception\AwsException;
 use Illuminate\Console\Scheduling\Schedule;
@@ -236,8 +237,9 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $exceptions->respond(function (SymfonyResponse $response, Throwable $exception, Request $request) {
             $handled = [403, 404];
+            $status = $response->getStatusCode();
 
-            if (Surface::current() !== Surface::PORTAL || ! in_array($response->getStatusCode(), $handled, true)) {
+            if (! in_array($status, $handled, true)) {
                 return $response;
             }
 
@@ -247,15 +249,38 @@ return Application::configure(basePath: dirname(__DIR__))
                 return $response;
             }
 
-            // Route model binding throws before HandleInertiaRequests runs —
-            // it is appended to the `web` group, behind SubstituteBindings —
-            // so the root view this surface uses has to be named again here
-            // rather than assumed to have been set.
-            Inertia::setRootView('app-'.Surface::PORTAL);
-            Inertia::share(app(HandleInertiaRequests::class)->share($request));
+            if (Surface::current() === Surface::PORTAL) {
+                // Route model binding throws before HandleInertiaRequests runs —
+                // it is appended to the `web` group, behind SubstituteBindings —
+                // so the root view this surface uses has to be named again here
+                // rather than assumed to have been set.
+                Inertia::setRootView('app-'.Surface::PORTAL);
+                Inertia::share(app(HandleInertiaRequests::class)->share($request));
 
-            return Inertia::render('Error', ['status' => $response->getStatusCode()])
-                ->toResponse($request)
-                ->setStatusCode($response->getStatusCode());
+                return Inertia::render('Error', ['status' => $status])
+                    ->toResponse($request)
+                    ->setStatusCode($status);
+            }
+
+            if (Surface::current() === Surface::ADMIN && $request->isMethod('GET') && $request->hasSession() && $request->user('staff') !== null) {
+                $isSettingsDenied = $exception instanceof SettingsAccessDeniedException;
+                $forbidden = $status === 403 || $isSettingsDenied;
+                $area = $isSettingsDenied
+                    ? 'settings'
+                    : ($request->is('team', 'team/*') ? 'team' : null);
+
+                Inertia::setRootView('app-'.Surface::ADMIN);
+                Inertia::share(app(HandleInertiaRequests::class)->share($request));
+
+                return Inertia::render('Error', [
+                    'status' => $status,
+                    'forbidden' => $forbidden,
+                    'area' => $area,
+                ])
+                    ->toResponse($request)
+                    ->setStatusCode($status);
+            }
+
+            return $response;
         });
     })->create();
