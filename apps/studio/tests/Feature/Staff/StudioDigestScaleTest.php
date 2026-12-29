@@ -8,7 +8,6 @@ use App\Gallery\Notifications\AssetFavorited;
 use App\Models\User;
 use App\Notifications\Enums\NotificationMode;
 use App\Notifications\Jobs\SendMailNotification;
-use App\Notifications\Models\InAppNotification;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
 use App\Payments\Notifications\Studio\InstallmentOverdue;
@@ -35,7 +34,7 @@ function digestRecipient(array $eventClasses): User
     return $user->fresh();
 }
 
-function insertDigestRows(User $user, int $count, string $type, callable $dataFor, ?\DateTimeInterface $at = null): void
+function insertDigestRows(User $user, int $count, string $type, callable $dataFor, ?DateTimeInterface $at = null): void
 {
     $timestamp = ($at ?? now()->subMinutes(5))->format('Y-m-d H:i:s');
     $batch = [];
@@ -274,7 +273,7 @@ it('isolates per-recipient failures so other digest recipients still receive the
     {
         public function __construct(private readonly int $failId, public array &$sentTo) {}
 
-        public function send(mixed $notifiable, \Illuminate\Notifications\Notification $notification): void
+        public function send(mixed $notifiable, Illuminate\Notifications\Notification $notification): void
         {
             if ($notifiable instanceof User && $notifiable->id === $this->failId) {
                 throw new RuntimeException('Simulated dispatch failure');

@@ -17,7 +17,6 @@ use App\Gallery\Notifications\AssetCommented;
 use App\Gallery\Notifications\AssetFavorited;
 use App\Gallery\Notifications\GalleryEmailVerificationLink;
 use App\Gallery\Notifications\GalleryGuestCode;
-use App\Gallery\Support\GalleryAccessSession;
 use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\Asset;
 use App\Media\Models\ZipBuild;

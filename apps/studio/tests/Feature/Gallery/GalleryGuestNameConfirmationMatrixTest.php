@@ -1,10 +1,7 @@
 <?php
 
-use App\Gallery\Actions\ConfirmGalleryGuest;
-use App\Gallery\Actions\ConsumeGalleryEmailVerification;
 use App\Gallery\Actions\StartZipBuild;
 use App\Gallery\Models\Gallery;
-use App\Gallery\Models\GalleryEmailVerification;
 use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GallerySet;
 use App\Gallery\Notifications\GalleryEmailVerificationLink;
