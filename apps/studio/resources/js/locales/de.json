@@ -2468,6 +2468,7 @@
     "secret": "Token",
     "secretHint": "Nur jetzt sichtbar.",
     "active": "Aktiv",
+    "unusable": "Unbrauchbar",
     "clients": "Verbundene Clients",
     "lastUsed": "Zuletzt genutzt",
     "never": "Nie",

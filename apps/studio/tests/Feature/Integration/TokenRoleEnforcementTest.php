@@ -45,7 +45,7 @@ function tokenMatrixUiApiToken(User $admin, array $scopes): array
 
 function tokenMatrixLegacyApiToken(array $scopes, ?CarbonInterface $createdAt = null): array
 {
-    $token = ApiToken::factory()->create([
+    $token = ApiToken::factory()->legacy()->create([
         'scopes' => $scopes,
         ...($createdAt ? ['created_at' => $createdAt, 'updated_at' => $createdAt] : []),
     ]);

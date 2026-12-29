@@ -73,6 +73,8 @@ class PasswordResetController extends Controller
                     'remember_token' => Str::random(60),
                 ])->save();
 
+                $user->tokens()->delete();
+
                 AuditLogger::record('staff.password_reset', $user);
 
                 event(new PasswordReset($user));

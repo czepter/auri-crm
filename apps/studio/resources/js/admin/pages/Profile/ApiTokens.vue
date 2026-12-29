@@ -22,7 +22,7 @@ import { Label } from '@/ui/label'
 import { Textarea } from '@/ui/textarea'
 
 const props = defineProps<{
-  tokens: { id: string; name: string; scopes: string[]; createdAt: string; lastUsedAt: string | null }[]
+  tokens: { id: string; name: string; scopes: string[]; usable: boolean; createdAt: string; lastUsedAt: string | null }[]
   capabilities: { value: string; label: string }[]
   connections: { id: string; clientId: string; name: string | null; redirectUris: string[]; lastUsedAt: string | null }[]
   mcpUrl: string
@@ -228,12 +228,13 @@ function revoke() {
         >
           <div class="min-w-0 flex-1">
             <div class="truncate text-body font-semibold">{{ token.name }}</div>
+            <div v-if="!token.usable" class="text-small text-destructive">{{ $t('apiTokens.unusable') }}</div>
             <div class="text-small  text-ink-2">
               {{ $t('apiTokens.lastUsed') }}: {{ token.lastUsedAt ? $d(new Date(token.lastUsedAt)) : $t('apiTokens.never') }}
             </div>
             <div class="text-small  text-faint">{{ token.scopes.map((s) => labels[s] ?? s).join(', ') }}</div>
           </div>
-          <Button type="button" variant="outline" @click="editToken(token)">{{ $t('common.edit') }}</Button>
+          <Button v-if="token.usable" type="button" variant="outline" @click="editToken(token)">{{ $t('common.edit') }}</Button>
           <Button type="button" variant="outline" @click="revoking = token.id; confirmingRevoke = true">
             {{ $t('apiTokens.revoke') }}
           </Button>

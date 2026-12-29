@@ -13,6 +13,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -25,11 +26,12 @@ class ApiTokenController extends Controller
         $this->authorizeSettings();
 
         return Inertia::render('Profile/ApiTokens', [
-            'tokens' => LiveUpdate::live(ApiToken::query()->whereNull('revoked_at')->withMax('tokens', 'last_used_at')->latest()->get()
+            'tokens' => LiveUpdate::live(ApiToken::query()->whereNull('revoked_at')->with('user:id,role')->withMax('tokens', 'last_used_at')->latest()->get()
                 ->map(fn (ApiToken $token) => [
                     'id' => $token->public_id,
                     'name' => $token->name,
                     'scopes' => $token->scopes,
+                    'usable' => $token->isUsable(),
                     'createdAt' => $token->created_at->toIso8601String(),
                     'lastUsedAt' => $token->tokens_max_last_used_at ? Carbon::parse($token->tokens_max_last_used_at)->toIso8601String() : null,
                 ])),
@@ -68,8 +70,25 @@ class ApiTokenController extends Controller
     {
         $this->authorizeSettings();
         abort_if($apiToken->isRevoked(), 404);
+        abort_unless($apiToken->isUsable(), 409);
 
-        $apiToken->update($this->validated($request));
+        $validated = $this->validated($request);
+
+        if ($apiToken->user_id !== null) {
+            $owner = $apiToken->user;
+            $disallowed = array_filter(
+                $validated['scopes'],
+                fn (string $scope) => ! $owner->role->allows(Capability::from($scope)),
+            );
+
+            if ($disallowed !== []) {
+                throw ValidationException::withMessages([
+                    'scopes' => __('validation.in', ['attribute' => 'scopes']),
+                ]);
+            }
+        }
+
+        $apiToken->update($validated);
 
         return redirect('/profil/api-token');
     }
