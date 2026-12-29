@@ -2,6 +2,7 @@
 
 namespace App\Payments\Support;
 
+use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
@@ -10,7 +11,9 @@ use App\Payments\Models\StripeCheckoutSettlement;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Stripe\Exception\AuthenticationException;
 use Stripe\Exception\InvalidRequestException;
+use Stripe\Exception\PermissionException;
 use Stripe\StripeClient;
 use Throwable;
 
@@ -333,12 +336,15 @@ final class InvoicePaymentRule
             return;
         }
 
+        $stripeEnabled = (bool) StudioSettings::current()->payments_stripe_enabled;
         $secret = PaymentSettings::activeStripeSecretKey();
         $client = $secret === null ? null : new StripeClient($secret);
+        $secretIsLive = $secret !== null && (str_starts_with($secret, 'sk_live_') || str_starts_with($secret, 'rk_live_'));
+        $secretIsTest = $secret !== null && (str_starts_with($secret, 'sk_test_') || str_starts_with($secret, 'rk_test_'));
 
         foreach ($sessionMap as $sessionId => $meta) {
-            $isTestInLive = $secret !== null && str_starts_with($secret, 'sk_live_') && str_starts_with($sessionId, 'cs_test_');
-            $isLiveInTest = $secret !== null && str_starts_with($secret, 'sk_test_') && str_starts_with($sessionId, 'cs_live_');
+            $isTestInLive = $secretIsLive && str_starts_with($sessionId, 'cs_test_');
+            $isLiveInTest = $secretIsTest && str_starts_with($sessionId, 'cs_live_');
             $isStale = $meta['created_at'] !== null && $meta['created_at']->lte(now()->subHours(self::STRIPE_SESSION_MAX_AGE_HOURS));
 
             if ($isTestInLive) {
@@ -371,7 +377,23 @@ final class InvoicePaymentRule
                 report($e);
 
                 throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByStripeExpireFailed')]);
+            } catch (AuthenticationException|PermissionException $e) {
+                if ($isStale) {
+                    self::recordExpiredSession($tracked->get($sessionId), $installment, $sessionId, $meta['installment_id']);
+
+                    continue;
+                }
+
+                report($e);
+
+                throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByStripeExpireFailed')]);
             } catch (Throwable $e) {
+                if (! $stripeEnabled && $isStale) {
+                    self::recordExpiredSession($tracked->get($sessionId), $installment, $sessionId, $meta['installment_id']);
+
+                    continue;
+                }
+
                 report($e);
 
                 throw ValidationException::withMessages([$errorKey => __('payments.manualBlockedByStripeExpireFailed')]);
