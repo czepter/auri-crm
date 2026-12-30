@@ -1980,3 +1980,128 @@ it('F3: rejects reusing a sent send_token with a different message body or subje
 
     Notification::assertSentToTimes($contact, StaffReplyPosted::class, 1);
 });
+
+it('F3 web redirect: preserves replyToken across errors.reply after editing text on a partial failure so resetting and retrying never double-sends', function () {
+    [$case, , $c1] = openInquiry(email: 'f3-web-c1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f3-web-c2@example.test']);
+    $case->attachContact($c2, CaseContactRole::Partner);
+
+    $sentIds = [];
+    $failC2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentIds, &$failC2Once, $c2) {
+            if ($contact->id === $c2->id && $failC2Once) {
+                $failC2Once = false;
+                throw new RuntimeException('SMTP refused c2');
+            }
+            $sentIds[] = $contact->id;
+        });
+
+    // 1. Initial GET mints replyToken from LeadCaseController::show (never hardcoded).
+    $initialProps = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $initialToken = $initialProps['replyToken'];
+    expect($initialToken)->toBeString()->not->toBeEmpty();
+
+    // 2. First submit hits partial failure (c1 delivered, c2 failed) -> 302 with errors.mail.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Ursprünglicher Betreff',
+            'body' => 'Ursprünglicher Text.',
+            'send_token' => $initialToken,
+            'expected_latest_message_id' => null,
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('mail');
+
+    // Follow GET redirect after errors.mail: replyToken stays $initialToken.
+    $afterMailErrorProps = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $latestAfterFail = collect($afterMailErrorProps['conversation']['messages'])->last()['id'];
+
+    expect($afterMailErrorProps['replyToken'])->toBe($initialToken)
+        ->and($sentIds)->toBe([$c1->id]);
+
+    // 3. Staff edits text and retries with props from GET -> 302 with errors.reply (not false inquiryChanged).
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Geänderter Betreff',
+            'body' => 'Geänderter Text im offenen Formular.',
+            'send_token' => $afterMailErrorProps['replyToken'],
+            'expected_latest_message_id' => $latestAfterFail,
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasErrors('reply');
+
+    // Follow GET redirect after errors.reply: replyToken MUST still be $initialToken.
+    $afterEditErrorProps = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $latestAfterEditError = collect($afterEditErrorProps['conversation']['messages'])->last()['id'];
+
+    $replyError = ((array) ($afterEditErrorProps['errors'] ?? []))['reply'] ?? null;
+
+    expect($afterEditErrorProps['replyToken'])->toBe($initialToken)
+        ->and($replyError)->toBe(__('crm.replyPartialChanged'))
+        ->and($replyError)->not->toBe(__('crm.inquiryChanged'));
+
+    // 4. Staff resets text back to original and submits with the token from the GET redirect.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Ursprünglicher Betreff',
+            'body' => 'Ursprünglicher Text.',
+            'send_token' => $afterEditErrorProps['replyToken'],
+            'expected_latest_message_id' => $latestAfterEditError,
+        ])
+        ->assertRedirect("/anfragen/{$case->public_id}")
+        ->assertSessionHasNoErrors();
+
+    $messages = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case->id))->get();
+    expect($sentIds)->toBe([$c1->id, $c2->id])
+        ->and($messages)->toHaveCount(1)
+        ->and($messages->sole()->delivery_state)->toBe('sent');
+
+    // 5. Control: reusing an already-sent token with edited text (browser-back) gets a fresh replyToken on GET redirect.
+    [$case2, , $c3] = openInquiry(email: 'f3-web-sent@example.test');
+    $sentProps = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case2->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $sentToken = $sentProps['replyToken'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Schon gesendet',
+            'body' => 'Erster Versand.',
+            'send_token' => $sentToken,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Neuer Text nach Zurück',
+            'body' => 'Soll neuen Token auf Redirect bekommen.',
+            'send_token' => $sentToken,
+        ])
+        ->assertRedirect("/anfragen/{$case2->public_id}")
+        ->assertSessionHasErrors('reply');
+
+    $afterSentEditProps = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case2->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($afterSentEditProps['replyToken'])->not->toBe($sentToken)
+        ->and($sentIds)->toBe([$c1->id, $c2->id, $c3->id]);
+});
