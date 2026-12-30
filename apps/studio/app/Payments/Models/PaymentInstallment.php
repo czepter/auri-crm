@@ -427,6 +427,7 @@ class PaymentInstallment extends Model
     {
         if ($this->first_reminder_sent_at === null
             || $this->second_reminder_sent_at !== null
+            || $this->reminder_escalated_at !== null
             || $this->reminder_automation_paused_at !== null
             || $this->isCancelled()
             || ! in_array($this->status, PaymentInstallmentStatus::open(), true)) {

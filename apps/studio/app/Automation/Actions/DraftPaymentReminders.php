@@ -219,49 +219,116 @@ class DraftPaymentReminders
         }
     }
 
-    private function escalateUnpaid(string $timezone, string $cutoffDate): void
+    public function escalateDiscardedIfDue(PaymentInstallment $installment): void
     {
-        $candidates = PaymentInstallment::query()
+        $settings = StudioSettings::current();
+
+        if (! (bool) $settings->payments_reminders_enabled || (bool) $settings->portal_maintenance_enabled) {
+            return;
+        }
+
+        $timezone = $settings->localTimezone();
+        $cutoffDate = now($timezone)->startOfDay()->subDays(self::SECOND_REMINDER_DAYS + self::ESCALATION_DAYS)->toDateString();
+
+        $fresh = PaymentInstallment::query()
+            ->whereKey($installment->id)
             ->whereIn('status', PaymentInstallmentStatus::open())
             ->whereNull('cancelled_at')
             ->invoiced()
             ->own()
-            ->whereNotNull('second_reminder_sent_at')
+            ->whereNotNull('first_reminder_sent_at')
+            ->whereNull('second_reminder_sent_at')
             ->whereNull('reminder_escalated_at')
             ->whereNull('reminder_automation_paused_at')
             ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
             ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
             ->with(['invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
+            ->first();
+
+        if ($fresh === null
+            || $fresh->first_reminder_sent_at->setTimezone($timezone)->toDateString() > $cutoffDate
+            || ! $this->hasDiscardedSecondReminderDraft($fresh)
+            || InvoicePaymentRule::hasPendingStripePayment($fresh)) {
+            return;
+        }
+
+        $this->escalateInstallment($fresh, requireSecondReminderSent: false);
+    }
+
+    private function escalateUnpaid(string $timezone, string $cutoffDate): void
+    {
+        $discardedCutoffDate = now($timezone)->startOfDay()->subDays(self::SECOND_REMINDER_DAYS + self::ESCALATION_DAYS)->toDateString();
+
+        $base = fn () => PaymentInstallment::query()
+            ->whereIn('status', PaymentInstallmentStatus::open())
+            ->whereNull('cancelled_at')
+            ->invoiced()
+            ->own()
+            ->whereNull('reminder_escalated_at')
+            ->whereNull('reminder_automation_paused_at')
+            ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
+            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
+            ->with(['invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case']);
+
+        $afterSecond = $base()
+            ->whereNotNull('second_reminder_sent_at')
             ->get()
             ->filter(fn (PaymentInstallment $installment) => $installment->second_reminder_sent_at->setTimezone($timezone)->toDateString() <= $cutoffDate);
 
-        foreach ($candidates as $candidate) {
-            if (InvoicePaymentRule::hasPendingStripePayment($candidate)) {
-                continue;
-            }
-
-            $updated = PaymentInstallment::query()
-                ->whereKey($candidate->id)
-                ->whereIn('status', PaymentInstallmentStatus::open())
-                ->whereNull('cancelled_at')
-                ->whereNotNull('second_reminder_sent_at')
-                ->whereNull('reminder_escalated_at')
-                ->whereNull('reminder_automation_paused_at')
-                ->update(['reminder_escalated_at' => now('UTC')]);
-
-            if ($updated > 0) {
-                AuditLogger::record(
-                    event: 'payments.reminder.escalated',
-                    actor: null,
-                    context: [
-                        'number' => $candidate->invoice?->number,
-                        'installment' => $candidate->public_id,
-                    ],
-                    subject: $candidate->public_id,
-                    projectId: $candidate->case()?->id,
-                );
+        foreach ($afterSecond as $candidate) {
+            if (! InvoicePaymentRule::hasPendingStripePayment($candidate)) {
+                $this->escalateInstallment($candidate, requireSecondReminderSent: true);
             }
         }
+
+        $afterDiscardedDraft = $base()
+            ->whereNotNull('first_reminder_sent_at')
+            ->whereNull('second_reminder_sent_at')
+            ->get()
+            ->filter(fn (PaymentInstallment $installment) => $installment->first_reminder_sent_at->setTimezone($timezone)->toDateString() <= $discardedCutoffDate
+                && $this->hasDiscardedSecondReminderDraft($installment));
+
+        foreach ($afterDiscardedDraft as $candidate) {
+            if (! InvoicePaymentRule::hasPendingStripePayment($candidate)) {
+                $this->escalateInstallment($candidate, requireSecondReminderSent: false);
+            }
+        }
+    }
+
+    private function escalateInstallment(PaymentInstallment $candidate, bool $requireSecondReminderSent): void
+    {
+        $query = PaymentInstallment::query()
+            ->whereKey($candidate->id)
+            ->whereIn('status', PaymentInstallmentStatus::open())
+            ->whereNull('cancelled_at')
+            ->whereNull('reminder_escalated_at')
+            ->whereNull('reminder_automation_paused_at');
+
+        $updated = ($requireSecondReminderSent
+            ? $query->whereNotNull('second_reminder_sent_at')
+            : $query->whereNotNull('first_reminder_sent_at')->whereNull('second_reminder_sent_at'))
+            ->update(['reminder_escalated_at' => now('UTC')]);
+
+        if ($updated > 0) {
+            AuditLogger::record(
+                event: 'payments.reminder.escalated',
+                actor: null,
+                context: [
+                    'number' => $candidate->invoice?->number,
+                    'installment' => $candidate->public_id,
+                ],
+                subject: $candidate->public_id,
+                projectId: $candidate->case()?->id,
+            );
+        }
+    }
+
+    private function hasDiscardedSecondReminderDraft(PaymentInstallment $installment): bool
+    {
+        return AutomationRun::query()
+            ->where('idempotency_key', self::secondReminderDraftKey($installment))
+            ->where('status', AutomationRunStatus::Skipped)
+            ->exists();
     }
 
     private function hasUnresolvedStripeSession(PaymentInstallment $installment): bool

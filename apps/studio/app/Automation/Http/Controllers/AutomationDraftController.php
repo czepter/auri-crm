@@ -235,6 +235,11 @@ class AutomationDraftController extends Controller
             WorkflowDraftController::gone();
         }
 
+        if ($automationRun->anchorable instanceof PaymentInstallment
+            && $automationRun->idempotency_key === DraftPaymentReminders::secondReminderDraftKey($automationRun->anchorable)) {
+            app(DraftPaymentReminders::class)->escalateDiscardedIfDue($automationRun->anchorable);
+        }
+
         LiveUpdate::publish();
 
         return redirect('/posteingang/entwuerfe')->with('status', __('automation.draft_discarded'));
