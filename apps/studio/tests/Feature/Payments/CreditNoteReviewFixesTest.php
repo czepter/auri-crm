@@ -2139,3 +2139,304 @@ it('T-02: blocks crediting a different position on a mixed-VAT invoice with 422 
         ->and(CreditNote::query()->where('invoice_id', $inv->id)->count())->toBe(1)
         ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe(0);
 });
+
+it('U-01 Case 1 (2 rates 19%/7% on combined final invoice): SettlePaymentPlan credits r1 partial near full and r2 full under Bus::fake without 422 after Stripe', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $project = ClientCase::factory()->create();
+    $contact = Contact::factory()->create(['name' => 'U01 Fall 1', 'email' => 'u01f1@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $quote = Quote::factory()->for($project, 'case')->create([
+        'number' => 'AN-U01-1',
+        'status' => QuoteStatus::Draft,
+    ]);
+    $quote->items()->createMany([
+        ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 1900, 'sort_order' => 0],
+        ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 5_003, 'vat_rate' => 700, 'sort_order' => 1],
+    ]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    // Total 172,54 €: r0 = 10,17 € (deposit), r1 = 100,00 € + r2 = 62,37 € (combined final invoice = 162,37 €)
+    [$plan, [$r0, $r1, $r2]] = reviewPlan($project, [
+        ['amount' => 1_017, 'quote_id' => $quote->id, 'due' => '2026-07-01'],
+        ['amount' => 10_000, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+        ['amount' => 6_237, 'quote_id' => $quote->id, 'due' => '2026-09-01'],
+    ]);
+
+    $inv0 = app(IssueInvoice::class)($r0, dispatchRender: false);
+    app(MarkInstallmentPaid::class)($r0->fresh(), SettledVia::Transfer, '2026-07-02', 'UEB-U01-R0');
+
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_u01_r1', checkoutSessionId: 'cs_test_u01_r1');
+    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_u01_r2', checkoutSessionId: 'cs_test_u01_r2');
+    $inv2 = app(IssueInvoice::class)([$r1->fresh(), $r2->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
+
+    $fake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_u01_r1', 'object' => 'refund', 'amount' => 9_978, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_u01_r2', 'object' => 'refund', 'amount' => 6_237, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake);
+
+    $settled = app(SettlePaymentPlan::class)($plan->fresh(), [
+        $r0->public_id => ['action' => 'keep'],
+        $r1->public_id => ['action' => 'credit', 'amount' => 9_978],
+        $r2->public_id => ['action' => 'credit', 'amount' => 6_237],
+    ], $admin);
+
+    $notes = CreditNote::query()->where('invoice_id', $inv2->id)->orderBy('id')->get();
+    expect($settled->isSettled())->toBeTrue()
+        ->and($fake->requests)->toHaveCount(2)
+        ->and($notes)->toHaveCount(2)
+        ->and(InvoiceFigures::taxBucketsAllowCredit($inv2->fresh('creditNotes'), $notes))->toBeTrue();
+});
+
+it('U-01 Case 2 (3 rates 19%/7%/5% on combined invoice): SettlePaymentPlan credits k1 = 330,99 € and k2 = 331,00 € without 422 after Stripe', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $project = ClientCase::factory()->create();
+    $contact = Contact::factory()->create(['name' => 'U01 Fall 2', 'email' => 'u01f2@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $quote = Quote::factory()->for($project, 'case')->create([
+        'number' => 'AN-U01-3R',
+        'status' => QuoteStatus::Draft,
+    ]);
+    $quote->items()->createMany([
+        ['title' => 'Satz 19', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900, 'sort_order' => 0],
+        ['title' => 'Satz 7', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 700, 'sort_order' => 1],
+        ['title' => 'Satz 5', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 500, 'sort_order' => 2],
+    ]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    [$plan, [$k1, $k2]] = reviewPlan($project, [
+        ['amount' => 33_100, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+        ['amount' => 33_100, 'quote_id' => $quote->id, 'due' => '2026-09-01'],
+    ]);
+
+    app(MarkInstallmentPaid::class)($k1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_u01_k1', checkoutSessionId: 'cs_test_u01_k1');
+    app(MarkInstallmentPaid::class)($k2->fresh(), SettledVia::Stripe, '2026-09-02', 'pi_u01_k2', checkoutSessionId: 'cs_test_u01_k2');
+    $inv = app(IssueInvoice::class)([$k1->fresh(), $k2->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
+
+    $fake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_u01_k1', 'object' => 'refund', 'amount' => 33_099, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_u01_k2', 'object' => 'refund', 'amount' => 33_100, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake);
+
+    $settled = app(SettlePaymentPlan::class)($plan->fresh(), [
+        $k1->public_id => ['action' => 'credit', 'amount' => 33_099],
+        $k2->public_id => ['action' => 'credit', 'amount' => 33_100],
+    ], $admin);
+
+    $notes = CreditNote::query()->where('invoice_id', $inv->id)->orderBy('id')->get();
+    expect($settled->isSettled())->toBeTrue()
+        ->and($fake->requests)->toHaveCount(2)
+        ->and($notes)->toHaveCount(2)
+        ->and(InvoiceFigures::taxBucketsAllowCredit($inv->fresh('creditNotes'), $notes))->toBeTrue();
+});
+
+it('U-02 (:part:2 retry on 19%/7% final invoice after multi-settlement partial failure): GS-1 never overflows 7% VAT bucket so creditNoteForm and immediate :part:2 retry close cleanly', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $project = ClientCase::factory()->create();
+    $contact = Contact::factory()->create(['name' => 'U02 Kunde', 'email' => 'u02@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $quote = Quote::factory()->for($project, 'case')->create([
+        'number' => 'AN-U02',
+        'status' => QuoteStatus::Draft,
+    ]);
+    $quote->items()->createMany([
+        ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 1900, 'sort_order' => 0],
+        ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 5_003, 'vat_rate' => 700, 'sort_order' => 1],
+    ]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    [$plan, [$r0, $r1]] = reviewPlan($project, [
+        ['amount' => 1_017, 'quote_id' => $quote->id, 'due' => '2026-07-01'],
+        ['amount' => 16_237, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+    ]);
+
+    app(IssueInvoice::class)($r0, dispatchRender: false);
+    app(MarkInstallmentPaid::class)($r0->fresh(), SettledVia::Transfer, '2026-07-02', 'UEB-U02-R0');
+
+    $inv1 = app(IssueInvoice::class)($r1, dispatchRender: false)->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_u02_s1', checkoutSessionId: 'cs_test_u02_s1');
+    StripeCheckoutSettlement::query()->where('payment_installment_id', $r1->id)->delete();
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $r1->id,
+        'session_id' => 'cs_test_u02_s1',
+        'payment_intent_id' => 'pi_u02_s1',
+        'amount' => 16_234,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $r1->id,
+        'session_id' => 'cs_test_u02_s2',
+        'payment_intent_id' => 'pi_u02_s2',
+        'amount' => 3,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+
+    $decisions = [
+        $r0->public_id => ['action' => 'keep'],
+        $r1->public_id => ['action' => 'credit', 'amount' => 16_237],
+    ];
+
+    // Run 1: Settlement 1 (162,34 €) succeeds, Settlement 2 (0,03 €) fails -> GS-1 persisted without overflowing 7% bucket
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_u02_s1', 'object' => 'refund', 'amount' => 16_234, 'status' => 'succeeded']],
+        ['status' => 402, 'body' => ['error' => ['type' => 'card_error', 'message' => 'declined']]],
+    ]));
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), $decisions, $admin))
+        ->toThrow(ValidationException::class);
+
+    $gs1 = CreditNote::query()->where('invoice_id', $inv1->id)->sole();
+    expect(InvoiceFigures::taxBucketsAllowCredit($inv1->fresh('creditNotes'), collect([$gs1])))->toBeTrue();
+
+    // Form is NOT blocked by Auri's own GS-1
+    $props = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$inv1->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($props['ownCreditBlockedMessage'] ?? null)->toBeNull();
+
+    // Run 2 (:part:2 for 3 ct) closes plan cleanly and sums cent-exact to inv1
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_u02_s2', 'object' => 'refund', 'amount' => 3, 'status' => 'succeeded']],
+    ]));
+    $settled = app(SettlePaymentPlan::class)($plan->fresh(), $decisions, $admin);
+
+    $notes = CreditNote::query()->where('invoice_id', $inv1->id)->orderBy('id')->get();
+    $full = InvoiceFigures::forInvoice($inv1->fresh('items'));
+    $f1 = InvoiceFigures::forCreditNote($notes[0]->fresh('invoice'));
+    $f2 = InvoiceFigures::forCreditNote($notes[1]->fresh('invoice'));
+
+    expect($settled->isSettled())->toBeTrue()
+        ->and($notes)->toHaveCount(2)
+        ->and($f1->net + $f2->net)->toBe($full->net)
+        ->and($f1->vat + $f2->vat)->toBe($full->vat);
+});
+
+it('U-01/U-02 invariant loop: InvoiceFigures::share() never exceeds per-rate net or vat across 2/3/4 VAT rates, 1-cent offset buckets, and sequential splits', function () {
+    $fromLines = static fn (array $lines): InvoiceFigures => InvoiceFigures::forInvoice(
+        (new Invoice)->forceFill(['imported_at' => now(), 'tax_lines' => $lines]),
+    );
+
+    $cases = [
+        // 2 rates with 1-cent deduction offset (exact U-01 Case 1 r1 & U-02 inv1 buckets)
+        $fromLines([
+            ['rate' => 1900, 'net' => 5_796, 'vat' => 1_101],
+            ['rate' => 700, 'net' => 2_901, 'vat' => 202],
+        ]),
+        $fromLines([
+            ['rate' => 1900, 'net' => 9_411, 'vat' => 1_788],
+            ['rate' => 700, 'net' => 4_709, 'vat' => 329],
+        ]),
+        // 3 rates: 19%, 7%, 5% (exact U-01 Case 2 k1 bucket)
+        $fromLines([
+            ['rate' => 1900, 'net' => 10_000, 'vat' => 1_900],
+            ['rate' => 700, 'net' => 10_000, 'vat' => 700],
+            ['rate' => 500, 'net' => 10_000, 'vat' => 500],
+        ]),
+        // 3 rates: 19%, 7%, 0% (odd cents)
+        $fromLines([
+            ['rate' => 1900, 'net' => 411, 'vat' => 79],
+            ['rate' => 700, 'net' => 415, 'vat' => 29],
+            ['rate' => 0, 'net' => 303, 'vat' => 0],
+        ]),
+        // 4 rates: 19%, 7%, 5%, 0% (with 1-cent offsets)
+        $fromLines([
+            ['rate' => 1900, 'net' => 1_512, 'vat' => 286],
+            ['rate' => 700, 'net' => 1_402, 'vat' => 99],
+            ['rate' => 500, 'net' => 1_381, 'vat' => 69],
+            ['rate' => 0, 'net' => 806, 'vat' => 0],
+        ]),
+    ];
+
+    foreach ($cases as $base) {
+        $capByRate = [];
+        foreach ($base->rates as $line) {
+            $capByRate[$line['rate']] = ['net' => $line['net'], 'vat' => $line['vat']];
+        }
+
+        // Test boundary amounts near 0 and near gross + sampled interior amounts
+        $amounts = array_unique(array_merge(
+            range(1, min(40, $base->gross)),
+            range(max(1, $base->gross - 40), $base->gross),
+            [intdiv($base->gross, 3), intdiv($base->gross, 2), intdiv($base->gross * 2, 3)],
+        ));
+
+        foreach ($amounts as $amount) {
+            $part = $base->share($amount);
+            expect($part->gross)->toBe($amount)
+                ->and($part->net + $part->vat)->toBe($amount);
+
+            foreach ($part->rates as $line) {
+                $r = $line['rate'];
+                expect($capByRate)->toHaveKey($r);
+                expect($line['net'])->toBeGreaterThanOrEqual(0)
+                    ->and($line['net'])->toBeLessThanOrEqual($capByRate[$r]['net'])
+                    ->and($line['vat'])->toBeGreaterThanOrEqual(0)
+                    ->and($line['vat'])->toBeLessThanOrEqual($capByRate[$r]['vat']);
+            }
+        }
+
+        // Sequential 4-part split consuming exact remainder
+        $remaining = $base;
+        $splits = [1, intdiv($base->gross, 3), intdiv($base->gross, 2) - 2];
+        $spentNet = [];
+        $spentVat = [];
+
+        foreach ($splits as $step) {
+            if ($step <= 0 || $step >= $remaining->gross) {
+                continue;
+            }
+
+            $part = $remaining->share($step);
+            $nextRates = [];
+            $partByRate = collect($part->rates)->keyBy('rate');
+
+            foreach ($remaining->rates as $line) {
+                $r = $line['rate'];
+                $usedNet = (int) ($partByRate[$r]['net'] ?? 0);
+                $usedVat = (int) ($partByRate[$r]['vat'] ?? 0);
+                $remNet = $line['net'] - $usedNet;
+                $remVat = $line['vat'] - $usedVat;
+                expect($remNet)->toBeGreaterThanOrEqual(0)
+                    ->and($remVat)->toBeGreaterThanOrEqual(0);
+                $spentNet[$r] = ($spentNet[$r] ?? 0) + $usedNet;
+                $spentVat[$r] = ($spentVat[$r] ?? 0) + $usedVat;
+                if ($remNet > 0 || $remVat > 0) {
+                    $nextRates[] = ['rate' => $r, 'net' => $remNet, 'vat' => $remVat];
+                }
+            }
+
+            $remaining = $fromLines($nextRates);
+        }
+
+        // Final step consumes exact remainder
+        $final = $remaining->share($remaining->gross);
+        foreach ($final->rates as $line) {
+            $r = $line['rate'];
+            $spentNet[$r] = ($spentNet[$r] ?? 0) + $line['net'];
+            $spentVat[$r] = ($spentVat[$r] ?? 0) + $line['vat'];
+        }
+
+        foreach ($capByRate as $r => $cap) {
+            expect($spentNet[$r] ?? 0)->toBe($cap['net'])
+                ->and($spentVat[$r] ?? 0)->toBe($cap['vat']);
+        }
+    }
+});
