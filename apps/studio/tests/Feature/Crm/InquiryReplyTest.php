@@ -2105,3 +2105,263 @@ it('F3 web redirect: preserves replyToken across errors.reply after editing text
     expect($afterSentEditProps['replyToken'])->not->toBe($sentToken)
         ->and($sentIds)->toBe([$c1->id, $c2->id, $c3->id]);
 });
+
+it('F2 (Weg 1 — RecordMessage/Nachtrag): resets unsent-only thread subject to project name across Studio Nachtrag and API add_message', function () {
+    // 1. Studio Nachtrag (POST /auftraege/{case}/nachrichten/nachtrag) on a case with an orphaned sending-only thread.
+    [$case1, , $contact1] = openInquiry(email: 'f2-w1-studio@example.test');
+    $mock1 = $this->mock(NotificationService::class);
+    $mock1->shouldReceive('sendNow')->andReturnUsing(fn () => Fiber::suspend());
+    $mock1->shouldReceive('send')->zeroOrMoreTimes();
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case1,
+        $this->staff,
+        'UNVERSENDETER NACHTRAG BETREFF',
+        'Unversendeter Text vor Nachtrag',
+        'f2-w1-crash-1',
+    )))->start();
+
+    markBooked($case1);
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/auftraege/{$case1->public_id}/nachrichten/nachtrag", [
+            'body' => 'Telefonat am Vormittag nachgetragen.',
+        ])
+        ->assertRedirect();
+
+    $thread1 = $case1->latestThread()->firstOrFail();
+    expect($thread1->subject)->toBe($case1->name)
+        ->and($thread1->subject)->not->toBe('UNVERSENDETER NACHTRAG BETREFF');
+
+    $adminProps = $this->actingAs($this->staff, 'staff')
+        ->get("/auftraege/{$case1->public_id}/nachrichten")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect(json_encode($adminProps, JSON_UNESCAPED_UNICODE))
+        ->toContain('Telefonat am Vormittag nachgetragen.')
+        ->not->toContain('UNVERSENDETER NACHTRAG BETREFF');
+
+    $dsgvo1 = json_encode((new ExportContactDsgvoData)($contact1), JSON_UNESCAPED_UNICODE);
+    expect($dsgvo1)->not->toContain('UNVERSENDETER NACHTRAG BETREFF');
+
+    $export = StudioExport::query()->create([
+        'kind' => StudioExportKind::Daten,
+        'status' => ZipBuildStatus::Building,
+        'requested_by_id' => $this->staff->id,
+    ]);
+    $captured = [];
+    $aborted = [];
+    app()->instance(S3Client::class, zipMultipartMock($captured, $aborted));
+    app(PackStudioExport::class)($export);
+    $zipPath = tempnam(sys_get_temp_dir(), 'f2-w1-export-');
+    file_put_contents($zipPath, assembledUpload($captured, array_key_first($captured)));
+    $zip = new ZipArchive;
+    $zip->open($zipPath);
+    $nachrichtenJson = (string) $zip->getFromName('nachrichten.json');
+    $zip->close();
+    @unlink($zipPath);
+    expect($nachrichtenJson)->not->toContain('UNVERSENDETER NACHTRAG BETREFF');
+
+    StudioSettings::query()->update(['portal_messaging_mode' => 'any']);
+    StudioSettings::forgetCurrent();
+    useSurface(Surface::PORTAL);
+    $portal = $this->actingAs($contact1, 'portal')
+        ->get('/nachrichten')
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect(json_encode($portal, JSON_UNESCAPED_UNICODE))
+        ->toContain('Telefonat am Vormittag nachgetragen.')
+        ->not->toContain('UNVERSENDETER NACHTRAG BETREFF');
+
+    // 2. API add_message (POST /api/cases/{case}/messages) on a second case with an orphaned sending-only thread.
+    useSurface(Surface::ADMIN);
+    [$case2] = openInquiry(email: 'f2-w1-api@example.test');
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case2,
+        $this->staff,
+        'UNVERSENDETER API NACHTRAG BETREFF',
+        'Nie gesendeter Entwurf',
+        'f2-w1-crash-2',
+    )))->start();
+    markBooked($case2);
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('f2-w1', [Capability::ManageMessages->value])->plainTextToken;
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f2-w1-api-msg')
+        ->postJson("/api/cases/{$case2->public_id}/messages", [
+            'from' => 'studio',
+            'body' => 'Per API nachgetragen.',
+        ])
+        ->assertCreated();
+
+    $thread2 = $case2->latestThread()->firstOrFail();
+    $apiInbox = $this->withHeader('Authorization', $bearer)
+        ->getJson('/api/inbox/threads')
+        ->assertOk()
+        ->getContent();
+
+    expect($thread2->subject)->toBe($case2->name)
+        ->and($apiInbox)->not->toContain('UNVERSENDETER NACHTRAG BETREFF')
+        ->and($apiInbox)->not->toContain('UNVERSENDETER API NACHTRAG BETREFF');
+});
+
+it('F2 (Weg 2 — ThreadController::reply): returns 404 on Studio, API, and MCP send_message for an unsent-only thread without sending or leaking its subject', function () {
+    [$case, , $contact] = openInquiry(email: 'f2-w2@example.test');
+    $sentSubjects = [];
+    $crashed = false;
+    $mock = $this->mock(NotificationService::class);
+    $mock->shouldReceive('sendNow')
+        ->andReturnUsing(function () use (&$crashed) {
+            if (! $crashed) {
+                $crashed = true;
+                Fiber::suspend();
+            }
+        });
+    $mock->shouldReceive('send')
+        ->andReturnUsing(function (object $recipient, object $notification) use (&$sentSubjects) {
+            if ($notification instanceof StaffReplyPosted) {
+                $sentSubjects[] = $notification->toMail($recipient)->subject;
+            }
+        });
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'UNVERSENDETER REPLY BETREFF',
+        'Nie gesendete Antwort',
+        'f2-w2-crash-1',
+    )))->start();
+
+    markBooked($case);
+
+    // 1. Studio POST /auftraege/{case}/nachrichten must 404 and send nothing.
+    $this->actingAs($this->staff, 'staff')
+        ->post("/auftraege/{$case->public_id}/nachrichten", [
+            'body' => 'Darf keinen unsent-only Thread reaktivieren.',
+        ])
+        ->assertNotFound();
+
+    // 2. API POST /api/cases/{case}/messages/send must 404 and send nothing.
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('f2-w2', [Capability::ManageMessages->value])->plainTextToken;
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f2-w2-api-unsent')
+        ->postJson("/api/cases/{$case->public_id}/messages/send", [
+            'body' => 'Darf keinen unsent-only Thread über API reaktivieren.',
+        ])
+        ->assertNotFound();
+
+    // 3. MCP send_message must fail (404) and send nothing.
+    request()->headers->set('Authorization', $bearer);
+    $mcpSend = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'send_message'));
+    $mcpResult = app()->call([$mcpSend, 'handle'], ['request' => new McpRequest([
+        'case' => $case->public_id,
+        'body' => 'Darf keinen unsent-only Thread über MCP reaktivieren.',
+    ])]);
+    expect($mcpResult->isError())->toBeTrue();
+
+    expect($sentSubjects)->toBe([])
+        ->and($case->latestThread()->firstOrFail()->isUnsentOnly())->toBeTrue();
+
+    // Portal /nachrichten must still hide the unsent-only thread completely.
+    StudioSettings::query()->update(['portal_messaging_mode' => 'any']);
+    StudioSettings::forgetCurrent();
+    useSurface(Surface::PORTAL);
+    $portal = $this->actingAs($contact, 'portal')
+        ->get('/nachrichten')
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($portal['threads'])->toBe([])
+        ->and(json_encode($portal, JSON_UNESCAPED_UNICODE))->not->toContain('UNVERSENDETER REPLY BETREFF');
+
+    // 4. Control: a project with a real visible thread still allows Studio and API ThreadController::reply.
+    useSurface(Surface::ADMIN);
+    [$realCase, , $realContact] = openInquiry(email: 'f2-w2-real@example.test');
+    markBooked($realCase);
+    app(StartThread::class)($realCase, $realContact, 'Echter Projektbetreff', 'Hallo Studio!');
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/auftraege/{$realCase->public_id}/nachrichten", [
+            'body' => 'Antwort aus dem Studio.',
+        ])
+        ->assertRedirect();
+
+    useSurface(Surface::API);
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f2-w2-api-real')
+        ->postJson("/api/cases/{$realCase->public_id}/messages/send", [
+            'body' => 'Antwort über die API.',
+        ])
+        ->assertCreated();
+
+    expect($sentSubjects)->toBe(['Echter Projektbetreff', 'Echter Projektbetreff']);
+});
+
+it('F2 (Weg 3 — Doppelabsturz mit zwei send_tokens): overwrites unsent thread subject from crash 2 when resuming token 1', function () {
+    [$case, , $contact] = openInquiry(email: 'f2-w3@example.test');
+    $crashesRemaining = 2;
+    $sentSubjects = [];
+
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $recipient, StaffReplyPosted $notification) use (&$crashesRemaining, &$sentSubjects) {
+            if ($crashesRemaining > 0) {
+                $crashesRemaining--;
+                Fiber::suspend();
+            }
+            $sentSubjects[] = $notification->toMail($recipient)->subject;
+        });
+
+    // Crash 1 with token 1.
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'BETREFF ABSTURZ 1',
+        'Text von Versuch 1',
+        'f2-w3-tok-1',
+    )))->start();
+
+    // Crash 2 with token 2 overwrites thread.subject while both messages remain 'sending'.
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'GEHEIMER BETREFF ABSTURZ 2',
+        'Nie gesendeter Text von Versuch 2',
+        'f2-w3-tok-2',
+    )))->start();
+
+    $threadBefore = $case->latestThread()->firstOrFail();
+    expect($threadBefore->messages()->count())->toBe(2)
+        ->and($threadBefore->isUnsentOnly())->toBeTrue()
+        ->and($threadBefore->subject)->toBe('GEHEIMER BETREFF ABSTURZ 2');
+
+    // Retry of token 1 succeeds: thread.subject MUST become 'BETREFF ABSTURZ 1', never keeping crash 2's unsent subject.
+    $this->actingAs($this->staff, 'staff')
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'BETREFF ABSTURZ 1',
+            'body' => 'Text von Versuch 1',
+            'send_token' => 'f2-w3-tok-1',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $threadAfter = $case->latestThread()->firstOrFail();
+    $dsgvo = json_encode((new ExportContactDsgvoData)($contact), JSON_UNESCAPED_UNICODE);
+
+    expect($threadAfter->subject)->toBe('BETREFF ABSTURZ 1')
+        ->and($sentSubjects)->toBe(['BETREFF ABSTURZ 1'])
+        ->and($dsgvo)->toContain('BETREFF ABSTURZ 1')
+        ->and($dsgvo)->not->toContain('GEHEIMER BETREFF ABSTURZ 2');
+
+    StudioSettings::query()->update(['portal_messaging_mode' => 'any']);
+    StudioSettings::forgetCurrent();
+    useSurface(Surface::PORTAL);
+    $portal = $this->actingAs($contact, 'portal')
+        ->get('/nachrichten')
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect(json_encode($portal, JSON_UNESCAPED_UNICODE))
+        ->toContain('BETREFF ABSTURZ 1')
+        ->not->toContain('GEHEIMER BETREFF ABSTURZ 2');
+});
