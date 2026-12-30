@@ -134,6 +134,12 @@ class Invoice extends Model
         return (int) $this->installments->sum('paid_amount');
     }
 
+    /** Effective paid sum across installments, including legacy Paid rows whose paid_amount stayed 0. */
+    public function effectivePaidAmount(): int
+    {
+        return (int) $this->installments->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+    }
+
     public function openAmount(): int
     {
         return $this->isCancelled() ? 0 : (int) $this->installments
@@ -157,7 +163,7 @@ class Invoice extends Model
     {
         $raw = (int) $this->creditNotes->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
 
-        return min($this->paidAmount(), $raw);
+        return min($this->effectivePaidAmount(), $raw);
     }
 
     /** Cash paid and not yet refunded, capped by remaining uncredited invoice gross. */

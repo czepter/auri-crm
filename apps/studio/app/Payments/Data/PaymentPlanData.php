@@ -44,6 +44,10 @@ class PaymentPlanData extends Data
         /** @var list<array{invoiceNumber: string, amount: int}> */
         #[Optional]
         public array $openFreeInvoices = [],
+        #[Optional]
+        public int $paidTotal = 0,
+        #[Optional]
+        public int $paidShare = 0,
     ) {}
 
     public static function fromModel(PaymentPlan $plan, bool $hints = false): self
@@ -74,12 +78,15 @@ class PaymentPlanData extends Data
             ->all();
 
         // #414: what is still owed after payments and attributed credit notes.
-        $openTotal = (int) $installments->reject->isCancelled()->sum(fn (PaymentInstallment $row) => $row->remaining());
+        $live = $installments->reject->isCancelled();
+        $openTotal = (int) $live->sum(fn (PaymentInstallment $row) => $row->remaining());
+        $paidTotal = (int) $live->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+        $paidShare = $plan->total > 0 ? (int) round(($paidTotal / $plan->total) * 100) : 0;
 
         $openFreeInvoices = [];
 
         if (! $plan->isSettled()) {
-            foreach ($installments->reject->isCancelled()->pluck('invoice')->filter()->unique('id') as $invoice) {
+            foreach ($live->pluck('invoice')->filter()->unique('id') as $invoice) {
                 $freeOpen = $invoice->openFreeUnpaidAmount();
 
                 if ($freeOpen > 0) {
@@ -104,6 +111,8 @@ class PaymentPlanData extends Data
             waivableQuotes: $hints ? QuotePayments::waivable($plan) : [],
             acceptedQuotes: $hints ? QuotePayments::acceptedChoices($plan) : [],
             openFreeInvoices: $openFreeInvoices,
+            paidTotal: $paidTotal,
+            paidShare: $paidShare,
         );
     }
 

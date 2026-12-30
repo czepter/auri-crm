@@ -1229,6 +1229,8 @@ openFreeInvoices?: {
 invoiceNumber: string,
 amount: number,
 }[],
+paidTotal?: number,
+paidShare?: number,
 };
 export type PortalInstallmentData = {
 portalState: string,
@@ -1284,7 +1286,6 @@ undoable: boolean,
 settleCreditable: number,
 };
 export type PortalPaymentPlanData = {
-paidTotal: number,
 id: string,
 total: number,
 openTotal: number,
@@ -1309,6 +1310,8 @@ openFreeInvoices?: {
 invoiceNumber: string,
 amount: number,
 }[],
+paidTotal?: number,
+paidShare?: number,
 };
 export type QuoteOfferData = {
 id: string,

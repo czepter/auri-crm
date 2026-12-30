@@ -95,16 +95,7 @@ class CreditNoteController extends Controller
 
     public function saveDraft(Request $request, Invoice $invoice): JsonResponse
     {
-        $validated = InlineHtmlSanitizer::letterPayload($request->validate([
-            ...AdminInvoiceController::creditNoteRules(),
-            'taken' => ['array'],
-            'taken.*' => ['boolean'],
-            'positions' => ['nullable', 'array'],
-            'positions.*' => ['integer', 'min:1'],
-            'credit_full_remainder' => ['sometimes', 'boolean'],
-            'reason' => ['nullable', 'string', 'max:1000'],
-            'send' => ['boolean'],
-        ]));
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate(AdminInvoiceController::creditNoteDraftRules()));
 
         $draft = CreditNoteDraft::updateOrCreate(
             ['invoice_id' => $invoice->id],

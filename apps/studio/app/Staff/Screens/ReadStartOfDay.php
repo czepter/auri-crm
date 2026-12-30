@@ -32,10 +32,10 @@ use App\Models\User;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\PaymentInstallmentStatus;
-use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Screens\ReadInvoiceReminders;
+use App\Payments\Support\PaymentLedger;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Carbon\CarbonImmutable;
@@ -187,22 +187,7 @@ class ReadStartOfDay
         $paidSum = (int) $paidRates->sum(fn (PaymentInstallment $rate) => $rate->effectivePaidAmount());
         $receivedCount = $paidRates->filter(fn (PaymentInstallment $rate) => $rate->effectivePaidAmount() > 0)->count();
 
-        $monthCredits = CreditNote::query()
-            ->own()
-            ->where('issued_at', '>=', $monthStart->utc())
-            ->where('issued_at', '<', $nextMonthStart->utc())
-            ->with(['invoice.installments', 'invoice.creditNotes'])
-            ->get(['id', 'invoice_id', 'amount', 'refund_amount', 'imported_at']);
-
-        // Legacy rows without refund_amount may exceed paid_amount; cap per invoice via refundedAmount().
-        $creditedSum = (int) $monthCredits
-            ->groupBy('invoice_id')
-            ->sum(function ($notes): int {
-                $invoice = $notes->first()->invoice;
-                $raw = (int) $notes->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
-
-                return $invoice === null ? $raw : min($invoice->refundedAmount(), $raw);
-            });
+        $creditedSum = PaymentLedger::refundedInWindow($monthStart->utc(), $nextMonthStart->utc(), ownOnly: true);
 
         return [
             'open' => $open,

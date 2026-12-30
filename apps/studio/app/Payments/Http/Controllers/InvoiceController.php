@@ -863,17 +863,16 @@ class InvoiceController extends Controller
             : null;
 
         $detail = InvoiceDetailData::fromModel($invoice);
-        $stripeRefundable = (int) $invoice->installments
-            ->filter(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled())
-            ->sum(fn (PaymentInstallment $row) => $row->stripeCheckoutSettlements
-                ->where('applied', true)
-                ->sum(fn ($settlement) => max(0, (int) ($settlement->amount ?? $row->paid_amount) - (int) $settlement->refunded_amount)));
 
-        $otherPendingItemIds = CreditNoteRefundAttempt::query()
+        $otherPendingAttempts = CreditNoteRefundAttempt::query()
             ->where('invoice_id', $invoice->id)
             ->where('status', 'pending')
             ->when($pendingAttempt !== null, fn ($q) => $q->whereKeyNot($pendingAttempt->id))
-            ->get()
+            ->get();
+
+        $stripeRefundable = IssueCreditNote::stripeRefundableAmount($invoice, $otherPendingAttempts);
+
+        $otherPendingItemIds = $otherPendingAttempts
             ->flatMap(fn (CreditNoteRefundAttempt $attempt) => is_array($attempt->credited_item_ids) ? $attempt->credited_item_ids : []);
 
         $creditedItemIds = $invoice->creditNotes
@@ -962,12 +961,11 @@ class InvoiceController extends Controller
         ]);
     }
 
-    public function saveCreditNoteDraft(Request $request, Invoice $invoice): RedirectResponse
+    /** @return array<string, list<mixed>> */
+    public static function creditNoteDraftRules(): array
     {
-        self::authorizeProject($invoice->case);
-
-        $validated = InlineHtmlSanitizer::letterPayload($request->validate([
-            ...$this->creditNoteRules(),
+        return [
+            ...self::creditNoteRules(),
             'taken' => ['array'],
             'taken.*' => ['boolean'],
             'positions' => ['nullable', 'array'],
@@ -976,7 +974,14 @@ class InvoiceController extends Controller
             'refund_amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
-        ]));
+        ];
+    }
+
+    public function saveCreditNoteDraft(Request $request, Invoice $invoice): RedirectResponse
+    {
+        self::authorizeProject($invoice->case);
+
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate(self::creditNoteDraftRules()));
 
         CreditNoteDraft::updateOrCreate(
             ['invoice_id' => $invoice->id],

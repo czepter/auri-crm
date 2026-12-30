@@ -294,9 +294,7 @@ final class QuoteLines
                     );
                     $share = $invoiceSmallBusiness ? $figures->net : $figures->gross;
                 }
-                $credit = $invoiceGross > 0
-                    ? (int) round($invoice->creditedAmount() * $share / $invoiceGross)
-                    : 0;
+                $credit = InvoiceFigures::attributedCreditForItems($invoice, $matching, $share);
             }
 
             $netBilled = max(0, $share - $credit);

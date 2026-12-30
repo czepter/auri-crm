@@ -416,6 +416,117 @@ final class InvoiceFigures
     }
 
     /**
+     * Total credited amount on $invoice attributable to $matchingItems.
+     * Position-selected credit notes (credited_item_ids) count only for the
+     * selected items they cover; unallocated credit notes fall back to pro-rata.
+     *
+     * @param  Collection<int, InvoiceItem>  $matchingItems
+     */
+    public static function attributedCreditForItems(Invoice $invoice, Collection $matchingItems, int $matchingShare): int
+    {
+        $invoice->loadMissing(['items', 'installments', 'creditNotes']);
+
+        if ($invoice->creditNotes->isEmpty() || $matchingItems->isEmpty()) {
+            return 0;
+        }
+
+        $invoiceGross = $invoice->amount();
+        $allItemIds = $invoice->items->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $matchingIds = $matchingItems->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $breakdown = null;
+        $total = 0;
+
+        foreach ($invoice->creditNotes as $note) {
+            $noteAmount = (int) $note->amount;
+            $selectedIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
+                ? array_values(array_map('intval', $note->credited_item_ids))
+                : null;
+
+            if ($selectedIds !== null && count(array_intersect($selectedIds, $allItemIds)) === count($selectedIds)) {
+                $matched = array_values(array_intersect($selectedIds, $matchingIds));
+
+                if ($matched === []) {
+                    continue;
+                }
+
+                if (count($matched) === count($selectedIds)) {
+                    $total += $noteAmount;
+
+                    continue;
+                }
+
+                $breakdown ??= self::itemBreakdown($invoice);
+                $selectedGross = 0;
+                $matchedGross = 0;
+
+                foreach ($selectedIds as $id) {
+                    $gross = (int) ($breakdown[$id]['gross'] ?? 0);
+                    $selectedGross += $gross;
+
+                    if (in_array($id, $matched, true)) {
+                        $matchedGross += $gross;
+                    }
+                }
+
+                $total += $selectedGross > 0
+                    ? (int) round($noteAmount * $matchedGross / $selectedGross)
+                    : 0;
+
+                continue;
+            }
+
+            $total += $invoiceGross > 0
+                ? (int) round($noteAmount * $matchingShare / $invoiceGross)
+                : 0;
+        }
+
+        return min($matchingShare, $total);
+    }
+
+    /**
+     * Portion of $note->amount attributable to live (non-cancelled) payment-plan
+     * installments on $invoice. Excludes credit notes belonging solely to
+     * cancelled plan rates (already removed from payment_plans.total) or free
+     * positions outside any payment plan.
+     */
+    public static function creditAmountForLivePlanInstallments(Invoice $invoice, CreditNote $note): int
+    {
+        $invoice->loadMissing(['installments', 'items']);
+        $livePlan = $invoice->installments->filter(
+            fn (PaymentInstallment $row) => $row->payment_plan_id !== null && ! $row->isCancelled()
+        );
+
+        if ($livePlan->isEmpty()) {
+            return 0;
+        }
+
+        $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
+            ? array_values(array_map('intval', $note->credited_item_ids))
+            : null;
+
+        if ($itemIds !== null) {
+            $breakdown = null;
+
+            return (int) $livePlan->sum(
+                fn (PaymentInstallment $row) => self::attributedCreditForNote($invoice, $row, $note, $breakdown)
+            );
+        }
+
+        $livePlanGross = (int) $livePlan->sum('amount');
+        $liveFreeGross = (int) $invoice->installments
+            ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id === null && ! $row->isCancelled())
+            ->sum('amount');
+
+        if ($liveFreeGross === 0) {
+            return (int) $note->amount;
+        }
+
+        $liveTotal = $livePlanGross + $liveFreeGross;
+
+        return $liveTotal > 0 ? (int) round((int) $note->amount * $livePlanGross / $liveTotal) : 0;
+    }
+
+    /**
      * Every earlier invoice on the same quote's rates that still stands, with
      * what of it a Schlussrechnung deducts.
      *

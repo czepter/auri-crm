@@ -1748,6 +1748,13 @@
                                     "credit_full_remainder": {
                                         "type": "boolean"
                                     },
+                                    "refund_amount": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 0
+                                    },
                                     "reason": {
                                         "type": [
                                             "string",

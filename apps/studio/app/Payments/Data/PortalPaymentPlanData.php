@@ -17,8 +17,6 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 #[TypeScript]
 class PortalPaymentPlanData extends PaymentPlanData
 {
-    public int $paidTotal;
-
     /**
      * The plan's rates and every rate of an invoice written outside the plan,
      * each counted once. A cancelled rate stays in the list and drops out of
@@ -61,9 +59,12 @@ class PortalPaymentPlanData extends PaymentPlanData
 
         $live = $rows->reject->isCancelled();
 
-        $plan = new self(
+        $total = (int) $live->sum('amount');
+        $paidTotal = (int) $live->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+
+        return new self(
             id: $case->paymentPlan?->public_id ?? '',
-            total: (int) $live->sum('amount'),
+            total: $total,
             openTotal: (int) $live->filter->isOwedInPortal()->sum(fn (PaymentInstallment $row) => $row->remaining()),
             reference: $case->paymentPlan?->reference,
             settledOn: $case->paymentPlan?->settled_at?->format('Y-m-d'),
@@ -75,9 +76,8 @@ class PortalPaymentPlanData extends PaymentPlanData
 
                 return $data;
             })->all(),
+            paidTotal: $paidTotal,
+            paidShare: $total > 0 ? (int) round(($paidTotal / $total) * 100) : 0,
         );
-        $plan->paidTotal = (int) $live->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
-
-        return $plan;
     }
 }

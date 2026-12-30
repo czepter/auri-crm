@@ -4,10 +4,12 @@ namespace App\Reporting\Support;
 
 use App\Crm\Enums\ProjectType;
 use App\Crm\Models\ClientCase;
+use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\PaymentLedger;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Carbon\CarbonInterface;
@@ -127,10 +129,21 @@ class CashFlowForecast
     private static function months(CarbonInterface $start, ?ProjectType $type): array
     {
         $months = [];
+        $timezone = StudioSettings::current()->localTimezone();
 
         for ($offset = 0; $offset < self::MONTHS; $offset++) {
             $monthStart = $start->copy()->addMonths($offset);
             $monthEnd = $monthStart->copy()->endOfMonth();
+            $tzStart = $monthStart->copy()->timezone($timezone)->startOfMonth();
+            $tzNext = $tzStart->copy()->addMonth();
+
+            $paid = (int) self::installments($type)
+                ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
+                ->whereBetween('paid_on', [$monthStart, $monthEnd])
+                ->get(['amount', 'paid_amount', 'status'])
+                ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+
+            $refunded = PaymentLedger::refundedInWindow($tzStart->utc(), $tzNext->utc(), $type, ownOnly: false);
 
             $months[] = [
                 'month' => $monthStart->format('Y-m'),
@@ -148,11 +161,7 @@ class CashFlowForecast
                 // an installment due in March and paid in April is April's
                 // money, and showing it in March would describe a bank
                 // balance that never existed.
-                'received' => (int) self::installments($type)
-                    ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
-                    ->whereBetween('paid_on', [$monthStart, $monthEnd])
-                    ->get(['amount', 'paid_amount', 'status'])
-                    ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount()),
+                'received' => $paid - $refunded,
 
                 // Still only a possibility: sent, unanswered, and not yet
                 // expired. Deliberately unweighted, and kept in its own
@@ -187,17 +196,24 @@ class CashFlowForecast
         $end = now()->copy()->endOfMonth();
 
         $months = [];
+        $timezone = StudioSettings::current()->localTimezone();
 
         for ($offset = 0; $offset < self::MONTHS; $offset++) {
             $monthStart = $start->copy()->addMonths($offset);
+            $tzStart = $monthStart->copy()->timezone($timezone)->startOfMonth();
+            $tzNext = $tzStart->copy()->addMonth();
+
+            $paid = (int) self::installments($type)
+                ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
+                ->whereBetween('paid_on', [$monthStart, $monthStart->copy()->endOfMonth()])
+                ->get(['amount', 'paid_amount', 'status'])
+                ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+
+            $refunded = PaymentLedger::refundedInWindow($tzStart->utc(), $tzNext->utc(), $type, ownOnly: false);
 
             $months[] = [
                 'month' => $monthStart->format('Y-m'),
-                'received' => (int) self::installments($type)
-                    ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
-                    ->whereBetween('paid_on', [$monthStart, $monthStart->copy()->endOfMonth()])
-                    ->get(['amount', 'paid_amount', 'status'])
-                    ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount()),
+                'received' => $paid - $refunded,
             ];
         }
 

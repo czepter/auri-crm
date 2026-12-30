@@ -1875,6 +1875,47 @@ class IssueCreditNote
     }
 
     /**
+     * Available Stripe refund balance across applied settlements on $invoice,
+     * deducting already-refunded amounts and reservations held by $otherPendingAttempts.
+     *
+     * @param  Collection<int, CreditNoteRefundAttempt>  $otherPendingAttempts
+     */
+    public static function stripeRefundableAmount(Invoice $invoice, Collection $otherPendingAttempts): int
+    {
+        $invoice->loadMissing('installments.stripeCheckoutSettlements');
+        $reservedBySettlement = self::reservedBySettlement($otherPendingAttempts);
+
+        return (int) $invoice->installments
+            ->filter(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled())
+            ->sum(fn (PaymentInstallment $row) => $row->stripeCheckoutSettlements
+                ->where('applied', true)
+                ->sum(fn (StripeCheckoutSettlement $settlement) => max(
+                    0,
+                    (int) ($settlement->amount ?? $row->paid_amount)
+                        - (int) $settlement->refunded_amount
+                        - ($reservedBySettlement[$settlement->id] ?? 0),
+                )));
+    }
+
+    /**
+     * @param  Collection<int, CreditNoteRefundAttempt>  $pendingAttempts
+     * @return array<int, int>
+     */
+    private static function reservedBySettlement(Collection $pendingAttempts): array
+    {
+        $reserved = [];
+
+        foreach ($pendingAttempts as $pending) {
+            foreach ($pending->steps ?? [] as $step) {
+                $sid = (int) ($step['settlement_id'] ?? 0);
+                $reserved[$sid] = ($reserved[$sid] ?? 0) + (int) ($step['amount'] ?? 0);
+            }
+        }
+
+        return $reserved;
+    }
+
+    /**
      * Plans up to $amount across every applied Stripe Checkout settlement on
      * the target installment(s) that still has unrefunded, unreserved balance.
      *
@@ -1900,14 +1941,7 @@ class IssueCreditNote
             return [[], false];
         }
 
-        $reservedBySettlement = [];
-
-        foreach ($otherPendingAttempts as $pending) {
-            foreach ($pending->steps ?? [] as $step) {
-                $sid = (int) ($step['settlement_id'] ?? 0);
-                $reservedBySettlement[$sid] = ($reservedBySettlement[$sid] ?? 0) + (int) ($step['amount'] ?? 0);
-            }
-        }
+        $reservedBySettlement = self::reservedBySettlement($otherPendingAttempts);
 
         $settlements = StripeCheckoutSettlement::query()
             ->whereIn('payment_installment_id', $targets->keys()->all())

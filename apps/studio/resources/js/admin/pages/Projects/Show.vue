@@ -186,8 +186,8 @@ const installments = computed(() => plan.value?.installments.filter((row) => row
 const dueRate = computed(() =>
     canIssue.value ? installments.value.find((row) => !row.invoiceId && row.status !== "paid" && !row.covered && daysUntil(row.dueOn) <= 14) : undefined,
 );
-const paid = computed(() => (plan.value ? plan.value.total - plan.value.openTotal : 0));
-const paidShare = computed(() => (plan.value?.total ? Math.round((paid.value / plan.value.total) * 100) : 0));
+const paid = computed(() => plan.value?.paidTotal ?? 0);
+const paidShare = computed(() => plan.value?.paidShare ?? 0);
 
 const UPCOMING_ACTION = {
     invoiceOverdue: "toInvoice",
