@@ -2440,3 +2440,466 @@ it('U-01/U-02 invariant loop: InvoiceFigures::share() never exceeds per-rate net
         }
     }
 });
+
+it('V-01 Case A & Case B: itemBreakdown never produces negative VAT or shifts item gross away from installment amount, so multi-rate SettlePaymentPlan and :part:2 retry succeed', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'V01 Kunde', 'email' => 'v01@example.test']);
+
+    // Case A: 100,00 € @ 19% + 112,00 € @ 7%, 4 x 0,16 € paid Stripe rates on one combined invoice (0,64 €)
+    $projectA = ClientCase::factory()->create();
+    $projectA->attachContact($contact, CaseContactRole::Primary);
+
+    $quoteA = Quote::factory()->for($projectA, 'case')->create([
+        'number' => 'AN-V01-A',
+        'status' => QuoteStatus::Draft,
+    ]);
+    $quoteA->items()->createMany([
+        ['title' => 'Pos 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900, 'sort_order' => 0],
+        ['title' => 'Pos 7', 'quantity' => 1, 'unit_price' => 11_200, 'vat_rate' => 700, 'sort_order' => 1],
+    ]);
+    $quoteA->recalculateTotal();
+    $quoteA->refresh()->snapshotVat();
+    $quoteA->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    [$planA, [$ra1, $ra2, $ra3, $ra4, $raOpen]] = reviewPlan($projectA, [
+        ['amount' => 16, 'quote_id' => $quoteA->id, 'due' => '2026-07-01'],
+        ['amount' => 16, 'quote_id' => $quoteA->id, 'due' => '2026-07-15'],
+        ['amount' => 16, 'quote_id' => $quoteA->id, 'due' => '2026-08-01'],
+        ['amount' => 16, 'quote_id' => $quoteA->id, 'due' => '2026-08-15'],
+        ['amount' => $quoteA->total - 64, 'quote_id' => $quoteA->id, 'due' => '2026-10-01'],
+    ]);
+
+    foreach ([$ra1, $ra2, $ra3, $ra4] as $idx => $rate) {
+        app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Stripe, '2026-07-02', "pi_v01a_{$idx}", checkoutSessionId: "cs_test_v01a_{$idx}");
+    }
+    $invA = app(IssueInvoice::class)([$ra1->fresh(), $ra2->fresh(), $ra3->fresh(), $ra4->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
+
+    $breakdownA = InvoiceFigures::itemBreakdown($invA);
+    foreach ($invA->items as $item) {
+        expect($breakdownA[$item->id]['gross'])->toBe(16)
+            ->and($breakdownA[$item->id]['net'])->toBeGreaterThanOrEqual(0)
+            ->and($breakdownA[$item->id]['vat'])->toBeGreaterThanOrEqual(0);
+        foreach ($breakdownA[$item->id]['rates'] as $line) {
+            expect($line['net'])->toBeGreaterThanOrEqual(0)
+                ->and($line['vat'])->toBeGreaterThanOrEqual(0);
+        }
+    }
+
+    // Rate 1 has 2 Stripe settlements (15 ct + 1 ct)
+    StripeCheckoutSettlement::query()->where('payment_installment_id', $ra1->id)->delete();
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $ra1->id,
+        'session_id' => 'cs_test_v01a_r1_s1',
+        'payment_intent_id' => 'pi_v01a_r1_s1',
+        'amount' => 15,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $ra1->id,
+        'session_id' => 'cs_test_v01a_r1_s2',
+        'payment_intent_id' => 'pi_v01a_r1_s2',
+        'amount' => 1,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+
+    $decisionsA = [
+        $ra1->public_id => ['action' => 'credit', 'amount' => 16],
+        $ra2->public_id => ['action' => 'keep'],
+        $ra3->public_id => ['action' => 'keep'],
+        $ra4->public_id => ['action' => 'keep'],
+    ];
+
+    // Run 1: 15 ct succeeds, 1 ct fails -> GS-1 MUST NOT persist vat = -1
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_v01a_s1', 'object' => 'refund', 'amount' => 15, 'status' => 'succeeded']],
+        ['status' => 402, 'body' => ['error' => ['type' => 'card_error', 'message' => 'declined']]],
+    ]));
+    expect(fn () => app(SettlePaymentPlan::class)($planA->fresh(), $decisionsA, $admin))
+        ->toThrow(ValidationException::class);
+
+    $gs1A = CreditNote::query()->where('invoice_id', $invA->id)->sole();
+    foreach ($gs1A->tax_lines as $line) {
+        expect($line['net'])->toBeGreaterThanOrEqual(0)
+            ->and($line['vat'])->toBeGreaterThanOrEqual(0);
+    }
+
+    // Run 2 (:part:2 for 1 ct) settles cleanly without 422
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_v01a_s2', 'object' => 'refund', 'amount' => 1, 'status' => 'succeeded']],
+    ]));
+    $settledA = app(SettlePaymentPlan::class)($planA->fresh(), $decisionsA, $admin);
+    expect($settledA->isSettled())->toBeTrue();
+
+    // Case B: 2.000,00 € gross @ 19% + 0,30 € gross @ 7% (2.000,30 €), 4 standard rates [500,07, 500,07, 500,07, 500,09]
+    $projectB = ClientCase::factory()->create();
+    $projectB->attachContact($contact, CaseContactRole::Primary);
+
+    $quoteB = Quote::factory()->for($projectB, 'case')->create([
+        'number' => 'AN-V01-B',
+        'status' => QuoteStatus::Draft,
+    ]);
+    $quoteB->items()->createMany([
+        ['title' => 'Paket 19', 'quantity' => 1, 'unit_price' => 168_067, 'vat_rate' => 1900, 'sort_order' => 0],
+        ['title' => 'Klein 7', 'quantity' => 1, 'unit_price' => 28, 'vat_rate' => 700, 'sort_order' => 1],
+    ]);
+    $quoteB->recalculateTotal();
+    $quoteB->refresh()->snapshotVat();
+    $quoteB->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    [$planB, [$rb1, $rb2, $rb3, $rb4]] = reviewPlan($projectB, [
+        ['amount' => 50_007, 'quote_id' => $quoteB->id, 'due' => '2026-07-01'],
+        ['amount' => 50_007, 'quote_id' => $quoteB->id, 'due' => '2026-08-01'],
+        ['amount' => 50_007, 'quote_id' => $quoteB->id, 'due' => '2026-09-01'],
+        ['amount' => 50_009, 'quote_id' => $quoteB->id, 'due' => '2026-10-01'],
+    ]);
+
+    foreach ([$rb1, $rb2, $rb3, $rb4] as $idx => $rate) {
+        app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Stripe, '2026-07-02', "pi_v01b_{$idx}", checkoutSessionId: "cs_test_v01b_{$idx}");
+    }
+    $invB = app(IssueInvoice::class)([$rb1->fresh(), $rb2->fresh(), $rb3->fresh(), $rb4->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
+
+    $breakdownB = InvoiceFigures::itemBreakdown($invB);
+    $grossesB = $invB->items->sortBy('sort_order')->map(fn ($item) => $breakdownB[$item->id]['gross'])->values()->all();
+    expect($grossesB)->toBe([50_007, 50_007, 50_007, 50_009]);
+
+    $fakeB = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_v01b_1', 'object' => 'refund', 'amount' => 50_007, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_v01b_2', 'object' => 'refund', 'amount' => 50_007, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_v01b_3', 'object' => 'refund', 'amount' => 50_007, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_v01b_4', 'object' => 'refund', 'amount' => 50_009, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeB);
+
+    $settledB = app(SettlePaymentPlan::class)($planB->fresh(), [
+        $rb1->public_id => ['action' => 'credit', 'amount' => 50_007],
+        $rb2->public_id => ['action' => 'credit', 'amount' => 50_007],
+        $rb3->public_id => ['action' => 'credit', 'amount' => 50_007],
+        $rb4->public_id => ['action' => 'credit', 'amount' => 50_009],
+    ], $admin);
+
+    expect($settledB->isSettled())->toBeTrue()
+        ->and($fakeB->requests)->toHaveCount(4)
+        ->and(CreditNote::query()->where('invoice_id', $invB->id)->count())->toBe(4);
+});
+
+it('V-01 invariant loop: itemBreakdown across 2 to 4 VAT rates and 2 to 6 installments preserves net >= 0, vat >= 0, item gross == installment amount, and exact rate sum', function () {
+    $contact = Contact::factory()->create(['name' => 'V01 Loop', 'email' => 'v01loop@example.test']);
+
+    $quoteSpecs = [
+        '2-rates-small' => [
+            ['title' => 'A 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900, 'sort_order' => 0],
+            ['title' => 'B 7', 'quantity' => 1, 'unit_price' => 11_200, 'vat_rate' => 700, 'sort_order' => 1],
+        ],
+        '2-rates-skewed' => [
+            ['title' => 'A 19', 'quantity' => 1, 'unit_price' => 168_067, 'vat_rate' => 1900, 'sort_order' => 0],
+            ['title' => 'B 7', 'quantity' => 1, 'unit_price' => 28, 'vat_rate' => 700, 'sort_order' => 1],
+        ],
+        '3-rates-19-7-5' => [
+            ['title' => 'A 19', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 1900, 'sort_order' => 0],
+            ['title' => 'B 7', 'quantity' => 1, 'unit_price' => 5_003, 'vat_rate' => 700, 'sort_order' => 1],
+            ['title' => 'C 5', 'quantity' => 1, 'unit_price' => 3_337, 'vat_rate' => 500, 'sort_order' => 2],
+        ],
+        '4-rates-19-7-5-0' => [
+            ['title' => 'A 19', 'quantity' => 1, 'unit_price' => 7_777, 'vat_rate' => 1900, 'sort_order' => 0],
+            ['title' => 'B 7', 'quantity' => 1, 'unit_price' => 4_321, 'vat_rate' => 700, 'sort_order' => 1],
+            ['title' => 'C 5', 'quantity' => 1, 'unit_price' => 1_234, 'vat_rate' => 500, 'sort_order' => 2],
+            ['title' => 'D 0', 'quantity' => 1, 'unit_price' => 999, 'vat_rate' => 0, 'sort_order' => 3],
+        ],
+    ];
+
+    $ratePatterns = [
+        [16, 16, 16, 16],
+        [7, 13, 19, 23, 29, 31],
+        [1, 1, 2, 3, 5],
+        [333, 333, 334],
+        [50_007, 50_007, 50_007, 50_009],
+        [100, 200],
+    ];
+
+    $n = 0;
+    foreach ($quoteSpecs as $label => $items) {
+        foreach ($ratePatterns as $pattern) {
+            $n++;
+            $project = ClientCase::factory()->create();
+            $project->attachContact($contact, CaseContactRole::Primary);
+
+            $quote = Quote::factory()->for($project, 'case')->create([
+                'number' => "AN-V01L-{$n}",
+                'status' => QuoteStatus::Draft,
+            ]);
+            $quote->items()->createMany($items);
+            $quote->recalculateTotal();
+            $quote->refresh()->snapshotVat();
+            $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+            $sumPattern = array_sum($pattern);
+            $amounts = $sumPattern < $quote->total
+                ? [...$pattern, $quote->total - $sumPattern]
+                : $pattern;
+
+            $spec = [];
+            foreach ($amounts as $i => $amt) {
+                $spec[] = ['amount' => $amt, 'quote_id' => $quote->id, 'due' => sprintf('2026-%02d-01', min(12, $i + 5))];
+            }
+
+            [, $rows] = reviewPlan($project, $spec);
+            $toInvoice = array_slice($rows, 0, count($pattern));
+            $inv = app(IssueInvoice::class)($toInvoice, dispatchRender: false)->fresh(['installments', 'items']);
+
+            $full = InvoiceFigures::forInvoice($inv);
+            $breakdown = InvoiceFigures::itemBreakdown($inv, $full);
+
+            $sumByRate = [];
+            foreach ($inv->items as $item) {
+                $row = $breakdown[$item->id];
+                expect($row['gross'])->toBe((int) $item->installment->amount)
+                    ->and($row['net'])->toBeGreaterThanOrEqual(0)
+                    ->and($row['vat'])->toBeGreaterThanOrEqual(0)
+                    ->and($row['net'] + $row['vat'])->toBe($row['gross']);
+
+                foreach ($row['rates'] as $line) {
+                    expect($line['net'])->toBeGreaterThanOrEqual(0)
+                        ->and($line['vat'])->toBeGreaterThanOrEqual(0);
+                    $r = $line['rate'];
+                    $sumByRate[$r] ??= ['net' => 0, 'vat' => 0];
+                    $sumByRate[$r]['net'] += $line['net'];
+                    $sumByRate[$r]['vat'] += $line['vat'];
+                }
+            }
+
+            foreach ($full->rates as $line) {
+                $r = $line['rate'];
+                expect($sumByRate[$r]['net'] ?? 0)->toBe($line['net'])
+                    ->and($sumByRate[$r]['vat'] ?? 0)->toBe($line['vat']);
+            }
+        }
+    }
+});
+
+it('V-02: SettlePaymentPlan retry succeeds when a pending CreditNoteRefundAttempt sits on the front, middle, or rear installment of a combined invoice', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'V02 Kunde', 'email' => 'v02@example.test']);
+
+    foreach (['front' => 0, 'middle' => 1, 'rear' => 2] as $position => $pendingIdx) {
+        $project = ClientCase::factory()->create();
+        $project->attachContact($contact, CaseContactRole::Primary);
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => "AN-V02-{$position}",
+            'status' => QuoteStatus::Draft,
+        ]);
+        $quote->items()->createMany([
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 1900, 'sort_order' => 0],
+            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 5_003, 'vat_rate' => 700, 'sort_order' => 1],
+        ]);
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        [$plan, $rates] = reviewPlan($project, [
+            ['amount' => 6_000, 'quote_id' => $quote->id, 'due' => '2026-07-01'],
+            ['amount' => 6_000, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+            ['amount' => 5_254, 'quote_id' => $quote->id, 'due' => '2026-09-01'],
+        ]);
+
+        foreach ($rates as $i => $rate) {
+            app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Stripe, '2026-07-02', "pi_v02_{$position}_{$i}", checkoutSessionId: "cs_test_v02_{$position}_{$i}");
+        }
+
+        $inv = app(IssueInvoice::class)(array_map(fn ($r) => $r->fresh(), $rates), dispatchRender: false)->fresh(['installments', 'items']);
+
+        $pendingRate = $rates[$pendingIdx];
+        $pendingItem = $inv->items->firstWhere('payment_installment_id', $pendingRate->id);
+        $pendingSettlement = StripeCheckoutSettlement::query()->where('payment_installment_id', $pendingRate->id)->sole();
+        $pendingKey = "settle:{$plan->public_id}:{$pendingRate->public_id}";
+
+        CreditNoteRefundAttempt::query()->create([
+            'invoice_id' => $inv->id,
+            'refund_installment_id' => $pendingRate->id,
+            'request_token' => $pendingKey,
+            'amount' => $pendingRate->amount,
+            'credited_item_ids' => [$pendingItem->id],
+            'status' => 'pending',
+            'steps' => [[
+                'settlement_id' => $pendingSettlement->id,
+                'session_id' => "cs_test_v02_{$position}_{$pendingIdx}",
+                'payment_intent_id' => "pi_v02_{$position}_{$pendingIdx}",
+                'amount' => $pendingRate->amount,
+                'step_key' => $pendingKey.':0',
+                'status' => 'succeeded',
+                'stripe_refund_id' => "re_v02_{$position}_already",
+            ]],
+        ]);
+
+        // Only the 2 OTHER rates need fresh Stripe refunds; the pending rate is already succeeded at Stripe!
+        $responses = [];
+        $decisions = [];
+        foreach ($rates as $i => $rate) {
+            $decisions[$rate->public_id] = ['action' => 'credit', 'amount' => $rate->amount];
+            if ($i !== $pendingIdx) {
+                $responses[] = ['status' => 200, 'body' => ['id' => "re_v02_{$position}_{$i}", 'object' => 'refund', 'amount' => $rate->amount, 'status' => 'succeeded']];
+            }
+        }
+
+        $fake = new FakeStripeHttpClient($responses);
+        ApiRequestor::setHttpClient($fake);
+
+        $settled = app(SettlePaymentPlan::class)($plan->fresh(), $decisions, $admin);
+
+        expect($settled->isSettled())->toBeTrue()
+            ->and($fake->requests)->toHaveCount(2)
+            ->and(CreditNote::query()->where('invoice_id', $inv->id)->count())->toBe(3)
+            ->and((int) CreditNote::query()->where('invoice_id', $inv->id)->sum('amount'))->toBe(17_254);
+    }
+});
+
+it('PO Einbehalt (Greta): retained settlement remainder on a mixed-VAT invoice is final and refused with 422 before document or Stripe across UI, preview, REST, MCP, and without_stripe_refund', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'Einbehalt Kunde', 'email' => 'einbehalt@example.test']);
+
+    // Subcase A: #480 combined mixed-VAT invoice (paid r1 = 100 € -> 60 € credited / 40 € Einbehalt; unpaid r2 = 62,37 € cancelled)
+    $projectA = ClientCase::factory()->create();
+    $projectA->attachContact($contact, CaseContactRole::Primary);
+    $quoteA = mixedRateQuoteForReview($projectA, 'AN-EINB-A');
+
+    [$planA, [$ra1, $ra2]] = reviewPlan($projectA, [
+        ['amount' => 10_000, 'quote_id' => $quoteA->id, 'due' => '2026-08-01'],
+        ['amount' => 6_237, 'quote_id' => $quoteA->id, 'due' => '2026-09-01'],
+    ]);
+    app(MarkInstallmentPaid::class)($ra1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_einb_a1', checkoutSessionId: 'cs_test_einb_a1');
+    $invA = app(IssueInvoice::class)([$ra1->fresh(), $ra2->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_einb_a1', 'object' => 'refund', 'amount' => 6_000, 'status' => 'succeeded']],
+    ]));
+    $settledA = app(SettlePaymentPlan::class)($planA->fresh(), [
+        $ra1->public_id => ['action' => 'credit', 'amount' => 6_000],
+    ], $admin);
+    expect($settledA->isSettled())->toBeTrue();
+
+    // Subcase B: single-rate mixed-VAT invoice (paid r1 = 100 € -> 60 € credited / 40 € Einbehalt; plan settled)
+    $projectB = ClientCase::factory()->create();
+    $projectB->attachContact($contact, CaseContactRole::Primary);
+    $quoteB = mixedRateQuoteForReview($projectB, 'AN-EINB-B');
+
+    [$planB, [$rb1, $rb2Open]] = reviewPlan($projectB, [
+        ['amount' => 10_000, 'quote_id' => $quoteB->id, 'due' => '2026-08-01'],
+        ['amount' => 162_500, 'quote_id' => $quoteB->id, 'due' => '2026-10-01'],
+    ]);
+    $invB = app(IssueInvoice::class)($rb1, dispatchRender: false)->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($rb1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_einb_b1', checkoutSessionId: 'cs_test_einb_b1');
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_einb_b1', 'object' => 'refund', 'amount' => 6_000, 'status' => 'succeeded']],
+    ]));
+    $settledB = app(SettlePaymentPlan::class)($planB->fresh(), [
+        $rb1->public_id => ['action' => 'credit', 'amount' => 6_000],
+    ], $admin);
+    expect($settledB->isSettled())->toBeTrue();
+
+    $counterBefore = NumberCounter::where('document_type', DocumentType::CreditNote->value)->count();
+    $fake = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fake);
+
+    useSurface(Surface::ADMIN);
+
+    foreach ([$invA->fresh(), $invB->fresh()] as $tag => $inv) {
+        $props = $this->actingAs($admin, 'staff')
+            ->get("/rechnungen/{$inv->public_id}/gutschrift/neu")
+            ->assertOk()
+            ->viewData('page')['props'];
+        expect($props['canCreditFullRemainder'] ?? null)->toBeFalse();
+
+        // UI submit: positions: [1] AND scalar 4_000 (with & without_stripe_refund) -> 422
+        $this->actingAs($admin, 'staff')
+            ->from("/rechnungen/{$inv->public_id}/gutschrift/neu")
+            ->post("/rechnungen/{$inv->public_id}/gutschrift", [
+                'positions' => [1],
+                'reason' => 'Einbehalt Pos 1',
+            ])
+            ->assertSessionHasErrors('positions');
+
+        $this->actingAs($admin, 'staff')
+            ->from("/rechnungen/{$inv->public_id}/gutschrift/neu")
+            ->post("/rechnungen/{$inv->public_id}/gutschrift", [
+                'amount' => 4_000,
+                'reason' => 'Einbehalt Skalar',
+            ])
+            ->assertSessionHasErrors();
+
+        $this->actingAs($admin, 'staff')
+            ->from("/rechnungen/{$inv->public_id}/gutschrift/neu")
+            ->post("/rechnungen/{$inv->public_id}/gutschrift", [
+                'amount' => 4_000,
+                'reason' => 'Einbehalt ohne Stripe',
+                'without_stripe_refund' => true,
+            ])
+            ->assertSessionHasErrors();
+
+        // Preview -> 422
+        $this->actingAs($admin, 'staff')
+            ->postJson("/rechnungen/{$inv->public_id}/gutschrift/vorschau", [
+                'amount' => 4_000,
+                'reason' => 'Vorschau Einbehalt',
+            ])
+            ->assertUnprocessable();
+
+        // REST API -> 422 (with & without_stripe_refund)
+        useSurface(Surface::API);
+        Auth::forgetGuards();
+        $bearer = 'Bearer '.$admin->createToken("einb-{$tag}", [Capability::ManageContracts->value])->plainTextToken;
+
+        $this->withHeader('Authorization', $bearer)
+            ->withHeader('Idempotency-Key', "einb-api-pos-{$tag}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'positions' => [1],
+                'reason' => 'API Einbehalt Pos',
+            ])
+            ->assertUnprocessable();
+
+        $this->withHeader('Authorization', $bearer)
+            ->withHeader('Idempotency-Key', "einb-api-scalar-{$tag}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'amount' => 4_000,
+                'reason' => 'API Einbehalt Skalar',
+            ])
+            ->assertUnprocessable();
+
+        $this->withHeader('Authorization', $bearer)
+            ->withHeader('Idempotency-Key', "einb-api-skip-{$tag}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'amount' => 4_000,
+                'reason' => 'API Einbehalt ohne Stripe',
+                'without_stripe_refund' => true,
+            ])
+            ->assertUnprocessable();
+
+        // MCP -> error (with & without_stripe_refund)
+        request()->headers->set('Authorization', $bearer);
+        $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
+        $mcpScalar = app()->call([$tool, 'handle'], ['request' => new McpRequest([
+            'invoice' => $inv->public_id,
+            'amount' => 4_000,
+            'reason' => 'MCP Einbehalt',
+            'without_stripe_refund' => true,
+        ])]);
+        expect($mcpScalar->isError())->toBeTrue();
+
+        useSurface(Surface::ADMIN);
+        Auth::forgetGuards();
+    }
+
+    // Zero Stripe calls, zero new credit notes, zero number counters allocated
+    expect($fake->requests)->toBeEmpty()
+        ->and(CreditNote::query()->where('invoice_id', $invA->id)->count())->toBe(1)
+        ->and(CreditNote::query()->where('invoice_id', $invB->id)->count())->toBe(1)
+        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe($counterBefore);
+});
