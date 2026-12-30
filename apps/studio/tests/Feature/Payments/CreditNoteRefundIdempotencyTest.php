@@ -746,3 +746,68 @@ it('A3: detects replays under lock before max-amount validation (including 100% 
         ->and($fakeApi->requests)->toHaveCount(1);
     Notification::assertSentToTimes($invApi->contact, CreditNoteSent::class, 1);
 });
+
+it('A4: supports optional request_token on MCP issue_credit_note and clearly reports replays (<=24h and >24h) without refunding twice', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $invoice = stripeCreditInvoice('pi_a4_mcp', 'cs_a4_mcp');
+    $fake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_a4_1', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_a4_2', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake);
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$admin->createToken('a4-mcp', [Capability::ManageContracts->value])->plainTextToken;
+    request()->headers->set('Authorization', $bearer);
+
+    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
+    $properties = $tool->toArray()['inputSchema']['properties'] ?? [];
+    expect($properties)->toHaveKey('request_token');
+
+    $baseArgs = [
+        'invoice' => $invoice->public_id,
+        'amount' => 15_000,
+        'reason' => 'Kulanz',
+    ];
+
+    // 1. First call without request_token creates CreditNote #1 and refunds once.
+    $call1 = app()->call([$tool, 'handle'], ['request' => new McpRequest($baseArgs)]);
+    $data1 = $call1->getStructuredContent();
+    expect($data1['created'] ?? null)->toBeTrue()
+        ->and($fake->requests)->toHaveCount(1);
+
+    // 2. Identical repeat within 24h: NO second refund, created=false, clear notice pointing to request_token.
+    $call2 = app()->call([$tool, 'handle'], ['request' => new McpRequest($baseArgs)]);
+    $data2 = $call2->getStructuredContent();
+    expect($fake->requests)->toHaveCount(1)
+        ->and($data2['created'] ?? null)->toBeFalse()
+        ->and($data2['creditNote']['id'] ?? null)->toBe($data1['creditNote']['id'])
+        ->and($data2['notice'] ?? '')->toContain('request_token');
+
+    // 3. Identical repeat >24h later (72h): STILL NO second refund, created=false, clear notice pointing to request_token.
+    $this->travel(72)->hours();
+    $call3 = app()->call([$tool, 'handle'], ['request' => new McpRequest($baseArgs)]);
+    $data3 = $call3->getStructuredContent();
+    expect($fake->requests)->toHaveCount(1)
+        ->and($data3['created'] ?? null)->toBeFalse()
+        ->and($data3['creditNote']['id'] ?? null)->toBe($data1['creditNote']['id'])
+        ->and($data3['notice'] ?? '')->toContain('request_token');
+
+    // 4. Deliberately separate second partial credit note with identical amount & reason + distinct request_token refunds a second time.
+    $call4 = app()->call([$tool, 'handle'], ['request' => new McpRequest($baseArgs + ['request_token' => 'kulanz-2'])]);
+    $data4 = $call4->getStructuredContent();
+    expect($fake->requests)->toHaveCount(2)
+        ->and($data4['created'] ?? null)->toBeTrue()
+        ->and($data4['creditNote']['id'] ?? null)->not->toBe($data1['creditNote']['id'])
+        ->and(CreditNote::query()->where('invoice_id', $invoice->id)->orderBy('id')->pluck('stripe_refund_id')->all())
+        ->toBe(['re_a4_1', 're_a4_2']);
+
+    // 5. Repeat of request_token='kulanz-2' >24h later replays cleanly without a third refund.
+    $this->travel(25)->hours();
+    $call5 = app()->call([$tool, 'handle'], ['request' => new McpRequest($baseArgs + ['request_token' => 'kulanz-2'])]);
+    $data5 = $call5->getStructuredContent();
+    expect($fake->requests)->toHaveCount(2)
+        ->and($data5['created'] ?? null)->toBeFalse()
+        ->and($data5['creditNote']['id'] ?? null)->toBe($data4['creditNote']['id'])
+        ->and($data5['notice'] ?? '')->toContain('request_token');
+});
