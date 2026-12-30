@@ -192,7 +192,7 @@ class ReplyToInquiry
                     }
 
                     if ($alreadyDeliveredIds !== [] && ($incomplete->subject !== $subject || $incomplete->body !== $body)) {
-                        throw ValidationException::withMessages(['reply' => __('crm.inquiryChanged')]);
+                        throw ValidationException::withMessages(['reply' => __('crm.replyPartialChanged')]);
                     }
 
                     if ($alreadyDeliveredIds === []) {

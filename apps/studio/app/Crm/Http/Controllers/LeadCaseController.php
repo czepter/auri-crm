@@ -98,14 +98,24 @@ class LeadCaseController extends Controller
 
         $case->load(['contacts', 'shoots.crew.user', 'primaryShoot', 'tasks.case', 'tasks.assignee', 'notes.author']);
         $primary = $case->primaryShoot;
+        $latestThread = $case->latestThread()->with('messages.contact', 'messages.author')->first();
         $conversation = $case->activeThread()->with('messages.contact', 'messages.author')->first()
-            ?? $case->latestThread()->with('messages.contact', 'messages.author')->first();
+            ?? $latestThread;
         if ($conversation?->isUnsentOnly()) {
             $conversation = null;
         }
 
-        $retryToken = request()->session()->get('errors')?->has('mail')
-            ? request()->old('send_token')
+        $oldToken = request()->old('send_token');
+        $errors = request()->session()->get('errors');
+        $hasIncompleteForOldToken = is_string($oldToken) && $oldToken !== ''
+            && $latestThread !== null
+            && $latestThread->messages->contains(
+                fn (Message $message) => $message->author_id !== null
+                    && in_array($message->delivery_state, ['sending', 'failed'], true)
+                    && in_array($oldToken, $message->send_tokens ?? [], true),
+            );
+        $retryToken = $errors !== null && ($errors->has('mail') || $hasIncompleteForOldToken)
+            ? $oldToken
             : null;
 
         return Inertia::render('Leads/Show', [
