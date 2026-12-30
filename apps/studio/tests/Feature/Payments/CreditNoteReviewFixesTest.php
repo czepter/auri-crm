@@ -10,6 +10,7 @@ use App\Integration\Mcp\CrmServer;
 use App\Models\StudioSettings;
 use App\Numbering\Enums\DocumentType;
 use App\Numbering\Models\NumberCounter;
+use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
@@ -19,8 +20,10 @@ use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Data\InvoiceDetailData;
+use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Jobs\ProcessStripeWebhookEvent;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteDraft;
@@ -3789,4 +3792,348 @@ it('X-F05: creditNotePreview validates issued_on against notBeforeLatestCreditNo
             'reason' => 'Nach letzter Gutschrift',
         ])
         ->assertOk();
+});
+
+it('Y-01 (Fund 1): SettlePaymentPlan reconciles pending attempts against Stripe before validation so 0-EUR transport failures unblock keep, changed Einbehalt, and dead UI attempts while preserving refunded amounts', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'Y01 Kunde', 'email' => 'y01@example.test']);
+
+    // Case A: 0-EUR transport failure on Step 1 -> Stripe returns [] -> keep succeeds and changed Einbehalt succeeds
+    foreach (['keep', 'changed_einbehalt'] as $mode) {
+        $project = ClientCase::factory()->create();
+        $project->attachContact($contact, CaseContactRole::Primary);
+        $quote = mixedRateQuoteForReview($project, "AN-Y01-{$mode}");
+
+        [$plan, [$r1, $r2Open]] = reviewPlan($project, [
+            ['amount' => 10_000, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+            ['amount' => 162_500, 'quote_id' => $quote->id, 'due' => '2026-10-01'],
+        ]);
+        $inv = app(IssueInvoice::class)($r1, dispatchRender: false)->fresh(['installments', 'items']);
+        app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-02', "pi_y01_{$mode}", checkoutSessionId: "cs_test_y01_{$mode}");
+
+        // Step 1 throws ApiConnectionException before Stripe ever received the refund
+        ApiRequestor::setHttpClient(new class implements ClientInterface
+        {
+            public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+            {
+                throw ApiConnectionException::factory('Network unreachable');
+            }
+        });
+
+        expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [
+            $r1->public_id => ['action' => 'credit', 'amount' => 10_000],
+        ], $admin))->toThrow(ValidationException::class);
+
+        expect(CreditNoteRefundAttempt::query()->where('invoice_id', $inv->id)->where('status', 'pending')->count())->toBe(1);
+
+        // Stripe is reachable again and confirms 0 refunds exist
+        if ($mode === 'keep') {
+            $fake = new FakeStripeHttpClient([
+                ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+            ]);
+            ApiRequestor::setHttpClient($fake);
+
+            $settled = app(SettlePaymentPlan::class)($plan->fresh(), [
+                $r1->public_id => ['action' => 'keep'],
+            ], $admin);
+
+            expect($settled->isSettled())->toBeTrue()
+                ->and(CreditNote::query()->where('invoice_id', $inv->id)->count())->toBe(0)
+                ->and(CreditNoteRefundAttempt::query()->where('invoice_id', $inv->id)->where('status', 'pending')->count())->toBe(0)
+                ->and($fake->requests)->toHaveCount(1)
+                ->and($fake->requests[0]['method'])->toBe('get');
+        } else {
+            $fake = new FakeStripeHttpClient([
+                ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+                ['status' => 200, 'body' => ['id' => 're_y01_6k', 'object' => 'refund', 'amount' => 6_000, 'status' => 'succeeded']],
+            ]);
+            ApiRequestor::setHttpClient($fake);
+
+            $settled = app(SettlePaymentPlan::class)($plan->fresh(), [
+                $r1->public_id => ['action' => 'credit', 'amount' => 6_000],
+            ], $admin);
+
+            $note = CreditNote::query()->where('invoice_id', $inv->id)->sole();
+            expect($settled->isSettled())->toBeTrue()
+                ->and((int) $note->amount)->toBe(6_000)
+                ->and($note->stripe_refund_id)->toBe('re_y01_6k');
+        }
+    }
+
+    // Case B: Step 1 (6_000) succeeded, Step 2 (4_000) had transport error -> studio stops at 6_000 (4_000 Einbehalt)
+    // while keep (0 €) is still refused because 6_000 was already refunded
+    $projectB = ClientCase::factory()->create();
+    $projectB->attachContact($contact, CaseContactRole::Primary);
+    $quoteB = mixedRateQuoteForReview($projectB, 'AN-Y01-B');
+    [$planB, [$rb1, $rb2Open]] = reviewPlan($projectB, [
+        ['amount' => 10_000, 'quote_id' => $quoteB->id, 'due' => '2026-08-01'],
+        ['amount' => 162_500, 'quote_id' => $quoteB->id, 'due' => '2026-10-01'],
+    ]);
+    $invB = app(IssueInvoice::class)($rb1, dispatchRender: false)->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($rb1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_y01_b1', checkoutSessionId: 'cs_test_y01_b1');
+    StripeCheckoutSettlement::query()->where('payment_installment_id', $rb1->id)->delete();
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $rb1->id,
+        'session_id' => 'cs_test_y01_b1',
+        'payment_intent_id' => 'pi_y01_b1',
+        'amount' => 6_000,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $rb1->id,
+        'session_id' => 'cs_test_y01_b2',
+        'payment_intent_id' => 'pi_y01_b2',
+        'amount' => 4_000,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+
+    ApiRequestor::setHttpClient(new class implements ClientInterface
+    {
+        public int $calls = 0;
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            $this->calls++;
+            if ($this->calls === 1) {
+                return [json_encode(['id' => 're_y01_b1', 'object' => 'refund', 'amount' => 6_000, 'status' => 'succeeded']), 200, []];
+            }
+
+            throw ApiConnectionException::factory('Reset on step 2');
+        }
+    });
+
+    expect(fn () => app(SettlePaymentPlan::class)($planB->fresh(), [
+        $rb1->public_id => ['action' => 'credit', 'amount' => 10_000],
+    ], $admin))->toThrow(ValidationException::class);
+
+    // Trying keep reconciles Step 1 into GS-1 (6_000) and STILL refuses keep (422) so plan stays open
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+    ]));
+    expect(fn () => app(SettlePaymentPlan::class)($planB->fresh(), [
+        $rb1->public_id => ['action' => 'keep'],
+    ], $admin))->toThrow(ValidationException::class);
+    expect($planB->fresh()->isSettled())->toBeFalse()
+        ->and((int) CreditNote::query()->where('invoice_id', $invB->id)->sole()->amount)->toBe(6_000);
+
+    // Confirming credit: 6_000 closes the plan with 0 additional Stripe calls
+    $fakeZero = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fakeZero);
+    $settledB = app(SettlePaymentPlan::class)($planB->fresh(), [
+        $rb1->public_id => ['action' => 'credit', 'amount' => 6_000],
+    ], $admin);
+    expect($settledB->isSettled())->toBeTrue()
+        ->and($fakeZero->requests)->toBeEmpty();
+
+    // Case C: Dead 0-EUR manual UI pending attempt does not block SettlePaymentPlan
+    $projectC = ClientCase::factory()->create();
+    $projectC->attachContact($contact, CaseContactRole::Primary);
+    $quoteC = mixedRateQuoteForReview($projectC, 'AN-Y01-C');
+    [$planC, [$rc1, $rc2Open]] = reviewPlan($projectC, [
+        ['amount' => 10_000, 'quote_id' => $quoteC->id, 'due' => '2026-08-01'],
+        ['amount' => 162_500, 'quote_id' => $quoteC->id, 'due' => '2026-10-01'],
+    ]);
+    $invC = app(IssueInvoice::class)($rc1, dispatchRender: false)->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($rc1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_y01_c1', checkoutSessionId: 'cs_test_y01_c1');
+    $settC = StripeCheckoutSettlement::query()->where('payment_installment_id', $rc1->id)->sole();
+
+    CreditNoteRefundAttempt::query()->create([
+        'invoice_id' => $invC->id,
+        'refund_installment_id' => null,
+        'request_token' => 'tok-dead-ui-c',
+        'amount' => 10_000,
+        'credited_item_ids' => null,
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $settC->id,
+            'session_id' => 'cs_test_y01_c1',
+            'payment_intent_id' => 'pi_y01_c1',
+            'amount' => 10_000,
+            'step_key' => 'tok-dead-ui-c',
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['id' => 're_y01_c1', 'object' => 'refund', 'amount' => 10_000, 'status' => 'succeeded']],
+    ]));
+    $settledC = app(SettlePaymentPlan::class)($planC->fresh(), [
+        $rc1->public_id => ['action' => 'credit', 'amount' => 10_000],
+    ], $admin);
+    expect($settledC->isSettled())->toBeTrue()
+        ->and((int) CreditNote::query()->where('invoice_id', $invC->id)->sole()->amount)->toBe(10_000);
+});
+
+it('Y-02 (Fund 2): resuming a half-refunded pending attempt with without_stripe_refund=true sends zero Stripe refunds, records the prior refund ID and marks skipped', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'Y02 Kunde', 'email' => 'y02@example.test']);
+
+    $invoice = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+
+    $inst = $invoice->installments()->sole();
+    app(MarkInstallmentPaid::class)($inst, SettledVia::Stripe, '2026-12-20', 'pi_y02_1', checkoutSessionId: 'cs_test_y02_1');
+    StripeCheckoutSettlement::query()->where('payment_installment_id', $inst->id)->delete();
+    $s1 = StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $inst->id,
+        'session_id' => 'cs_test_y02_1',
+        'payment_intent_id' => 'pi_y02_1',
+        'amount' => 15_000,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+    $s2 = StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $inst->id,
+        'session_id' => 'cs_test_y02_2',
+        'payment_intent_id' => 'pi_y02_2',
+        'amount' => 7_600,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+
+    // Run 1: Step 1 succeeds (re_sb_1), Step 2 throws ApiConnectionException -> 422, pending attempt kept
+    ApiRequestor::setHttpClient(new class implements ClientInterface
+    {
+        public int $calls = 0;
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            $this->calls++;
+            if ($this->calls === 1) {
+                return [json_encode(['id' => 're_sb_1', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']), 200, []];
+            }
+
+            throw ApiConnectionException::factory('Timeout on step 2');
+        }
+    });
+
+    expect(fn () => app(IssueCreditNote::class)($invoice->fresh(), 22_600, 'Vollstorno', $admin, idempotencyKey: 'tok-ui-y02'))
+        ->toThrow(ValidationException::class);
+
+    // Run 2: Studio refunded 7_600 manually in Stripe Dashboard and submits with without_stripe_refund = true
+    $fakeShouldNotPost = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['id' => 're_sb_2_double_refund', 'object' => 'refund', 'amount' => 7_600, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeShouldNotPost);
+
+    $note = app(IssueCreditNote::class)(
+        $invoice->fresh(),
+        22_600,
+        'Vollstorno Rest manuell erstattet',
+        $admin,
+        idempotencyKey: 'tok-ui-y02',
+        skipStripeRefund: true,
+    );
+
+    expect($fakeShouldNotPost->requests)->toBeEmpty()
+        ->and((int) $note->amount)->toBe(22_600)
+        ->and($note->stripe_refund_id)->toBe('re_sb_1')
+        ->and($note->stripe_refund_skipped_at)->not->toBeNull()
+        ->and($note->stripe_refund_skipped_by)->toBe($admin->id)
+        ->and((int) $s1->fresh()->refunded_amount)->toBe(15_000)
+        ->and((int) $s2->fresh()->refunded_amount)->toBe(0)
+        ->and(CreditNoteRefundAttempt::query()->where('request_token', 'tok-ui-y02')->value('status'))->toBe('completed');
+
+    // Idempotent replay returns the same note without calling Stripe
+    $replay = app(IssueCreditNote::class)(
+        $invoice->fresh(),
+        22_600,
+        'Vollstorno Rest manuell erstattet',
+        $admin,
+        idempotencyKey: 'tok-ui-y02',
+        skipStripeRefund: true,
+    );
+    expect($replay->id)->toBe($note->id)
+        ->and($fakeShouldNotPost->requests)->toBeEmpty();
+});
+
+it('Y-03 (Fund 3 Greta A): partially paid mixed-VAT invoice refuses credit note and cancel before document or Stripe with outside-Auri message, and direct Stripe refund webhook neither reopens nor double-refunds', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'Y03 Kunde', 'email' => 'y03@example.test']);
+    $project = ClientCase::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $quote = mixedRateQuoteForReview($project, 'AN-Y03');
+
+    [$plan, [$k1, $k2]] = reviewPlan($project, [
+        ['amount' => 50_000, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+        ['amount' => 50_000, 'quote_id' => $quote->id, 'due' => '2026-09-01'],
+    ]);
+    app(MarkInstallmentPaid::class)($k1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_y03_k1', checkoutSessionId: 'cs_test_y03_k1');
+    $kombi = app(IssueInvoice::class)([$k1->fresh(), $k2->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
+
+    // Settle plan keeping k1 (k2 is cancelled -> paidAmount 50_000 < gross 100_000)
+    $settled = app(SettlePaymentPlan::class)($plan->fresh(), [
+        $k1->public_id => ['action' => 'keep'],
+    ], $admin);
+    expect($settled->isSettled())->toBeTrue();
+
+    $fakeZero = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fakeZero);
+
+    // 1. UI form shows outside-Auri block message
+    $props = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$kombi->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($props['ownCreditBlockedMessage'] ?? '')->toContain('außerhalb von Auri');
+
+    // 2. Credit note (UI, preview, REST, MCP, without_stripe_refund) -> 422 with outside-Auri message before Stripe/numbering
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$kombi->public_id}/gutschrift/vorschau", [
+            'amount' => 50_000,
+            'reason' => 'Vorschau teilbezahlt',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.amount.0', fn ($msg) => str_contains((string) $msg, 'außerhalb von Auri'));
+
+    expect(fn () => app(IssueCreditNote::class)($kombi->fresh(), 50_000, 'Direkt', $admin, skipStripeRefund: true))
+        ->toThrow(ValidationException::class, 'außerhalb von Auri');
+
+    // 3. CancelInvoice -> 422 with outside-Auri message (not misleading "Gutschrift statt Storno")
+    expect(fn () => app(CancelInvoice::class)($kombi->fresh(), CancellationKind::Void, 'Storno Versuch', $admin))
+        ->toThrow(ValidationException::class, 'außerhalb von Auri');
+
+    expect($fakeZero->requests)->toBeEmpty()
+        ->and(CreditNote::query()->where('invoice_id', $kombi->id)->count())->toBe(0)
+        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe(0)
+        ->and($kombi->fresh()->isCancelled())->toBeFalse();
+
+    // 4. Direct refund in Stripe Dashboard (charge.refunded / refund.created webhook) neither reopens the invoice nor refunds again
+    app()->call([new ProcessStripeWebhookEvent([
+        'id' => 'evt_y03_refund',
+        'type' => 'charge.refunded',
+        'data' => [
+            'object' => [
+                'id' => 'ch_y03_1',
+                'payment_intent' => 'pi_y03_k1',
+                'amount_refunded' => 50_000,
+            ],
+        ],
+    ]), 'handle']);
+
+    expect($k1->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and((int) $k1->fresh()->paid_amount)->toBe(50_000)
+        ->and($k2->fresh()->status)->toBe(PaymentInstallmentStatus::Cancelled)
+        ->and($kombi->fresh()->isCancelled())->toBeFalse()
+        ->and($fakeZero->requests)->toBeEmpty();
 });
