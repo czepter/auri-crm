@@ -822,3 +822,125 @@ it('816-Stripe-Webhook: drafts 2nd reminder for studio approval instead of auto-
     expect($draftA->fresh()->status)->toBe(AutomationRunStatus::Skipped)
         ->and($rateA->fresh()->second_reminder_sent_at)->toBeNull();
 });
+
+it('F4 (Variante A): escalates a discarded 2nd-reminder draft to Anrufen 14 days after 1st reminder, immediately if already past day 14, without mailing the client or affecting untouched/blocked rates', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    // Rate A: discarded on day 8 -> escalates on day 14 (not day 13), zero client mails, no recreated draft.
+    [$projectA, $contactA, , [$rateA]] = setup816Invoice([39_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_f4_a', 'open', 'unpaid', 39_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateA->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateA->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+
+    // Rate B: discarded on day 15 (>= 14 days already elapsed) -> escalates immediately upon discard.
+    [$projectB, $contactB, , [$rateB]] = setup816Invoice([28_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_f4_b', 'open', 'unpaid', 28_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateB->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateB->update(['first_reminder_sent_at' => now()->subDays(15), 'last_reminded_at' => now()->subDays(15)]);
+
+    // Rate C: draft stays untouched (AwaitingApproval) even past day 14 -> must NOT escalate.
+    [$projectC, $contactC, , [$rateC]] = setup816Invoice([22_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_f4_c', 'open', 'unpaid', 22_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateC->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateC->update(['first_reminder_sent_at' => now()->subDays(15), 'last_reminded_at' => now()->subDays(15)]);
+
+    // Rate D: paused -> discarded on day 15 must NOT escalate.
+    [$projectD, , , [$rateD]] = setup816Invoice([19_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_f4_d', 'open', 'unpaid', 19_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateD->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateD->update(['first_reminder_sent_at' => now()->subDays(15), 'last_reminded_at' => now()->subDays(15)]);
+
+    // Rate E: SEPA processing -> discarded on day 15 must NOT escalate while Stripe payment is pending.
+    [$projectE, , , [$rateE]] = setup816Invoice([21_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_f4_e', 'open', 'unpaid', 21_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateE->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateE->update(['first_reminder_sent_at' => now()->subDays(15), 'last_reminded_at' => now()->subDays(15)]);
+
+    // Rate F: paid -> must NOT escalate.
+    [$projectF, , , [$rateF]] = setup816Invoice([17_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_f4_f', 'open', 'unpaid', 17_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateF->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateF->update(['first_reminder_sent_at' => now()->subDays(15), 'last_reminded_at' => now()->subDays(15)]);
+
+    // Rate G: cancelled invoice -> must NOT escalate.
+    [$projectG, , $invoiceG, [$rateG]] = setup816Invoice([16_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_f4_g', 'open', 'unpaid', 16_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rateG->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rateG->update(['first_reminder_sent_at' => now()->subDays(15), 'last_reminded_at' => now()->subDays(15)]);
+
+    // Generate drafts for A..G (all have open Stripe sessions).
+    app(DraftPaymentReminders::class)();
+
+    $draftA = AutomationRun::query()->whereMorphedTo('anchorable', $rateA)->sole();
+    $draftB = AutomationRun::query()->whereMorphedTo('anchorable', $rateB)->sole();
+    $draftC = AutomationRun::query()->whereMorphedTo('anchorable', $rateC)->sole();
+    $draftD = AutomationRun::query()->whereMorphedTo('anchorable', $rateD)->sole();
+    $draftE = AutomationRun::query()->whereMorphedTo('anchorable', $rateE)->sole();
+    $draftF = AutomationRun::query()->whereMorphedTo('anchorable', $rateF)->sole();
+    $draftG = AutomationRun::query()->whereMorphedTo('anchorable', $rateG)->sole();
+
+    // Apply guards before discarding D (paused), E (SEPA processing), F (paid), G (cancelled).
+    $rateD->update(['reminder_automation_paused_at' => now()]);
+    stripeWebhook816('checkout.session.completed', 'cs_f4_e', 21_000, 'pi_f4_e', 'unpaid');
+    $rateF->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => 17_000, 'paid_on' => today()->toDateString()]);
+    $invoiceG->update(['cancelled_at' => now()]);
+
+    // Discard A (day 8), B (day 15), D (paused), E (SEPA processing); leave C untouched.
+    $this->actingAs($admin, 'staff')->post("/posteingang/entwuerfe/{$draftA->public_id}/verwerfen")->assertRedirect();
+    $this->actingAs($admin, 'staff')->post("/posteingang/entwuerfe/{$draftB->public_id}/verwerfen")->assertRedirect();
+    $this->actingAs($admin, 'staff')->post("/posteingang/entwuerfe/{$draftD->public_id}/verwerfen")->assertRedirect();
+    $this->actingAs($admin, 'staff')->post("/posteingang/entwuerfe/{$draftE->public_id}/verwerfen")->assertRedirect();
+    $draftF->update(['status' => AutomationRunStatus::Skipped]);
+    $draftG->update(['status' => AutomationRunStatus::Skipped]);
+
+    // Immediately after discard: B (>= 14 days) MUST already be escalated ("Anrufen"); A/C/D/E/F/G MUST NOT.
+    expect($rateB->fresh()->reminder_escalated_at)->not->toBeNull()
+        ->and($rateB->fresh()->second_reminder_sent_at)->toBeNull()
+        ->and($rateB->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and($rateA->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rateC->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rateD->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rateE->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rateF->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rateG->fresh()->reminder_escalated_at)->toBeNull();
+
+    $dunningNow = app(ReadPaymentColumn::class)($admin);
+    expect($dunningNow->firstWhere('projectId', $projectB->public_id)?->action?->label)->toBe('Anrufen')
+        ->and($dunningNow->firstWhere('projectId', $projectA->public_id))->toBeNull()
+        ->and($dunningNow->firstWhere('projectId', $projectC->public_id))->toBeNull()
+        ->and($dunningNow->firstWhere('projectId', $projectD->public_id))->toBeNull()
+        ->and($dunningNow->firstWhere('projectId', $projectE->public_id))->toBeNull()
+        ->and($dunningNow->firstWhere('projectId', $projectF->public_id))->toBeNull()
+        ->and($dunningNow->firstWhere('projectId', $projectG->public_id))->toBeNull();
+
+    // Day 13 for A (+5 days from day 8): still NOT escalated.
+    $this->travel(5)->days();
+    app(DraftPaymentReminders::class)();
+    expect($rateA->fresh()->reminder_escalated_at)->toBeNull();
+
+    // Day 14 for A (+1 more day): daily run escalates A to "Anrufen"; C/D/E/F/G remain unescalated; ZERO client mails; no 2nd draft recreated.
+    $this->travel(1)->days();
+    app(DraftPaymentReminders::class)();
+
+    expect($rateA->fresh()->reminder_escalated_at)->not->toBeNull()
+        ->and($rateA->fresh()->second_reminder_sent_at)->toBeNull()
+        ->and($rateA->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
+        ->and($rateC->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($draftC->fresh()->status)->toBe(AutomationRunStatus::AwaitingApproval)
+        ->and($rateD->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rateE->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rateF->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rateG->fresh()->reminder_escalated_at)->toBeNull()
+        ->and(AutomationRun::query()->whereMorphedTo('anchorable', $rateA)->count())->toBe(1);
+
+    $dunningDay14 = app(ReadPaymentColumn::class)($admin);
+    expect($dunningDay14->firstWhere('projectId', $projectA->public_id)?->action?->label)->toBe('Anrufen')
+        ->and($dunningDay14->firstWhere('projectId', $projectC->public_id))->toBeNull()
+        ->and($dunningDay14->firstWhere('projectId', $projectD->public_id))->toBeNull()
+        ->and($dunningDay14->firstWhere('projectId', $projectE->public_id))->toBeNull()
+        ->and($dunningDay14->firstWhere('projectId', $projectF->public_id))->toBeNull()
+        ->and($dunningDay14->firstWhere('projectId', $projectG->public_id))->toBeNull();
+
+    Notification::assertNothingSent();
+});
