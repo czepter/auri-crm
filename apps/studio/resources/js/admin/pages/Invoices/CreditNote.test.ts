@@ -500,4 +500,64 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
 
     app.unmount()
   })
+
+  it('Fund 4: saveDraft stores credit_free_only with refund_amount 0 when freeOnlyActive and restores unchecked draft state on reopen', async () => {
+    const base = meta.args!.invoice!
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false },
+        creditable: 8_000,
+        isOrderCancelled: true,
+        unpaidPartialAmount: 0,
+        unpaidFreeAmount: 11_900,
+        unpaidFreePositions: [2],
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-st20-draft',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    const saveBtn = Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.includes('Entwurf speichern'))!
+    saveBtn.click()
+    await settle()
+
+    expect(putSpy).toHaveBeenCalledTimes(1)
+    expect(putSpy.mock.calls[0][1]).toMatchObject({
+      credit_free_only: true,
+      positions: [2],
+      refund_amount: 0,
+    })
+
+    app.unmount()
+
+    // Reopening with draft.credit_free_only === false keeps Einbehalt mode active (80,00 €) instead of resetting to freeOnlyActive
+    const root2 = document.createElement('div')
+    document.body.append(root2)
+    const app2 = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false },
+        creditable: 8_000,
+        isOrderCancelled: true,
+        unpaidPartialAmount: 0,
+        unpaidFreeAmount: 11_900,
+        unpaidFreePositions: [2],
+        draft: { credit_free_only: false, refund_amount: 8_000, reason: 'Einbehalt Entwurf' },
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-st20-draft-2',
+      } as never),
+    })
+    app2.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app2.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root2)
+    await settle()
+
+    expect(root2.textContent).toContain('80,00')
+    expect(root2.querySelector('input[inputmode="decimal"]')).not.toBeNull()
+    app2.unmount()
+  })
 })
