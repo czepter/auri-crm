@@ -956,7 +956,7 @@ it('A2: blocks Anrufen escalation for open, paid-without-webhook, or uncheckable
     Notification::fake();
     $admin = staffMember(StaffRole::Admin);
 
-    $makeDiscardedRate = function (string $sessionId, int $firstReminderDaysAgo, int $sessionHoursAgo) use ($admin): PaymentInstallment {
+    $makeDiscardedRate = function (string $sessionId, int $firstReminderDaysAgo, int $sessionHoursAgo): PaymentInstallment {
         [, , , [$rate]] = setup816Invoice([30_000]);
         ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816($sessionId, 'open', 'unpaid', 30_000)]));
         app(CreateInstallmentCheckoutSession::class)($rate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
