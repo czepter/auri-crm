@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
@@ -19,7 +19,7 @@ import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
 import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 
 type Draft = { taken?: boolean[]; positions?: number[]; credit_full_remainder?: boolean; credit_free_only?: boolean; refund_amount?: number | null; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
-type DraftState = { creditFreeOnly: boolean; refundAmount: number; amount: number }
+type DraftState = { creditFreeOnly: boolean; refundAmount: number; creditFullRemainder: boolean; amount: number }
 
 const props = defineProps<{
   invoice: App.Payments.Data.InvoiceDetailData
@@ -69,9 +69,11 @@ const hasSelectablePositionWithinCreditable = computed(() =>
   props.invoice.items.some((item, index) => !creditedSet.value.has(positionOf(item, index)) && item.gross > 0 && item.gross <= props.creditable),
 )
 const creditFullRemainder = ref(
-  props.remainderOnly
-    ? true
-    : (props.canCreditFullRemainder ? (props.draft?.credit_full_remainder ?? !hasSelectablePositionWithinCreditable.value) : false),
+  props.draftState
+    ? props.draftState.creditFullRemainder
+    : (props.remainderOnly
+        ? true
+        : (props.canCreditFullRemainder ? (props.draft?.credit_full_remainder ?? !hasSelectablePositionWithinCreditable.value) : false)),
 )
 const taken = ref(
   props.invoice.items.map((item, index) => {
@@ -83,6 +85,10 @@ const taken = ref(
     return props.draft?.taken?.[index] ?? true
   }),
 )
+const userEdited = ref(false)
+watch([creditFreeOnly, creditFullRemainder, refundInput, taken], () => {
+  userEdited.value = true
+}, { deep: true })
 const selectedPositions = computed(() =>
   props.invoice.items
     .map((item, index) => ({ pos: positionOf(item, index), index }))
@@ -90,6 +96,9 @@ const selectedPositions = computed(() =>
     .map(({ pos }) => pos),
 )
 const amount = computed(() => {
+  if (props.draftState && !userEdited.value) {
+    return props.draftState.amount
+  }
   if (freeOnlyActive.value) {
     return unpaidFree.value
   }

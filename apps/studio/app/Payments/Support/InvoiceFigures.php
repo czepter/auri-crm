@@ -5,6 +5,7 @@ namespace App\Payments\Support;
 use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
@@ -501,7 +502,123 @@ final class InvoiceFigures
     }
 
     /**
-     * Cash refunded (cents) on $invoice attributable to $groupRows.
+     * Deducts each entry's amount across its target buckets sequentially,
+     * weighting every step by the *remaining* balances (never original amounts)
+     * via largest-remainder allocation so sums stay cent-exact and >= 0.
+     *
+     * @param  array<int, int>  $initialBalances
+     * @param  list<array{targets: list<int>, amount: int}>  $entries
+     * @return array<int, int>
+     */
+    private static function allocateSequentialBalances(array $initialBalances, array $entries): array
+    {
+        $remaining = [];
+
+        foreach ($initialBalances as $id => $value) {
+            $remaining[(int) $id] = max(0, (int) $value);
+        }
+
+        foreach ($entries as $entry) {
+            $amount = (int) $entry['amount'];
+
+            if ($amount <= 0) {
+                continue;
+            }
+
+            $weights = [];
+
+            foreach ($entry['targets'] as $id) {
+                $key = (int) $id;
+
+                if (($remaining[$key] ?? 0) > 0) {
+                    $weights[$key] = $remaining[$key];
+                }
+            }
+
+            $pool = array_sum($weights);
+
+            if ($pool <= 0) {
+                continue;
+            }
+
+            $toDeduct = min($pool, $amount);
+
+            foreach (self::allocateInteger($toDeduct, $weights) as $key => $slice) {
+                $remaining[$key] = max(0, $remaining[$key] - $slice);
+            }
+        }
+
+        return $remaining;
+    }
+
+    /**
+     * Remaining uncredited gross (cents) per invoice item ID after sequentially
+     * deducting existing item-allocated credit notes, pending refund attempts,
+     * and simulated earlier plan items by their running remaining balances.
+     *
+     * @param  Collection<int, CreditNote>  $existingCreditNotes
+     * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
+     * @param  list<int>  $additionalPlannedItemIds
+     * @return array<int, int>
+     */
+    public static function remainingItemBalances(
+        Invoice $invoice,
+        Collection $existingCreditNotes,
+        ?Collection $pendingAttempts = null,
+        array $additionalPlannedItemIds = [],
+    ): array {
+        $invoice->loadMissing(['items.installment', 'installments.plan.case']);
+        $breakdown = self::itemBreakdown($invoice);
+        $initial = [];
+
+        foreach ($breakdown as $itemId => $entry) {
+            $initial[(int) $itemId] = (int) $entry['gross'];
+        }
+
+        $entries = [];
+
+        foreach ($existingCreditNotes->sortBy([['issued_at', 'asc'], ['id', 'asc']]) as $note) {
+            if (! is_array($note->credited_item_ids) || $note->credited_item_ids === []) {
+                continue;
+            }
+
+            $entries[] = [
+                'targets' => array_values(array_map('intval', $note->credited_item_ids)),
+                'amount' => (int) $note->amount,
+            ];
+        }
+
+        foreach (($pendingAttempts ?? collect())->sortBy('id') as $pending) {
+            if (! is_array($pending->credited_item_ids) || $pending->credited_item_ids === []) {
+                continue;
+            }
+
+            $entries[] = [
+                'targets' => array_values(array_map('intval', $pending->credited_item_ids)),
+                'amount' => (int) $pending->amount,
+            ];
+        }
+
+        foreach ($additionalPlannedItemIds as $plannedId) {
+            $id = (int) $plannedId;
+            $gross = (int) ($breakdown[$id]['gross'] ?? 0);
+
+            if ($gross > 0) {
+                $entries[] = [
+                    'targets' => [$id],
+                    'amount' => $gross,
+                ];
+            }
+        }
+
+        return self::allocateSequentialBalances($initial, $entries);
+    }
+
+    /**
+     * Cash refunded (cents) on $invoice attributable to $groupRows, using the
+     * same sequential remaining-balance allocator as remainingItemBalances()
+     * (explicitly targeted notes first, then unallocated notes across remaining
+     * paid balances) so full refunds always reduce every installment to 0.
      *
      * @param  Collection<int, PaymentInstallment>  $groupRows
      */
@@ -519,44 +636,48 @@ final class InvoiceFigures
             return 0;
         }
 
-        $groupIds = $groupRows->pluck('id')->map(fn ($id) => (int) $id)->all();
-        $otherRows = $invoice->installments->reject(
-            fn (PaymentInstallment $row) => $row->isCancelled() || in_array((int) $row->id, $groupIds, true)
-        );
-        $otherPaid = (int) $otherRows->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
-        $invoiceRefunded = $invoice->refundedAmount();
+        $liveInstallments = $invoice->installments->reject(fn (PaymentInstallment $row) => $row->isCancelled())->values();
+        $initialPaid = [];
 
-        if ($otherPaid === 0) {
-            return min($groupPaid, $invoiceRefunded);
+        foreach ($liveInstallments as $row) {
+            $initialPaid[(int) $row->id] = $row->effectivePaidAmount();
         }
 
+        $allLiveIds = array_keys($initialPaid);
         $breakdown = null;
-        $attributedRefund = 0;
+        $explicitEntries = [];
+        $unallocatedEntries = [];
 
-        foreach ($invoice->creditNotes as $note) {
+        foreach ($invoice->creditNotes->sortBy([['issued_at', 'asc'], ['id', 'asc']]) as $note) {
             $noteRefund = $note->effectiveRefundAmount();
 
             if ($noteRefund <= 0) {
                 continue;
             }
 
-            $ownShare = (int) $groupRows->sum(
-                fn (PaymentInstallment $row) => self::attributedCreditForNote($invoice, $row, $note, $breakdown)
-            );
-            $otherShare = (int) $otherRows->sum(
-                fn (PaymentInstallment $row) => self::attributedCreditForNote($invoice, $row, $note, $breakdown)
-            );
+            $matchedIds = [];
 
-            if ($ownShare > 0 && $otherShare === 0) {
-                $attributedRefund += $noteRefund;
-            } elseif ($ownShare > 0 && $otherShare > 0) {
-                $attributedRefund += (int) round($noteRefund * $ownShare / ($ownShare + $otherShare));
-            } elseif ($ownShare === 0 && $otherShare === 0) {
-                $attributedRefund += (int) round($noteRefund * $groupPaid / ($groupPaid + $otherPaid));
+            foreach ($liveInstallments as $row) {
+                if (self::attributedCreditForNote($invoice, $row, $note, $breakdown) > 0) {
+                    $matchedIds[] = (int) $row->id;
+                }
+            }
+
+            if ($matchedIds !== []) {
+                $explicitEntries[] = ['targets' => $matchedIds, 'amount' => $noteRefund];
+            } else {
+                $unallocatedEntries[] = ['targets' => $allLiveIds, 'amount' => $noteRefund];
             }
         }
 
-        return min($groupPaid, $invoiceRefunded, $attributedRefund);
+        $remainingPaid = self::allocateSequentialBalances(
+            $initialPaid,
+            [...$explicitEntries, ...$unallocatedEntries],
+        );
+
+        $groupRemaining = (int) $groupRows->sum(fn (PaymentInstallment $row) => $remainingPaid[(int) $row->id] ?? 0);
+
+        return min($groupPaid, $invoice->refundedAmount(), max(0, $groupPaid - $groupRemaining));
     }
 
     /**

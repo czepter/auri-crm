@@ -4,6 +4,7 @@ namespace App\Payments\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Support\InvoiceFigures;
 use Illuminate\Database\Eloquent\Model;
@@ -34,7 +35,7 @@ class CreditNoteDraft extends Model
      *
      * @param  array<string, mixed>|null  $payload
      * @param  list<int>|null  $creditedIds
-     * @return array{creditFreeOnly: bool, refundAmount: int, amount: int}
+     * @return array{creditFreeOnly: bool, refundAmount: int, creditFullRemainder: bool, amount: int}
      */
     public static function resolveState(
         Invoice $invoice,
@@ -51,15 +52,39 @@ class CreditNoteDraft extends Model
             ->all();
 
         $items = $invoice->items->values();
+        $grosses = InvoiceDetailData::itemGrosses($invoice);
         $draftPositions = is_array($payload['positions'] ?? null)
             ? array_values(array_filter(array_map('intval', $payload['positions']), fn (int $pos) => $pos >= 1 && $pos <= $items->count()))
             : null;
 
-        $hasMixedVat = count(InvoiceFigures::forInvoice($invoice)->rates) > 1;
+        $figures = InvoiceFigures::forInvoice($invoice);
+        $hasMixedVat = count($figures->rates) > 1;
         $isOrderCancelled = $invoice->isOrderCancelled();
         $creditable = $invoice->refundableAmount();
         $openPartialUnpaid = $isOrderCancelled ? $invoice->openPartialPlanUnpaidAmount() : 0;
         $openFreeUnpaid = ($isOrderCancelled && $openPartialUnpaid === 0) ? $invoice->openFreeUnpaidAmount() : 0;
+
+        $hasSettledRetention = ! $isOrderCancelled && $hasMixedVat && IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes);
+        $unallocatedCreditAmount = (int) $invoice->creditNotes
+            ->filter(fn (CreditNote $note) => $note->credited_item_ids === null)
+            ->sum('amount');
+        $uncreditedGross = collect($grosses)->reduce(
+            fn (int $sum, int $gross, int $index) => $sum + (! in_array((int) ($items[$index]->id ?? 0), $creditedIds, true) ? $gross : 0),
+            0,
+        );
+        $hasSelectableWithinCreditable = collect($grosses)->contains(
+            fn (int $gross, int $index) => ! in_array((int) ($items[$index]->id ?? 0), $creditedIds, true) && $gross > 0 && $gross <= $creditable,
+        );
+
+        $remainderOnly = ! $isOrderCancelled && $hasMixedVat;
+        $canCreditFullRemainder = $isOrderCancelled
+            ? ($creditable > 0 || $openPartialUnpaid > 0 || $openFreeUnpaid > 0)
+            : ($hasMixedVat
+                ? ($creditable > 0 && $invoice->paidAmount() === $figures->gross && ! $hasSettledRetention)
+                : ($invoice->creditNotes->isNotEmpty()
+                    && $creditable > 0
+                    && $invoice->paidAmount() === $figures->gross
+                    && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable)));
 
         $creditFreeOnly = $openFreeUnpaid > 0
             && ($creditable <= 0 || (bool) ($payload['credit_free_only'] ?? true));
@@ -70,11 +95,21 @@ class CreditNoteDraft extends Model
             ? $creditable
             : max(0, (int) $payload['refund_amount']);
 
+        $creditFullRemainder = $isOrderCancelled
+            ? false
+            : ($remainderOnly
+                ? true
+                : ($canCreditFullRemainder
+                    ? (array_key_exists('credit_full_remainder', $payload)
+                        ? (bool) $payload['credit_full_remainder']
+                        : ! $hasSelectableWithinCreditable)
+                    : false));
+
         if ($creditFreeOnly) {
             $amount = $openFreeUnpaid;
         } elseif ($isOrderCancelled) {
             $amount = $openPartialUnpaid + $refundAmount;
-        } elseif ($hasMixedVat || ! empty($payload['credit_full_remainder'])) {
+        } elseif ($creditFullRemainder) {
             $amount = $openPartialUnpaid + $creditable;
         } elseif ($draftPositions !== null) {
             $draftItemIds = collect($draftPositions)
@@ -86,7 +121,6 @@ class CreditNoteDraft extends Model
 
             $amount = $draftItemIds === [] ? 0 : InvoiceFigures::forItems($invoice, $draftItemIds)->gross;
         } else {
-            $grosses = InvoiceDetailData::itemGrosses($invoice);
             $singleItem = count($grosses) === 1;
 
             $amount = collect($grosses)->reduce(
@@ -98,6 +132,7 @@ class CreditNoteDraft extends Model
         return [
             'creditFreeOnly' => $creditFreeOnly,
             'refundAmount' => $refundAmount,
+            'creditFullRemainder' => $creditFullRemainder,
             'amount' => $amount,
         ];
     }

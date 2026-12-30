@@ -978,69 +978,25 @@ class IssueCreditNote
         array $additionalPlannedItemIds,
         array $itemIds,
     ): int {
-        $groupGross = InvoiceFigures::forItems($invoice, $itemIds)->gross;
-        $alreadyOnGroup = 0;
+        $balances = InvoiceFigures::remainingItemBalances(
+            $invoice,
+            $existingCreditNotes,
+            $pendingAttempts,
+            $additionalPlannedItemIds,
+        );
 
-        $consumedByOverlap = static function (array $noteIds, int $noteAmount) use ($invoice, $itemIds): int {
-            $overlap = array_values(array_intersect($noteIds, $itemIds));
+        $sum = 0;
 
-            if ($overlap === []) {
-                return 0;
-            }
-
-            if (count($overlap) === count($noteIds)) {
-                return $noteAmount;
-            }
-
-            $noteGroupGross = InvoiceFigures::forItems($invoice, $noteIds)->gross;
-            $overlapGross = InvoiceFigures::forItems($invoice, $overlap)->gross;
-
-            if ($noteGroupGross <= 0) {
-                return 0;
-            }
-
-            if ($noteAmount >= $noteGroupGross) {
-                return $overlapGross;
-            }
-
-            return (int) round($noteAmount * $overlapGross / $noteGroupGross);
-        };
-
-        foreach ($existingCreditNotes as $note) {
-            if (! is_array($note->credited_item_ids) || $note->credited_item_ids === []) {
-                continue;
-            }
-
-            $alreadyOnGroup += $consumedByOverlap(
-                array_values(array_map('intval', $note->credited_item_ids)),
-                (int) $note->amount,
-            );
+        foreach ($itemIds as $id) {
+            $sum += $balances[(int) $id] ?? 0;
         }
 
-        foreach ($pendingAttempts as $pending) {
-            if (! is_array($pending->credited_item_ids) || $pending->credited_item_ids === []) {
-                continue;
-            }
-
-            $alreadyOnGroup += $consumedByOverlap(
-                array_values(array_map('intval', $pending->credited_item_ids)),
-                (int) $pending->amount,
-            );
-        }
-
-        $plannedOverlap = array_values(array_intersect($additionalPlannedItemIds, $itemIds));
-
-        if ($plannedOverlap !== []) {
-            $alreadyOnGroup += InvoiceFigures::forItems($invoice, $plannedOverlap)->gross;
-        }
-
-        return max(0, $groupGross - $alreadyOnGroup);
+        return max(0, $sum);
     }
 
     /**
-     * Filters $candidateIds to those that still have uncredited gross remaining.
-     * Handles partial multi-item group credits cleanly so sequential tranches on
-     * >= 2 items never falsely collapse individual remainders to 0.
+     * Filters $candidateIds to those that still have uncredited gross remaining
+     * according to the single sequential item-balance ledger on InvoiceFigures.
      *
      * @param  list<int>  $candidateIds
      * @param  Collection<int, CreditNote>  $existingCreditNotes
@@ -1059,47 +1015,20 @@ class IssueCreditNote
             return [];
         }
 
-        $filtered = array_values(array_filter(
-            $candidateIds,
-            fn (int $id) => self::remainingGrossForItemGroup(
-                $invoice,
-                $existingCreditNotes,
-                $pendingAttempts,
-                $additionalPlannedItemIds,
-                [$id],
-            ) > 0,
-        ));
-
-        if ($filtered !== []) {
-            sort($filtered);
-
-            return $filtered;
-        }
-
-        if (self::remainingGrossForItemGroup(
+        $balances = InvoiceFigures::remainingItemBalances(
             $invoice,
             $existingCreditNotes,
             $pendingAttempts,
             $additionalPlannedItemIds,
+        );
+
+        $filtered = array_values(array_filter(
             $candidateIds,
-        ) <= 0) {
-            return [];
-        }
+            fn (int $id) => ($balances[$id] ?? 0) > 0,
+        ));
+        sort($filtered);
 
-        // Rounding-floor guard: group still has remaining gross; exclude only
-        // items individually 100% credited on their own single-item note.
-        $remaining = array_values(array_filter($candidateIds, function (int $id) use ($invoice, $existingCreditNotes): bool {
-            $itemGross = InvoiceFigures::forItems($invoice, [$id])->gross;
-            $soloCredited = (int) $existingCreditNotes
-                ->filter(fn (CreditNote $note) => is_array($note->credited_item_ids)
-                    && array_values(array_map('intval', $note->credited_item_ids)) === [$id])
-                ->sum('amount');
-
-            return $soloCredited < $itemGross;
-        }));
-        sort($remaining);
-
-        return $remaining;
+        return $filtered;
     }
 
     /**
