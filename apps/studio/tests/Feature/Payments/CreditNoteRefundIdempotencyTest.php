@@ -308,8 +308,10 @@ it('guards against parallel clicks with the same token and reserves pending refu
         idempotencyKey: 'tok-pending-reserve',
     )))->start();
 
-    $noCallFake = new FakeStripeHttpClient([]);
-    ApiRequestor::setHttpClient($noCallFake);
+    $uncheckableFake = new FakeStripeHttpClient([
+        ['status' => 500, 'body' => ['error' => ['type' => 'api_error', 'message' => 'Stripe temporarily unavailable']]],
+    ]);
+    ApiRequestor::setHttpClient($uncheckableFake);
 
     expect(fn () => app(IssueCreditNote::class)(
         $invoice->fresh(),
@@ -319,7 +321,8 @@ it('guards against parallel clicks with the same token and reserves pending refu
         idempotencyKey: 'tok-other-tab',
     ))->toThrow(ValidationException::class);
 
-    expect($noCallFake->requests)->toHaveCount(0);
+    $postCalls = array_filter($uncheckableFake->requests, fn (array $r) => strtolower($r['method']) === 'post');
+    expect($postCalls)->toBeEmpty();
 });
 
 it('handles manual-only and mixed Stripe plus transfer payments without double-refunding', function () {
@@ -593,7 +596,6 @@ it('A1: reconciles every pending attempt on the invoice under lock (release unre
         'payment_intent_id' => 'pi_a1_ms2',
         'amount' => 35_000,
         'applied' => true,
-        'settled_at' => now(),
     ]);
 
     $fake3 = new FakeStripeHttpClient([

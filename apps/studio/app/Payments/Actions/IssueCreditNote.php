@@ -119,6 +119,24 @@ class IssueCreditNote
         ?string $settlementKey,
         ?PaymentInstallment $refundInstallment,
     ): CreditNote {
+        $reconciledMatch = $this->reconcilePendingAttempts(
+            $invoice,
+            $requestToken,
+            $amount,
+            $reason,
+            $actor,
+            $issuedOn,
+            $intro,
+            $outro,
+            $template,
+            $settlementKey,
+            $refundInstallment,
+        );
+
+        if ($reconciledMatch !== null) {
+            return $reconciledMatch;
+        }
+
         [
             'creditNote' => $completedNote,
             'attempt' => $attempt,
@@ -295,11 +313,22 @@ class IssueCreditNote
 
         // Phase 2: Stripe calls run OUTSIDE any DB transaction so each confirmed
         // refund ID is persisted immediately and survives any later failure.
-        $steps = $this->executeStripeSteps($attempt, $isRetry);
+        $steps = $this->executeStripeSteps(
+            $invoice,
+            $attempt,
+            $isRetry,
+            $reason,
+            $actor,
+            $issuedOn,
+            $intro,
+            $outro,
+            $template,
+            $settlementKey,
+        );
 
         // Phase 3: Finalize CreditNote, allocate number, and increment settlement
         // refunded_amount atomically once every Stripe refund step succeeded.
-        $creditNote = DB::transaction(function () use (
+        return $this->finalizeAttempt(
             $invoice,
             $attempt,
             $steps,
@@ -312,7 +341,192 @@ class IssueCreditNote
             $template,
             $settlementKey,
             $hasStripe,
-        ): CreditNote {
+        );
+    }
+
+    private function reconcilePendingAttempts(
+        Invoice $invoice,
+        string $requestToken,
+        int $amount,
+        string $reason,
+        ?User $actor,
+        ?string $issuedOn,
+        ?string $intro,
+        ?string $outro,
+        ?DocumentTemplate $template,
+        ?string $settlementKey,
+        ?PaymentInstallment $refundInstallment,
+    ): ?CreditNote {
+        $pendingAttempts = CreditNoteRefundAttempt::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->orderBy('id')
+            ->get();
+
+        if ($pendingAttempts->isEmpty()) {
+            return null;
+        }
+
+        $client = null;
+        $matchedNote = null;
+
+        foreach ($pendingAttempts as $pending) {
+            $steps = $pending->steps ?? [];
+            $stepsChanged = false;
+
+            foreach ($steps as $index => $step) {
+                if (($step['status'] ?? 'pending') === 'succeeded' && filled($step['stripe_refund_id'] ?? null)) {
+                    continue;
+                }
+
+                if ($client === null) {
+                    $secret = PaymentSettings::activeStripeSecretKey();
+
+                    if ($secret === null) {
+                        throw ValidationException::withMessages(['amount' => __('payments.creditNoteRefundReconcileFailed')]);
+                    }
+
+                    $client = new StripeClient($secret);
+                }
+
+                $existingRefundId = $this->findExistingStripeRefund($client, $step['payment_intent_id'], $step['step_key']);
+
+                if ($existingRefundId !== null) {
+                    $steps[$index]['status'] = 'succeeded';
+                    $steps[$index]['stripe_refund_id'] = $existingRefundId;
+                    $stepsChanged = true;
+                }
+            }
+
+            if ($stepsChanged) {
+                $pending->forceFill(['steps' => $steps])->save();
+            }
+
+            $succeededSteps = array_values(array_filter(
+                $steps,
+                fn (array $row): bool => ($row['status'] ?? 'pending') === 'succeeded' && filled($row['stripe_refund_id'] ?? null),
+            ));
+            $hasPendingSteps = count($succeededSteps) < count($steps);
+            $sameToken = $pending->request_token === $requestToken;
+            $sameRequest = $sameToken
+                && (int) $pending->amount === $amount
+                && $pending->refund_installment_id === $refundInstallment?->id;
+
+            if ($succeededSteps === []) {
+                $pending->delete();
+
+                continue;
+            }
+
+            if (! $hasPendingSteps) {
+                if ($sameRequest) {
+                    $matchedNote = $this->finalizeAttempt(
+                        $invoice,
+                        $pending,
+                        $steps,
+                        $amount,
+                        $reason,
+                        $actor,
+                        $issuedOn,
+                        $intro,
+                        $outro,
+                        $template,
+                        $settlementKey,
+                        hasStripe: true,
+                    );
+
+                    continue;
+                }
+
+                $isSettle = str_starts_with($pending->request_token, 'settle:');
+                $this->finalizeAttempt(
+                    $invoice,
+                    $pending,
+                    $steps,
+                    (int) $pending->amount,
+                    $isSettle ? __('payments.settleCreditReason') : __('payments.creditNoteReconciledReason'),
+                    actor: null,
+                    issuedOn: null,
+                    intro: null,
+                    outro: null,
+                    template: $template,
+                    settlementKey: $isSettle ? $pending->request_token : null,
+                    hasStripe: true,
+                );
+
+                if ($sameToken) {
+                    throw ValidationException::withMessages(['amount' => __('payments.creditNoteTokenMismatch')]);
+                }
+
+                continue;
+            }
+
+            if ($sameRequest) {
+                continue;
+            }
+
+            $succeededAmount = array_sum(array_map(fn (array $row): int => (int) $row['amount'], $succeededSteps));
+            $isSettle = str_starts_with($pending->request_token, 'settle:');
+            $partialNote = $this->finalizeAttempt(
+                $invoice,
+                $pending,
+                $succeededSteps,
+                $succeededAmount,
+                $isSettle ? __('payments.settleCreditReason') : __('payments.creditNoteReconciledReason'),
+                actor: null,
+                issuedOn: null,
+                intro: null,
+                outro: null,
+                template: $template,
+                settlementKey: $isSettle ? $pending->request_token : null,
+                hasStripe: true,
+            );
+
+            if ($sameToken) {
+                if ($amount === $succeededAmount && $pending->refund_installment_id === $refundInstallment?->id) {
+                    $matchedNote = $partialNote;
+
+                    continue;
+                }
+
+                throw ValidationException::withMessages(['amount' => __('payments.creditNoteTokenMismatch')]);
+            }
+        }
+
+        return $matchedNote;
+    }
+
+    /**
+     * @param  list<array{settlement_id: int, payment_intent_id: string, amount: int, step_key: string, status: string, stripe_refund_id: ?string}>  $steps
+     */
+    private function finalizeAttempt(
+        Invoice $invoice,
+        CreditNoteRefundAttempt $attempt,
+        array $steps,
+        int $amount,
+        string $reason,
+        ?User $actor,
+        ?string $issuedOn,
+        ?string $intro,
+        ?string $outro,
+        ?DocumentTemplate $template,
+        ?string $settlementKey,
+        bool $hasStripe,
+    ): CreditNote {
+        [$creditNote, $createdNow] = DB::transaction(function () use (
+            $invoice,
+            $attempt,
+            $steps,
+            $amount,
+            $reason,
+            $actor,
+            $issuedOn,
+            $intro,
+            $outro,
+            $template,
+            $settlementKey,
+            $hasStripe,
+        ): array {
             if ($invoice->case_id !== null) {
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
             }
@@ -321,7 +535,7 @@ class IssueCreditNote
             $lockedAttempt = CreditNoteRefundAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
 
             if ($lockedAttempt->status === 'completed' && $lockedAttempt->credit_note_id !== null) {
-                return CreditNote::query()->findOrFail($lockedAttempt->credit_note_id);
+                return [CreditNote::query()->findOrFail($lockedAttempt->credit_note_id), false];
             }
 
             $ids = [];
@@ -358,14 +572,15 @@ class IssueCreditNote
 
             $lockedAttempt->forceFill([
                 'status' => 'completed',
+                'amount' => $amount,
                 'credit_note_id' => $creditNote->id,
                 'steps' => $steps,
             ])->save();
 
-            return $creditNote;
+            return [$creditNote, true];
         }, 3);
 
-        if ($template !== null) {
+        if ($createdNow && $template !== null) {
             RenderCreditNoteJob::dispatch($creditNote);
         }
 
@@ -512,8 +727,18 @@ class IssueCreditNote
     /**
      * @return list<array{settlement_id: int, payment_intent_id: string, amount: int, step_key: string, status: string, stripe_refund_id: ?string}>
      */
-    private function executeStripeSteps(CreditNoteRefundAttempt $attempt, bool $isRetry): array
-    {
+    private function executeStripeSteps(
+        Invoice $invoice,
+        CreditNoteRefundAttempt $attempt,
+        bool $isRetry,
+        string $reason,
+        ?User $actor,
+        ?string $issuedOn,
+        ?string $intro,
+        ?string $outro,
+        ?DocumentTemplate $template,
+        ?string $settlementKey,
+    ): array {
         $steps = $attempt->steps ?? [];
         $hasPending = false;
 
@@ -562,16 +787,39 @@ class IssueCreditNote
                     'idempotency_key' => $step['step_key'],
                 ]);
             } catch (CardException|InvalidRequestException|AuthenticationException|PermissionException $e) {
-                $anySucceeded = array_any(
+                $succeededSteps = array_values(array_filter(
                     $steps,
                     fn (array $row): bool => ($row['status'] ?? 'pending') === 'succeeded' && filled($row['stripe_refund_id'] ?? null),
-                );
+                ));
 
-                if (! $anySucceeded) {
+                if ($succeededSteps === []) {
                     $attempt->delete();
+
+                    throw $e;
                 }
 
-                throw $e;
+                $succeededAmount = array_sum(array_map(fn (array $row): int => (int) $row['amount'], $succeededSteps));
+                $partialNote = $this->finalizeAttempt(
+                    $invoice,
+                    $attempt,
+                    $succeededSteps,
+                    $succeededAmount,
+                    $reason,
+                    $actor,
+                    $issuedOn,
+                    $intro,
+                    $outro,
+                    $template,
+                    $settlementKey,
+                    hasStripe: true,
+                );
+
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNotePartialRefunded', [
+                        'amount' => $succeededAmount / 100,
+                        'number' => $partialNote->number,
+                    ]),
+                ]);
             }
 
             $steps[$index]['status'] = 'succeeded';

@@ -808,6 +808,9 @@ class InvoiceController extends Controller
         $pendingAttempt = CreditNoteRefundAttempt::query()
             ->where('invoice_id', $invoice->id)
             ->where('status', 'pending')
+            ->whereNull('refund_installment_id')
+            ->where('request_token', 'not like', 'api:%')
+            ->where('request_token', 'not like', 'settle:%')
             ->latest('id')
             ->first();
         $oldToken = request()->old('refund_token');
