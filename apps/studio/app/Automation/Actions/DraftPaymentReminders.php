@@ -33,7 +33,7 @@ class DraftPaymentReminders
 
     public static function secondReminderDraftKey(PaymentInstallment $installment): string
     {
-        return hash('sha256', "payment-reminder-second|{$installment->id}");
+        return PaymentInstallment::secondReminderDraftKey($installment->id);
     }
 
     public function __construct(

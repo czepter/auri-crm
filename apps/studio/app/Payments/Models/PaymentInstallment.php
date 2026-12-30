@@ -2,6 +2,7 @@
 
 namespace App\Payments\Models;
 
+use App\Automation\Models\AutomationRun;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Crm\Models\ClientCase;
@@ -423,6 +424,19 @@ class PaymentInstallment extends Model
         return $this->reminder_automation_paused_at !== null;
     }
 
+    public static function secondReminderDraftKey(int $installmentId): string
+    {
+        return hash('sha256', "payment-reminder-second|{$installmentId}");
+    }
+
+    public function hasDiscardedSecondReminderDraft(): bool
+    {
+        return AutomationRun::query()
+            ->where('idempotency_key', self::secondReminderDraftKey($this->id))
+            ->where('status', 'skipped')
+            ->exists();
+    }
+
     public function nextSecondReminderDate(?string $timezone = null): ?CarbonImmutable
     {
         if ($this->first_reminder_sent_at === null
@@ -430,7 +444,8 @@ class PaymentInstallment extends Model
             || $this->reminder_escalated_at !== null
             || $this->reminder_automation_paused_at !== null
             || $this->isCancelled()
-            || ! in_array($this->status, PaymentInstallmentStatus::open(), true)) {
+            || ! in_array($this->status, PaymentInstallmentStatus::open(), true)
+            || $this->hasDiscardedSecondReminderDraft()) {
             return null;
         }
 
