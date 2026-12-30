@@ -98,12 +98,9 @@ class LeadCaseController extends Controller
 
         $case->load(['contacts', 'shoots.crew.user', 'primaryShoot', 'tasks.case', 'tasks.assignee', 'notes.author']);
         $primary = $case->primaryShoot;
-        $latestThread = $case->latestThread()->with('messages.contact', 'messages.author')->first();
-        $conversation = $case->activeThread()->with('messages.contact', 'messages.author')->first()
-            ?? $latestThread;
-        if ($conversation?->isUnsentOnly()) {
-            $conversation = null;
-        }
+        $conversation = $case->visibleActiveThread()
+            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
+        $conversation?->load(['messages.contact', 'messages.author']);
 
         $oldToken = request()->old('send_token');
         $errors = request()->session()->get('errors');
@@ -229,8 +226,9 @@ class LeadCaseController extends Controller
         $primary = $case->primaryShoot;
         $viewer = $request->user('staff');
 
-        $conversation = $case->activeThread()->with('messages')->first()
-            ?? $case->latestThread()->with('messages')->first();
+        $conversation = $case->visibleActiveThread()
+            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
+        $conversation?->load('messages');
 
         $primaryContact = $case->primaryContact();
         if ($primaryContact !== null && $primaryContact->isDsgvoErased()) {

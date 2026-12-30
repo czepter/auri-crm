@@ -70,6 +70,8 @@ class InboxController extends Controller
 
     public function close(Thread $thread): JsonResponse
     {
+        abort_if($thread->isUnsentOnly(), 404);
+
         $thread->forceFill([
             'closed_message_id' => $thread->workState() === 'erledigt' ? null : $thread->latestMessage?->id,
         ])->save();
@@ -82,6 +84,8 @@ class InboxController extends Controller
         $validated = $request->validate(['thread' => ['required', 'string']]);
 
         $thread = Thread::query()->where('public_id', $validated['thread'])->firstOrFail();
+
+        abort_if($thread->isUnsentOnly(), 404);
 
         $user = EnsureApiTokenScope::userOf($request->user('api'));
 
@@ -134,6 +138,8 @@ class InboxController extends Controller
 
     public function file(Request $request, Thread $thread, AttachThreadToCase $attach): JsonResponse
     {
+        abort_if($thread->isUnsentOnly(), 404);
+
         $validated = $request->validate(['case' => ['required', 'string']]);
 
         $project = ClientCase::query()->where('public_id', $validated['case'])->firstOrFail();

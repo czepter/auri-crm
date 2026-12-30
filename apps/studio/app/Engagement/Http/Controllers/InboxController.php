@@ -236,6 +236,7 @@ class InboxController extends Controller
     public function close(Request $request, Thread $thread): RedirectResponse
     {
         $this->authorizeThread($thread);
+        abort_if($thread->isUnsentOnly(), 404);
 
         // The undo toast reopens explicitly: a toggle would close a message the client sent in between.
         $reopen = $request->boolean('reopen') || $thread->workState() === 'erledigt';
@@ -282,6 +283,7 @@ class InboxController extends Controller
 
         $thread = Thread::query()->where('public_id', $validated['thread'])->firstOrFail();
         $this->authorizeThread($thread);
+        abort_if($thread->isUnsentOnly(), 404);
 
         $activeContacts = $thread->participants()
             ->active()
@@ -334,6 +336,7 @@ class InboxController extends Controller
     public function file(Request $request, Thread $thread, AttachThreadToCase $attach): RedirectResponse
     {
         $this->authorizeThread($thread);
+        abort_if($thread->isUnsentOnly(), 404);
 
         $validated = $request->validate(['project' => ['required', 'string']]);
 

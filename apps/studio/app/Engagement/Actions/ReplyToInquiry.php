@@ -114,12 +114,12 @@ class ReplyToInquiry
                     throw ValidationException::withMessages(['reply' => __('crm.noInquiry')]);
                 }
 
-                $thread = $locked->latestThread()->first();
-
-                $alreadySent = ($sendToken !== null && $thread !== null)
-                    ? $thread->messages()
+                $alreadySent = $sendToken !== null
+                    ? Message::query()
+                        ->whereHas('thread', fn (Builder $q) => $q->where('case_id', $locked->id))
                         ->where('delivery_state', 'sent')
                         ->whereJsonContains('send_tokens', $sendToken)
+                        ->with('thread')
                         ->latest('id')
                         ->first()
                     : null;
@@ -140,15 +140,23 @@ class ReplyToInquiry
                     throw ValidationException::withMessages(['reply' => __('crm.inquiryBooked')]);
                 }
 
-                $latestVisible = $thread?->latestMessage()->first();
-                $incomplete = ($sendToken !== null && $thread !== null)
-                    ? $thread->messages()
+                $incomplete = $sendToken !== null
+                    ? Message::query()
+                        ->whereHas('thread', fn (Builder $q) => $q->where('case_id', $locked->id))
                         ->whereNotNull('author_id')
                         ->whereIn('delivery_state', ['sending', 'failed'])
                         ->whereJsonContains('send_tokens', $sendToken)
+                        ->with('thread')
                         ->latest('id')
                         ->first()
                     : null;
+
+                $thread = $incomplete?->thread
+                    ?? $locked->visibleActiveThread()
+                    ?? $locked->threads()->visible()->reorder('id', 'desc')->first()
+                    ?? $locked->latestThread()->first();
+
+                $latestVisible = $thread?->latestMessage()->first();
 
                 if ($checkExpectedLatestMessage) {
                     $actualLatest = $latestVisible?->public_id;
@@ -209,10 +217,10 @@ class ReplyToInquiry
                             'body' => $body,
                             'delivery_state' => 'sending',
                         ])->save();
+                    }
 
-                        if ($thread->isUnsentOnly()) {
-                            $thread->forceFill(['subject' => $subject])->save();
-                        }
+                    if ($thread->isUnsentOnly()) {
+                        $thread->forceFill(['subject' => $subject])->save();
                     }
 
                     $thread->participants()->firstOrCreate(['user_id' => $actor->id]);
