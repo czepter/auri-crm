@@ -874,19 +874,18 @@ class InvoiceController extends Controller
                     && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable)));
 
         $unpaidFreeItemIds = $unpaidFreeAmount > 0
-            ? $invoice->items
-                ->whereNull('payment_installment_id')
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->filter(fn (int $id) => IssueCreditNote::remainingGrossForItemGroup(
-                    $invoice,
-                    $invoice->creditNotes,
-                    $otherPendingAttempts,
-                    [],
-                    [$id],
-                ) > 0)
-                ->values()
-                ->all()
+            ? IssueCreditNote::filterItemsWithRemainingGross(
+                $invoice,
+                $invoice->items
+                    ->whereNull('payment_installment_id')
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->sort()
+                    ->values()
+                    ->all(),
+                $invoice->creditNotes,
+                $otherPendingAttempts,
+            )
             : [];
         $unpaidFreePositions = $unpaidFreeItemIds !== []
             ? IssueCreditNote::itemIdsToPositions($invoice, $unpaidFreeItemIds)
@@ -907,6 +906,9 @@ class InvoiceController extends Controller
             $ownCreditBlockedMessage = IssueCreditNote::mixedVatBlockedMessage($invoice, $invoice->creditNotes);
         }
 
+        $sanitizedDraft = InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload);
+        $draftState = CreditNoteDraft::resolveState($invoice, $sanitizedDraft, $creditedItemIds);
+
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => $detail,
             'creditable' => $creditable,
@@ -921,7 +923,8 @@ class InvoiceController extends Controller
             'canCreditFullRemainder' => $canCreditFullRemainder,
             'remainderOnly' => $remainderOnly,
             'ownCreditBlockedMessage' => $ownCreditBlockedMessage,
-            'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
+            'draft' => $sanitizedDraft,
+            'draftState' => $draftState,
             'studioName' => StudioSettings::current()->display_name,
             'refundToken' => $pendingAttempt?->request_token
                 ?? $reusableOldToken
@@ -1075,7 +1078,7 @@ class InvoiceController extends Controller
             $amount = $openUnpaid + $refundAmount;
         }
 
-        $issue->preflight(
+        $proposedFigures = $issue->preflight(
             $invoice,
             $amount,
             itemIds: $creditedItemIds,
@@ -1090,6 +1093,7 @@ class InvoiceController extends Controller
             'amount' => $amount,
             'refund_amount' => $refundAmount ?? $amount,
             'credited_item_ids' => $creditedItemIds,
+            'tax_lines' => $proposedFigures?->rates,
             'reason' => $validated['reason'] ?? '',
             'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),

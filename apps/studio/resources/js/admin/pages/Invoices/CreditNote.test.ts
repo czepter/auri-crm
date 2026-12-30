@@ -531,7 +531,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     expect(putSpy.mock.calls[0][1]).toMatchObject({
       credit_free_only: true,
       positions: [2],
-      refund_amount: 0,
+      refund_amount: null,
     })
 
     await new Promise((r) => setTimeout(r, 30))

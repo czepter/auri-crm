@@ -1438,7 +1438,12 @@ final class InvoiceFigures
                 $remainder = self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $amount);
 
                 if ($remainder !== null) {
-                    return $remainder;
+                    $allowedRates = array_column($positionFigures->rates, 'rate');
+                    $remainderRates = array_column($remainder->rates, 'rate');
+
+                    if (array_diff($remainderRates, $allowedRates) === []) {
+                        return $remainder;
+                    }
                 }
             }
 
@@ -1460,6 +1465,117 @@ final class InvoiceFigures
         }
 
         return $full->share($amount);
+    }
+
+    /**
+     * Exact remaining tax base of paid amounts on a cancelled order while
+     * $unpaidFreeGross remains uncredited on $unpaidFreeItemIds: subtracts the
+     * unpaid free items' exact VAT share from the remaining invoice tax buckets
+     * so a scalar cash refund never steals VAT from unpaid free positions.
+     *
+     * @param  Collection<int, CreditNote>  $earlier
+     * @param  list<int>  $unpaidFreeItemIds
+     */
+    public static function paidBaseRemainderForCreditNote(
+        Invoice $invoice,
+        Collection $earlier,
+        int $unpaidFreeGross,
+        array $unpaidFreeItemIds,
+    ): ?self {
+        if ($unpaidFreeGross <= 0 || $unpaidFreeItemIds === []) {
+            return null;
+        }
+
+        if ($earlier->contains(fn (CreditNote $note) => $note->isImported())) {
+            return null;
+        }
+
+        $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
+        $full = self::forInvoice($invoice);
+        $earlierTotal = (int) $earlier->sum('amount');
+        $openGross = $full->gross - $earlierTotal;
+
+        if ($openGross <= $unpaidFreeGross) {
+            return null;
+        }
+
+        $invoiceRemaining = $earlier->isEmpty()
+            ? $full
+            : self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $openGross, strict: count($full->rates) > 1);
+
+        if ($invoiceRemaining === null) {
+            return null;
+        }
+
+        $freeFigures = self::forItems($invoice, $unpaidFreeItemIds);
+        $sameFreeEarlier = $earlier
+            ->filter(function (CreditNote $other) use ($unpaidFreeItemIds): bool {
+                if (! is_array($other->credited_item_ids) || $other->credited_item_ids === []) {
+                    return false;
+                }
+
+                $otherIds = array_values(array_map('intval', $other->credited_item_ids));
+
+                return count(array_intersect($otherIds, $unpaidFreeItemIds)) === count($otherIds);
+            })
+            ->values();
+
+        $freeRemaining = $sameFreeEarlier->isEmpty()
+            ? $freeFigures
+            : self::remainderFromEarlierCreditNotes(
+                $invoice,
+                $freeFigures,
+                $sameFreeEarlier,
+                $freeFigures->gross - (int) $sameFreeEarlier->sum('amount'),
+                strict: count($freeFigures->rates) > 1,
+            );
+
+        if ($freeRemaining === null || $unpaidFreeGross > $freeRemaining->gross) {
+            return null;
+        }
+
+        $reservedFree = $freeRemaining->share($unpaidFreeGross);
+        $byRate = [];
+
+        foreach ($invoiceRemaining->rates as $line) {
+            $r = (int) $line['rate'];
+            $byRate[$r] = ['rate' => $r, 'net' => (int) $line['net'], 'vat' => (int) $line['vat']];
+        }
+
+        foreach ($reservedFree->rates as $line) {
+            $r = (int) $line['rate'];
+            $byRate[$r] ??= ['rate' => $r, 'net' => 0, 'vat' => 0];
+            $byRate[$r]['net'] -= (int) $line['net'];
+            $byRate[$r]['vat'] -= (int) $line['vat'];
+
+            if ($byRate[$r]['net'] < 0 || $byRate[$r]['vat'] < 0) {
+                return null;
+            }
+        }
+
+        $rates = collect($byRate)
+            ->filter(fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0)
+            ->sortByDesc('net')
+            ->values()
+            ->all();
+
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+        $expectedPaidGross = $invoiceRemaining->gross - $unpaidFreeGross;
+
+        if (($net + $vat) !== $expectedPaidGross || $rates === []) {
+            return null;
+        }
+
+        return new self(
+            $expectedPaidGross,
+            $net,
+            $vat,
+            count($rates) === 1 ? $rates[0]['rate'] : $full->rate,
+            $full->smallBusiness ? $full->vatNote : null,
+            $rates,
+            $full->smallBusiness,
+        );
     }
 
     /**
