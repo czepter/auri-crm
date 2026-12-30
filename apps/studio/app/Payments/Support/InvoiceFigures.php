@@ -298,8 +298,6 @@ final class InvoiceFigures
 
         $lines = [];
 
-        $pickedGross = (int) $picked->sum(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0));
-
         if ($free->isNotEmpty()) {
             $quoteItems = $free->map(fn (InvoiceItem $item) => $item->asQuoteItem());
             $net = Quote::computeTotals($quoteItems, $discountType, $discountValue)['net'];

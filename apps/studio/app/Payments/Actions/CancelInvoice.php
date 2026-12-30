@@ -10,6 +10,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoicePaymentRule;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
@@ -48,7 +49,7 @@ class CancelInvoice
         }
 
         if ($invoice->paidAmount() > 0) {
-            throw ValidationException::withMessages(['kind' => __('payments.cancelPaidRefused')]);
+            throw ValidationException::withMessages(['kind' => self::paidRefusedMessage($invoice)]);
         }
 
         return DB::transaction(function () use ($invoice, $kind, $reason, $actor) {
@@ -76,7 +77,9 @@ class CancelInvoice
             }
 
             if ($installments->sum('paid_amount') > 0) {
-                throw ValidationException::withMessages(['kind' => __('payments.cancelPaidRefused')]);
+                $locked->setRelation('installments', $installments);
+
+                throw ValidationException::withMessages(['kind' => self::paidRefusedMessage($locked)]);
             }
 
             $paidRates = $installments->filter(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid);
@@ -114,6 +117,16 @@ class CancelInvoice
 
             return $locked;
         }, 3);
+    }
+
+    private static function paidRefusedMessage(Invoice $invoice): string
+    {
+        $invoice->loadMissing(['items.installment', 'installments.plan.case']);
+        $figures = InvoiceFigures::forInvoice($invoice);
+
+        return count($figures->rates) > 1 && $invoice->paidAmount() < $figures->gross
+            ? __('payments.cancelMixedVatPartialPaidOutsideAuri')
+            : __('payments.cancelPaidRefused');
     }
 
     private function retire(PaymentInstallment $installment, CancellationKind $kind): void

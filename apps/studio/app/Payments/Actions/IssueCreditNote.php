@@ -362,15 +362,13 @@ class IssueCreditNote
         if ($settlementKey === null && $hasMixedVat) {
             if ($normalizedItemIds !== null) {
                 throw ValidationException::withMessages([
-                    'positions' => __('payments.creditNoteMixedVatFullOnly'),
+                    'positions' => self::mixedVatBlockedMessage($invoice, $existingCreditNotes),
                 ]);
             }
 
             if (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($invoice, $existingCreditNotes)) {
                 throw ValidationException::withMessages([
-                    'amount' => self::hasSettledPlanRetention($invoice, $existingCreditNotes)
-                        ? __('payments.creditNoteItemAlreadyCredited')
-                        : __('payments.creditNoteMixedVatFullOnly'),
+                    'amount' => self::mixedVatBlockedMessage($invoice, $existingCreditNotes),
                 ]);
             }
         } elseif ($hasMixedVat) {
@@ -470,6 +468,141 @@ class IssueCreditNote
         return $invoice->isImported()
             ? __('payments.creditNoteImportedPaperBlocksOwnImported')
             : __('payments.creditNoteImportedPaperBlocksOwn');
+    }
+
+    /**
+     * @param  Collection<int, CreditNote>  $existingCreditNotes
+     */
+    public static function mixedVatBlockedMessage(Invoice $invoice, Collection $existingCreditNotes): string
+    {
+        $figures = InvoiceFigures::forInvoice($invoice);
+
+        if ($invoice->paidAmount() < $figures->gross) {
+            return __('payments.creditNoteMixedVatPartialPaidOutsideAuri');
+        }
+
+        if (self::hasSettledPlanRetention($invoice, $existingCreditNotes)) {
+            return __('payments.creditNoteItemAlreadyCredited');
+        }
+
+        return __('payments.creditNoteMixedVatFullOnly');
+    }
+
+    /**
+     * Reconciles every pending refund attempt on $invoice against Stripe under the
+     * invoice's advisory lock (used by SettlePaymentPlan before preflight so dead
+     * 0-EUR transport failures never permanently block keep or a changed Einbehalt
+     * while already-refunded amounts are finalized into CreditNote records).
+     */
+    public function reconcilePending(Invoice $invoice): void
+    {
+        if (! CreditNoteRefundAttempt::query()->where('invoice_id', $invoice->id)->where('status', 'pending')->exists()) {
+            return;
+        }
+
+        $template = DocumentTemplate::query()
+            ->current()
+            ->ofType(DocumentTemplateType::CreditNote)
+            ->orderBy('id')
+            ->first();
+
+        DB::selectOne('select pg_advisory_lock(?, ?)', [self::ADVISORY_LOCK_NAMESPACE, $invoice->id]);
+
+        try {
+            $pendingAttempts = CreditNoteRefundAttempt::query()
+                ->where('invoice_id', $invoice->id)
+                ->where('status', 'pending')
+                ->orderBy('id')
+                ->get();
+
+            if ($pendingAttempts->isEmpty()) {
+                return;
+            }
+
+            /** @var array<string, StripeClient> $clients */
+            $clients = [];
+
+            foreach ($pendingAttempts as $pending) {
+                $steps = $pending->steps ?? [];
+                $stepsChanged = false;
+
+                foreach ($steps as $index => $step) {
+                    if (($step['status'] ?? 'pending') === 'succeeded' && filled($step['stripe_refund_id'] ?? null)) {
+                        continue;
+                    }
+
+                    $client = $this->stripeClientForStep($step, $clients);
+                    $existingRefundId = $this->findExistingStripeRefund($client, $step['payment_intent_id'], $step['step_key']);
+
+                    if ($existingRefundId !== null) {
+                        $steps[$index]['status'] = 'succeeded';
+                        $steps[$index]['stripe_refund_id'] = $existingRefundId;
+                        $stepsChanged = true;
+                    }
+                }
+
+                if ($stepsChanged) {
+                    $pending->forceFill(['steps' => $steps])->save();
+                }
+
+                $succeededSteps = array_values(array_filter(
+                    $steps,
+                    fn (array $row): bool => ($row['status'] ?? 'pending') === 'succeeded' && filled($row['stripe_refund_id'] ?? null),
+                ));
+
+                if ($succeededSteps === []) {
+                    $pending->delete();
+
+                    continue;
+                }
+
+                $hasPendingSteps = count($succeededSteps) < count($steps);
+                $isSettle = str_starts_with($pending->request_token, 'settle:');
+
+                if (! $hasPendingSteps) {
+                    $this->finalizeAttempt(
+                        $invoice,
+                        $pending,
+                        $steps,
+                        (int) $pending->amount,
+                        $isSettle ? __('payments.settleCreditReason') : __('payments.creditNoteReconciledReason'),
+                        actor: null,
+                        issuedOn: null,
+                        intro: null,
+                        outro: null,
+                        template: $template,
+                        settlementKey: $isSettle ? $pending->request_token : null,
+                        hasStripe: true,
+                        creditedItemIds: $pending->credited_item_ids,
+                    );
+
+                    continue;
+                }
+
+                $succeededAmount = array_sum(array_map(fn (array $row): int => (int) $row['amount'], $succeededSteps));
+                $partialItemIds = $isSettle && is_array($pending->credited_item_ids) && count($pending->credited_item_ids) === 1
+                    ? array_values(array_map('intval', $pending->credited_item_ids))
+                    : null;
+
+                $this->finalizeAttempt(
+                    $invoice,
+                    $pending,
+                    $succeededSteps,
+                    $succeededAmount,
+                    $isSettle ? __('payments.settleCreditReason') : __('payments.creditNoteReconciledReason'),
+                    actor: null,
+                    issuedOn: null,
+                    intro: null,
+                    outro: null,
+                    template: $template,
+                    settlementKey: $isSettle ? $pending->request_token : null,
+                    hasStripe: true,
+                    creditedItemIds: $partialItemIds,
+                );
+            }
+        } finally {
+            DB::selectOne('select pg_advisory_unlock(?, ?)', [self::ADVISORY_LOCK_NAMESPACE, $invoice->id]);
+        }
     }
 
     /**
@@ -575,6 +708,7 @@ class IssueCreditNote
             $settlementKey,
             $refundInstallment,
             $itemIds,
+            $skipStripeRefund,
         );
 
         if ($reconciledMatch !== null) {
@@ -587,6 +721,7 @@ class IssueCreditNote
             'isRetry' => $isRetry,
             'hasStripe' => $hasStripe,
             'createdNow' => $createdNow,
+            'skipRemainingStripe' => $skipRemainingStripe,
         ] = DB::transaction(function () use (
             $invoice,
             $amount,
@@ -619,6 +754,7 @@ class IssueCreditNote
                         'isRetry' => false,
                         'hasStripe' => false,
                         'createdNow' => false,
+                        'skipRemainingStripe' => false,
                     ];
                 }
             }
@@ -650,6 +786,7 @@ class IssueCreditNote
                             'isRetry' => false,
                             'hasStripe' => false,
                             'createdNow' => false,
+                            'skipRemainingStripe' => false,
                         ];
                     }
                 }
@@ -660,6 +797,7 @@ class IssueCreditNote
                     'isRetry' => true,
                     'hasStripe' => true,
                     'createdNow' => false,
+                    'skipRemainingStripe' => $skipStripeRefund,
                 ];
             }
 
@@ -705,15 +843,13 @@ class IssueCreditNote
             if ($settlementKey === null && $hasMixedVat) {
                 if ($itemIds !== null) {
                     throw ValidationException::withMessages([
-                        'positions' => __('payments.creditNoteMixedVatFullOnly'),
+                        'positions' => self::mixedVatBlockedMessage($locked, $existingCreditNotes),
                     ]);
                 }
 
                 if (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($locked, $existingCreditNotes)) {
                     throw ValidationException::withMessages([
-                        'amount' => self::hasSettledPlanRetention($locked, $existingCreditNotes)
-                            ? __('payments.creditNoteItemAlreadyCredited')
-                            : __('payments.creditNoteMixedVatFullOnly'),
+                        'amount' => self::mixedVatBlockedMessage($locked, $existingCreditNotes),
                     ]);
                 }
             } elseif ($hasMixedVat) {
@@ -827,6 +963,7 @@ class IssueCreditNote
                     'isRetry' => false,
                     'hasStripe' => $hasStripe,
                     'createdNow' => true,
+                    'skipRemainingStripe' => false,
                 ];
             }
 
@@ -852,6 +989,7 @@ class IssueCreditNote
                 'isRetry' => false,
                 'hasStripe' => true,
                 'createdNow' => false,
+                'skipRemainingStripe' => false,
             ];
         }, 3);
 
@@ -861,6 +999,33 @@ class IssueCreditNote
             }
 
             return $completedNote;
+        }
+
+        if ($skipRemainingStripe) {
+            $allSteps = $attempt->steps ?? [];
+            $succeededSteps = array_values(array_filter(
+                $allSteps,
+                fn (array $row): bool => ($row['status'] ?? 'pending') === 'succeeded' && filled($row['stripe_refund_id'] ?? null),
+            ));
+            $hasSkippedSteps = count($succeededSteps) < count($allSteps);
+
+            return $this->finalizeAttempt(
+                $invoice,
+                $attempt,
+                $succeededSteps,
+                $amount,
+                $reason,
+                $actor,
+                $issuedOn,
+                $intro,
+                $outro,
+                $template,
+                $settlementKey,
+                $hasStripe,
+                creditedItemIds: $itemIds,
+                plannedTaxLines: $plannedTaxLines,
+                stripeRefundSkipped: $hasSkippedSteps,
+            );
         }
 
         // Phase 2: Stripe calls run OUTSIDE any DB transaction so each confirmed
@@ -950,6 +1115,7 @@ class IssueCreditNote
         ?string $settlementKey,
         ?PaymentInstallment $refundInstallment,
         ?array $itemIds,
+        bool $skipStripeRefund = false,
     ): ?CreditNote {
         $pendingAttempts = CreditNoteRefundAttempt::query()
             ->where('invoice_id', $invoice->id)
@@ -966,6 +1132,19 @@ class IssueCreditNote
         $matchedNote = null;
 
         foreach ($pendingAttempts as $pending) {
+            $sameToken = $pending->request_token === $requestToken;
+            $sameRequest = $sameToken
+                && (int) $pending->amount === $amount
+                && $pending->refund_installment_id === $refundInstallment?->id
+                && self::sameItemSelection($pending->credited_item_ids, $itemIds);
+
+            // When resuming the exact same attempt with without_stripe_refund = true,
+            // never call Stripe: Phase 1 finalizes the already-succeeded steps and
+            // marks the remaining balance as skipped.
+            if ($sameRequest && $skipStripeRefund) {
+                continue;
+            }
+
             $steps = $pending->steps ?? [];
             $stepsChanged = false;
 
@@ -994,11 +1173,6 @@ class IssueCreditNote
                 fn (array $row): bool => ($row['status'] ?? 'pending') === 'succeeded' && filled($row['stripe_refund_id'] ?? null),
             ));
             $hasPendingSteps = count($succeededSteps) < count($steps);
-            $sameToken = $pending->request_token === $requestToken;
-            $sameRequest = $sameToken
-                && (int) $pending->amount === $amount
-                && $pending->refund_installment_id === $refundInstallment?->id
-                && self::sameItemSelection($pending->credited_item_ids, $itemIds);
 
             if ($succeededSteps === []) {
                 $pending->delete();
@@ -1110,6 +1284,7 @@ class IssueCreditNote
         bool $hasStripe,
         ?array $creditedItemIds = null,
         ?array $plannedTaxLines = null,
+        bool $stripeRefundSkipped = false,
     ): CreditNote {
         for ($try = 1; ; $try++) {
             try {
@@ -1128,6 +1303,7 @@ class IssueCreditNote
                     $hasStripe,
                     $creditedItemIds,
                     $plannedTaxLines,
+                    $stripeRefundSkipped,
                 ): array {
                     if ($invoice->case_id !== null) {
                         ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
@@ -1170,6 +1346,7 @@ class IssueCreditNote
                         refundIds: $ids,
                         refundedAmount: $refunded,
                         hasStripe: $hasStripe,
+                        stripeRefundSkipped: $stripeRefundSkipped,
                         creditedItemIds: $creditedItemIds,
                         plannedTaxLines: $plannedTaxLines,
                     );

@@ -665,18 +665,20 @@ it('N-03: SettlePaymentPlan preflight fails before any Stripe refund or document
         ]],
     ]);
 
+    // Stripe reconciliation fails (unverifiable pending attempt) -> MUST fail BEFORE sr1 calls POST /v1/refunds
     $fake = new FakeStripeHttpClient([
-        ['status' => 200, 'body' => ['id' => 're_n03_must_not_run', 'object' => 'refund', 'amount' => 50_000, 'status' => 'succeeded']],
+        ['status' => 500, 'body' => ['error' => ['type' => 'api_error', 'message' => 'Stripe temporarily unavailable']]],
     ]);
     ApiRequestor::setHttpClient($fake);
 
-    // Retry with mismatched amount (50_000 instead of 30_000 on sr2) MUST fail in preflight BEFORE sr1 calls Stripe
+    // Retry with mismatched amount (50_000 instead of 30_000 on sr2) MUST fail BEFORE sr1 refunds at Stripe
     expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [
         $sr1->public_id => ['action' => 'credit', 'amount' => 50_000],
         $sr2->public_id => ['action' => 'credit', 'amount' => 50_000],
     ], $admin))->toThrow(ValidationException::class);
 
-    expect($fake->requests)->toBeEmpty()
+    $refundPosts = array_values(array_filter($fake->requests, fn (array $req) => $req['method'] === 'post'));
+    expect($refundPosts)->toBeEmpty()
         ->and(CreditNote::query()->count())->toBe(0)
         ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe(0)
         ->and($plan->fresh()->isSettled())->toBeFalse();
@@ -3076,6 +3078,18 @@ it('W-03 (Fund 3): creditNotePreview uses the same preflight validation as Issue
         ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('amount');
+
+    // 5. Single-VAT invoice after partial scalar credit: position gross > remaining open balance -> 422 on amount
+    app(IssueCreditNote::class)($healthy->fresh(), 15_000, 'Teilgutschrift', $admin);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$healthy->public_id}/gutschrift/vorschau", [
+            'positions' => [1],
+            'amount' => 11_900,
+            'reason' => 'Über offenem Rest',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
 });
 
 it('W-04 (Fund 4 & v0.27.2 settlement_key): hasSettledPlanRetention matches by settlement_key so 100%-credited rates are not blocked while v0.27.2 partial retentions are blocked', function () {
@@ -3720,9 +3734,8 @@ it('X-F04: Stripe transport error leaves pending attempt without 500, SettlePaym
     expect($plan->fresh()->isSettled())->toBeFalse();
 
     // Way out (no permanent deadlock): resuming with credit (10_000) reconciles Step 2 against Stripe,
-    // refunds ONLY Step 2 (4_000), creates the CreditNote with both refund IDs, and closes the plan
+    // documents Step 1 (6_000), refunds ONLY Step 2 (4_000), and closes the plan without double refund
     $resumeFake = new FakeStripeHttpClient([
-        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
         ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
         ['status' => 200, 'body' => ['id' => 're_f04_step2', 'object' => 'refund', 'amount' => 4_000, 'status' => 'succeeded']],
     ]);
@@ -3732,10 +3745,10 @@ it('X-F04: Stripe transport error leaves pending attempt without 500, SettlePaym
         $r1->public_id => ['action' => 'credit', 'amount' => 10_000],
     ], $admin);
 
-    $note = CreditNote::query()->where('invoice_id', $inv->id)->sole();
+    $notes = CreditNote::query()->where('invoice_id', $inv->id)->orderBy('id')->get();
     expect($settled->isSettled())->toBeTrue()
-        ->and((int) $note->amount)->toBe(10_000)
-        ->and($note->stripe_refund_id)->toBe('re_f04_step1,re_f04_step2')
+        ->and((int) $notes->sum('amount'))->toBe(10_000)
+        ->and($notes->pluck('stripe_refund_id')->all())->toBe(['re_f04_step1', 're_f04_step2'])
         ->and($attempt->fresh()->status)->toBe('completed');
 });
 

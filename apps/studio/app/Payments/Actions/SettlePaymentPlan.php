@@ -75,6 +75,7 @@ class SettlePaymentPlan
 
                 $installments = $plan->installments()->with(['invoice.creditNotes', 'invoice.items.installment', 'stripeCheckoutSessions', 'stripeCheckoutSettlements'])->orderBy('sort_order')->get();
                 $this->refuseUndatedTicks($installments);
+                $this->reconcilePendingRefunds($installments);
                 $plannedTaxLines = $this->validateCredits($plan, $installments, $decisions);
 
                 foreach ($installments as $installment) {
@@ -163,6 +164,28 @@ class SettlePaymentPlan
     }
 
     /**
+     * Reconciles any pending CreditNoteRefundAttempt on plan invoices against
+     * Stripe before validation so 0-EUR transport failures never permanently
+     * block keep or a changed Einbehalt while already-refunded money is booked.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    private function reconcilePendingRefunds(Collection $installments): void
+    {
+        $invoices = $installments->pluck('invoice')->filter()->unique('id');
+
+        foreach ($invoices as $invoice) {
+            $this->issueCreditNote->reconcilePending($invoice);
+            $invoice->unsetRelation('creditNotes');
+            $invoice->load(['creditNotes', 'installments.stripeCheckoutSettlements']);
+        }
+
+        foreach ($installments as $installment) {
+            $installment->load('stripeCheckoutSettlements');
+        }
+    }
+
+    /**
      * Plans and validates every credit note sequentially (each sees the tax splits
      * planned for earlier installments on the same invoice) BEFORE any Stripe call.
      *
@@ -186,6 +209,14 @@ class SettlePaymentPlan
             $decision = $decisions[$installment->public_id] ?? [];
 
             if (($decision['action'] ?? 'keep') !== 'credit') {
+                $already = (int) $this->settlementCreditNotes($plan, $installment)->sum('amount');
+
+                if ($already > 0) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.settleAlreadyExceedsAmount', ['refunded' => $already / 100]),
+                    ]);
+                }
+
                 continue;
             }
 

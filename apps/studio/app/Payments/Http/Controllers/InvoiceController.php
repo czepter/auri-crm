@@ -910,9 +910,7 @@ class InvoiceController extends Controller
             && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
             $ownCreditBlockedMessage = IssueCreditNote::remainderTaxUnclearMessage($invoice);
         } elseif ($hasMixedVat && ! $canCreditFullRemainder) {
-            $ownCreditBlockedMessage = $hasSettledRetention
-                ? __('payments.creditNoteItemAlreadyCredited')
-                : __('payments.creditNoteMixedVatFullOnly');
+            $ownCreditBlockedMessage = IssueCreditNote::mixedVatBlockedMessage($invoice, $invoice->creditNotes);
         }
 
         return Inertia::render('Invoices/CreditNote', [

@@ -158,21 +158,32 @@ it('M-01: reconciles invoice discount and cent rounding across disjoint partial 
 
     [$itemA, $itemB, $itemC] = $invoice->items->sortBy('sort_order')->values()->all();
 
+    // Invoice tax_lines: 19 % net 29903 / vat 5682 / gross 35585 -> C: 9967/1894/11861, A+B: 19936/3788/23724.
     $noteC = app(IssueCreditNote::class)($invoice->fresh(), null, 'Objektiv zurück', $admin, itemIds: [$itemC->id]);
-    expect($noteC->credited_item_ids)->toBe([$itemC->id]);
+    expect((int) $noteC->amount)->toBe(11_861)
+        ->and($noteC->credited_item_ids)->toBe([$itemC->id]);
 
     $noteAB = app(IssueCreditNote::class)($invoice->fresh(), null, 'Kameras zurück', $admin, itemIds: [$itemB->id, $itemA->id]);
-    expect($noteAB->credited_item_ids)->toBe([$itemA->id, $itemB->id]);
+    expect((int) $noteAB->amount)->toBe(23_724)
+        ->and($noteAB->credited_item_ids)->toBe([$itemA->id, $itemB->id]);
 
     expect((int) $noteC->amount + (int) $noteAB->amount)->toBe($invoice->amount());
 
     $htmlC = app(RenderInvoicePdf::class)->forCreditNote($noteC->fresh(['invoice.items', 'invoice.installments', 'invoice.contact']));
     expect($htmlC)->toContain('Objektiv C')
-        ->and($htmlC)->not->toContain('Kamera A');
+        ->and($htmlC)->not->toContain('Kamera A')
+        ->and($htmlC)->toContain('99,67')
+        ->and($htmlC)->toContain('18,94')
+        ->and($htmlC)->toContain('118,61')
+        ->and($htmlC)->toContain('19 %');
 
     $htmlAB = app(RenderInvoicePdf::class)->forCreditNote($noteAB->fresh(['invoice.items', 'invoice.installments', 'invoice.contact']));
     expect($htmlAB)->toContain('Kamera A, Kamera B')
-        ->and($htmlAB)->not->toContain('Objektiv C');
+        ->and($htmlAB)->not->toContain('Objektiv C')
+        ->and($htmlAB)->toContain('199,36')
+        ->and($htmlAB)->toContain('37,88')
+        ->and($htmlAB)->toContain('237,24')
+        ->and($htmlAB)->toContain('19 %');
 });
 
 it('M-01: rejects invalid, duplicate, already-credited item_ids and amount mismatches before creating a note or calling Stripe', function () {
