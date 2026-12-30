@@ -281,8 +281,8 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
                 </li>
               </ul>
 
-              <div v-if="live && ((row.refundable ?? Math.max(0, row.paidAmount - row.credited)) > 0 || creditable)" class="mt-4 flex flex-wrap gap-2">
-                <Button v-if="(row.refundable ?? Math.max(0, row.paidAmount - row.credited)) > 0" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
+              <div v-if="live && (row.canIssueCreditNote || creditable)" class="mt-4 flex flex-wrap gap-2">
+                <Button v-if="row.canIssueCreditNote" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
                 <Button v-if="creditable" variant="outline" type="button" @click="importCreditNote()">{{ $t('creditNoteImport.title') }}</Button>
               </div>
             </template>

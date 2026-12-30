@@ -1152,6 +1152,7 @@ automationPausedAt: string | null,
 secondReminderDraftPending: boolean,
 refunded: number,
 refundable: number,
+canIssueCreditNote?: boolean,
 };
 export type PaymentInstallmentData = {
 id: string,
@@ -1223,6 +1224,10 @@ acceptedQuotes: {
 id: string,
 number: string | null,
 gross: number,
+}[],
+openFreeInvoices?: {
+invoiceNumber: string,
+amount: number,
 }[],
 };
 export type PortalInstallmentData = {
@@ -1299,6 +1304,10 @@ acceptedQuotes: {
 id: string,
 number: string | null,
 gross: number,
+}[],
+openFreeInvoices?: {
+invoiceNumber: string,
+amount: number,
 }[],
 };
 export type QuoteOfferData = {

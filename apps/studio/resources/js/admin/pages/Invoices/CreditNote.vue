@@ -25,6 +25,8 @@ const props = defineProps<{
   creditable: number
   isOrderCancelled?: boolean
   unpaidPartialAmount?: number
+  unpaidFreeAmount?: number
+  unpaidFreePositions?: number[] | null
   stripeRefundable?: number
   creditedPositions?: number[]
   pendingPositions?: number[] | null
@@ -40,6 +42,9 @@ const props = defineProps<{
 const row = computed(() => props.invoice.row)
 const cancelledMode = computed(() => Boolean(props.isOrderCancelled))
 const unpaidPartial = computed(() => cancelledMode.value ? (props.unpaidPartialAmount ?? 0) : 0)
+const unpaidFree = computed(() => (cancelledMode.value && unpaidPartial.value === 0 ? (props.unpaidFreeAmount ?? 0) : 0))
+const creditFreeOnly = ref(unpaidFree.value > 0)
+const freeOnlyActive = computed(() => unpaidFree.value > 0 && (props.creditable <= 0 || creditFreeOnly.value))
 const refundInput = ref(centsToEuros(props.draft?.refund_amount ?? props.creditable))
 const refundCents = computed(() => {
   const parsed = eurosToCents(refundInput.value)
@@ -74,6 +79,9 @@ const selectedPositions = computed(() =>
     .map(({ pos }) => pos),
 )
 const amount = computed(() => {
+  if (freeOnlyActive.value) {
+    return unpaidFree.value
+  }
   if (cancelledMode.value) {
     return unpaidPartial.value + Math.max(0, refundCents.value ?? 0)
   }
@@ -84,15 +92,19 @@ const amount = computed(() => {
         0,
       )
 })
-const effectiveRefundAmount = computed(() => (cancelledMode.value ? Math.max(0, refundCents.value ?? 0) : amount.value))
+const effectiveRefundAmount = computed(() => {
+  if (freeOnlyActive.value) return 0
+  return cancelledMode.value ? Math.max(0, refundCents.value ?? 0) : amount.value
+})
 const over = computed(() => {
+  if (freeOnlyActive.value) return false
   if (cancelledMode.value) {
     return refundCents.value !== null && refundCents.value > props.creditable
   }
   return !creditFullRemainder.value && amount.value > props.creditable
 })
 const invalidCancelledRefund = computed(() =>
-  cancelledMode.value && (refundCents.value === null || refundCents.value < (unpaidPartial.value > 0 ? 0 : 1)),
+  cancelledMode.value && !freeOnlyActive.value && (refundCents.value === null || refundCents.value < (unpaidPartial.value > 0 ? 0 : 1)),
 )
 const cannotSubmit = computed(() =>
   form.processing
@@ -119,9 +131,14 @@ const stripeRefundAmount = computed(() =>
     : null,
 )
 const payload = computed(() => ({
-  ...(cancelledMode.value
-    ? { refund_amount: refundCents.value ?? 0 }
-    : (creditFullRemainder.value ? {} : { positions: selectedPositions.value })),
+  ...(freeOnlyActive.value
+    ? {
+        ...(props.unpaidFreePositions?.length ? { positions: props.unpaidFreePositions } : {}),
+        refund_amount: 0,
+      }
+    : (cancelledMode.value
+        ? { refund_amount: refundCents.value ?? 0 }
+        : (creditFullRemainder.value ? {} : { positions: selectedPositions.value }))),
   amount: amount.value,
   issued_on: form.issued_on || null,
   reason: form.reason,
@@ -245,15 +262,24 @@ function saveDraft() {
           </label>
 
           <div v-if="cancelledMode" class="grid gap-2">
-            <p v-if="unpaidPartial > 0" class="m-0 text-small text-ink-2 tabular-nums">
-              {{ $t('creditNoteBuilder.unpaidCancelledNote', { amount: formatEuros(unpaidPartial) }) }}
+            <label v-if="unpaidFree > 0 && creditable > 0" class="flex items-center gap-2">
+              <Checkbox v-model="creditFreeOnly" />
+              {{ $t('creditNoteBuilder.creditUnpaidFreeOnly', { amount: formatEuros(unpaidFree) }) }}
+            </label>
+            <p v-else-if="unpaidFree > 0" class="m-0 text-small text-ink-2 tabular-nums">
+              {{ $t('creditNoteBuilder.unpaidFreeOnlyNote', { amount: formatEuros(unpaidFree) }) }}
             </p>
-            <Field :label="$t('creditNoteBuilder.refundAmount')" :error="errors.refund_amount">
-              <InputGroup class="w-[180px]">
-                <InputGroupInput v-model="refundInput" class="tabular-nums" type="text" inputmode="decimal" required />
-                <InputGroupAddon align="inline-end">€</InputGroupAddon>
-              </InputGroup>
-            </Field>
+            <template v-if="!freeOnlyActive">
+              <p v-if="unpaidPartial > 0" class="m-0 text-small text-ink-2 tabular-nums">
+                {{ $t('creditNoteBuilder.unpaidCancelledNote', { amount: formatEuros(unpaidPartial) }) }}
+              </p>
+              <Field :label="$t('creditNoteBuilder.refundAmount')" :error="errors.refund_amount">
+                <InputGroup class="w-[180px]">
+                  <InputGroupInput v-model="refundInput" class="tabular-nums" type="text" inputmode="decimal" required />
+                  <InputGroupAddon align="inline-end">€</InputGroupAddon>
+                </InputGroup>
+              </Field>
+            </template>
           </div>
 
           <div class="flex items-start gap-8 max-[640px]:flex-col max-[640px]:gap-4">

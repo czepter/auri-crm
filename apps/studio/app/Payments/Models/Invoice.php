@@ -197,6 +197,32 @@ class Invoice extends Model
             ->sum(fn (PaymentInstallment $row) => $row->remaining());
     }
 
+    /** Unpaid remainder across open free-position installments (outside any payment plan) on this invoice. */
+    public function openFreeUnpaidAmount(): int
+    {
+        $this->loadMissing(['installments', 'creditNotes', 'items']);
+
+        return (int) $this->installments
+            ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id === null
+                && ! $row->isCancelled()
+                && $row->remaining() > 0)
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+    }
+
+    public function canIssueCreditNote(): bool
+    {
+        if ($this->isCancelled() || $this->paidAmount() <= 0) {
+            return false;
+        }
+
+        if ($this->refundableAmount() > 0) {
+            return true;
+        }
+
+        return $this->isOrderCancelled()
+            && ($this->openPartialPlanUnpaidAmount() > 0 || $this->openFreeUnpaidAmount() > 0);
+    }
+
     public function isPaid(): bool
     {
         $live = $this->installments->reject->isCancelled();

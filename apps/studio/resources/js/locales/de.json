@@ -910,6 +910,8 @@
     "creditFullRemainder": "Offenen Restbetrag gutschreiben ({amount})",
     "refundAmount": "Erstattung",
     "unpaidCancelledNote": "Offener Anteil entfällt: {amount}",
+    "creditUnpaidFreeOnly": "Offene freie Position gutschreiben ({amount}, ohne Erstattung)",
+    "unpaidFreeOnlyNote": "Offene freie Position entfällt: {amount} (ohne Erstattung)",
     "stripeRefundCap": "Stripe erstattet {amount}",
     "exceeds": "Höchstens {amount} — nur ganze Positionen",
     "exceedsRefund": "Höchstens {amount}"
@@ -1946,6 +1948,7 @@
     "settleVoid": "Storno",
     "settlePartialVoidNote": "Offener Anteil ({amount}) wird storniert.",
     "settlePartialWaiveNote": "Offener Anteil ({amount}) wird gestrichen.",
+    "settleOpenFreeInvoiceNote": "Rechnung {number}: {amount} ohne Zahlungsplan bleibt offen.",
     "invoice": "Rechnung",
     "invoiceDate": "Rechnungsdatum",
     "invoiceAmount": "Betrag",

@@ -13,6 +13,7 @@ use App\Payments\Support\InvoiceMailRecipient;
 use App\Payments\Support\InvoicePaymentRule;
 use Carbon\CarbonImmutable;
 use Spatie\LaravelData\Data;
+use Spatie\TypeScriptTransformer\Attributes\Optional;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 /** #480: one invoice as a line on /rechnungen. */
@@ -70,6 +71,8 @@ class InvoiceRowData extends Data
         public bool $secondReminderDraftPending = false,
         public int $refunded = 0,
         public int $refundable = 0,
+        #[Optional]
+        public bool $canIssueCreditNote = false,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -180,6 +183,7 @@ class InvoiceRowData extends Data
             secondReminderDraftPending: $reminderRate?->hasPendingSecondReminderDraft() ?? false,
             refunded: $invoice->refundedAmount(),
             refundable: $invoice->refundableAmount(),
+            canIssueCreditNote: $invoice->canIssueCreditNote(),
         );
     }
 }

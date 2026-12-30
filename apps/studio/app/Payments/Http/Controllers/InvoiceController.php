@@ -840,9 +840,10 @@ class InvoiceController extends Controller
         $invoice->loadMissing(['case.primaryShoot', 'installments.plan', 'items.installment', 'creditNotes']);
         $isOrderCancelled = $invoice->isOrderCancelled();
         $unpaidPartialAmount = $isOrderCancelled ? $invoice->openPartialPlanUnpaidAmount() : 0;
+        $unpaidFreeAmount = $isOrderCancelled ? $invoice->openFreeUnpaidAmount() : 0;
         $creditable = $invoice->refundableAmount();
 
-        abort_if($invoice->isCancelled() || $invoice->paidAmount() <= 0 || ($creditable <= 0 && $unpaidPartialAmount <= 0), 404);
+        abort_unless($invoice->canIssueCreditNote(), 404);
 
         $pendingAttempt = CreditNoteRefundAttempt::query()
             ->where('invoice_id', $invoice->id)
@@ -903,7 +904,7 @@ class InvoiceController extends Controller
         $hasSettledRetention = ! $isOrderCancelled && $hasMixedVat && IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes);
 
         $canCreditFullRemainder = $isOrderCancelled
-            ? ($creditable > 0 || $unpaidPartialAmount > 0)
+            ? ($creditable > 0 || $unpaidPartialAmount > 0 || $unpaidFreeAmount > 0)
             : ($hasMixedVat
                 ? ($creditable > 0 && $invoice->paidAmount() === $detail->gross && ! $hasSettledRetention)
                 : ($invoice->creditNotes->isNotEmpty()
@@ -911,13 +912,26 @@ class InvoiceController extends Controller
                     && $invoice->paidAmount() === $detail->gross
                     && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable)));
 
+        $unpaidFreeItemIds = $unpaidFreeAmount > 0 && ! ($hasMixedVat && $unallocatedCreditAmount > 0)
+            ? $invoice->items
+                ->whereNull('payment_installment_id')
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->reject(fn (int $id) => in_array($id, $creditedItemIds, true))
+                ->values()
+                ->all()
+            : [];
+        $unpaidFreePositions = $unpaidFreeItemIds !== []
+            ? IssueCreditNote::itemIdsToPositions($invoice, $unpaidFreeItemIds)
+            : null;
+
         $ownCreditBlockedMessage = null;
 
         if ($hasImportedCreditNote) {
             $ownCreditBlockedMessage = IssueCreditNote::importedPaperBlocksOwnMessage($invoice);
         } elseif (! $isOrderCancelled && IssueCreditNote::hasOpenPartialPlanRate($invoice, $invoice->installments)) {
             $ownCreditBlockedMessage = __('payments.creditNotePartialPlanRateBlocked');
-        } elseif ($isOrderCancelled && $unpaidPartialAmount > 0 && $invoice->installments->count() > 1) {
+        } elseif ($isOrderCancelled && IssueCreditNote::combiRequiresPlanSettlement($invoice, $invoice->installments)) {
             $ownCreditBlockedMessage = __('payments.creditNoteCombiUseSettlePlan');
         } elseif ($hasMixedVat && $invoice->creditNotes->isNotEmpty()
             && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
@@ -931,6 +945,8 @@ class InvoiceController extends Controller
             'creditable' => $creditable,
             'isOrderCancelled' => $isOrderCancelled,
             'unpaidPartialAmount' => $unpaidPartialAmount,
+            'unpaidFreeAmount' => $unpaidFreeAmount,
+            'unpaidFreePositions' => $unpaidFreePositions,
             'stripeRefundable' => min($creditable, $stripeRefundable),
             'creditedPositions' => $creditedPositions,
             'pendingPositions' => $pendingPositions,

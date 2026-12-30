@@ -170,6 +170,14 @@ function submit() {
             </Alert>
           </div>
 
+          <Alert v-if="plan.openFreeInvoices?.length" variant="warning">
+            <AlertDescription>
+              <span v-for="entry in plan.openFreeInvoices" :key="entry.invoiceNumber" class="block">
+                {{ $t('payments.settleOpenFreeInvoiceNote', { number: entry.invoiceNumber, amount: formatEuros(entry.amount) }) }}
+              </span>
+            </AlertDescription>
+          </Alert>
+
           <p v-if="Object.keys(form.errors).length" role="alert" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>
         </form>
       </DialogBody>

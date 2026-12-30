@@ -97,7 +97,7 @@ const bind = (kind: string, id: string) => ({
 })
 
 const unpaid = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.openInstallments.length > 0
-const creditable = (invoice: Invoice) => invoice.status !== 'cancelled' && (invoice.refundable ?? Math.max(0, invoice.paidAmount - invoice.credited)) > 0
+const creditable = (invoice: Invoice) => Boolean(invoice.canIssueCreditNote)
 const cancellable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.status !== 'paid' && invoice.paidAmount === 0 && !invoice.hasUndatedTick && !invoice.hasPaidInstallment
 const remindable = (invoice: Invoice) => unpaid(invoice) && !invoice.imported && Boolean(invoice.sentOn) && !invoice.hasPendingStripePayment
 

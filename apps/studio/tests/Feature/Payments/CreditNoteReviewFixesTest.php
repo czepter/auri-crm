@@ -2846,7 +2846,7 @@ it('PO Einbehalt (Greta): retained settlement remainder on a mixed-VAT invoice i
             ->assertRedirect()
             ->assertSessionHasNoErrors();
 
-        expect($inv->fresh(['creditNotes'])->creditNotes)->toHaveCount(2)
+        expect($inv->fresh(['creditNotes'])->creditNotes)->toHaveCount($tag === 0 ? 3 : 2)
             ->and($inv->fresh(['installments', 'creditNotes'])->refundableAmount())->toBe(0);
     }
 

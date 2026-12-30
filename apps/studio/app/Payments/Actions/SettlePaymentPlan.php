@@ -89,17 +89,32 @@ class SettlePaymentPlan
                 $recorded = [];
 
                 foreach ($installments as $installment) {
-                    if ($installment->isCancelled() || (int) $installment->paid_amount === 0) {
+                    if ($installment->isCancelled()) {
                         continue;
                     }
 
-                    $recorded[$installment->public_id] = $this->settlePaid(
-                        $plan,
-                        $installment,
-                        $decisions[$installment->public_id] ?? [],
-                        $actor,
-                        $plannedTaxLines[$installment->public_id] ?? null,
-                    );
+                    if ((int) $installment->paid_amount > 0) {
+                        $recorded[$installment->public_id] = $this->settlePaid(
+                            $plan,
+                            $installment,
+                            $decisions[$installment->public_id] ?? [],
+                            $actor,
+                            $plannedTaxLines[$installment->public_id] ?? null,
+                        );
+
+                        continue;
+                    }
+
+                    if ($this->isUnpaidOnPaidCombiInvoice($installment)) {
+                        InvoicePaymentRule::expireOpenStripeSessions($installment, errorKey: 'plan');
+                        $this->settlePaid(
+                            $plan,
+                            $installment,
+                            ['action' => 'keep'],
+                            $actor,
+                            $plannedTaxLines[$installment->public_id] ?? null,
+                        );
+                    }
                 }
 
                 return DB::transaction(function () use ($plan, $decisions, $recorded, $actor) {
@@ -123,21 +138,23 @@ class SettlePaymentPlan
 
                         if ((int) $installment->paid_amount > 0) {
                             if ($installment->invoice_id === null
-                                && $installment->status === PaymentInstallmentStatus::Partial
-                                && (int) $installment->paid_amount < (int) $installment->amount) {
-                                $waived = (int) $installment->amount - (int) $installment->paid_amount;
-                                $installment->forceFill([
-                                    'amount' => (int) $installment->paid_amount,
-                                    'status' => PaymentInstallmentStatus::Paid,
-                                ])->save();
-                                $dropped[] = $installment->quote_id;
-                                $recorded[$installment->public_id] = [
-                                    'action' => 'keep',
-                                    'amount' => (int) $installment->paid_amount,
-                                    'waived' => $waived,
-                                ];
+                                && $installment->status === PaymentInstallmentStatus::Partial) {
+                                $waived = $installment->remaining();
 
-                                continue;
+                                if ($waived > 0) {
+                                    $installment->forceFill([
+                                        'amount' => (int) $installment->paid_amount,
+                                        'status' => PaymentInstallmentStatus::Paid,
+                                    ])->save();
+                                    $dropped[] = $installment->quote_id;
+                                    $recorded[$installment->public_id] = [
+                                        'action' => 'keep',
+                                        'amount' => (int) $installment->paid_amount,
+                                        'waived' => $waived,
+                                    ];
+
+                                    continue;
+                                }
                             }
 
                             $decision = $decisions[$installment->public_id] ?? [];
@@ -222,13 +239,19 @@ class SettlePaymentPlan
         $resumedTokens = [];
 
         foreach ($installments as $installment) {
-            if ($installment->isCancelled() || (int) $installment->paid_amount === 0 || $installment->invoice === null) {
+            if ($installment->isCancelled() || $installment->invoice === null) {
                 continue;
             }
 
-            $decision = $decisions[$installment->public_id] ?? [];
+            $isUnpaidCombi = $this->isUnpaidOnPaidCombiInvoice($installment);
+
+            if ((int) $installment->paid_amount === 0 && ! $isUnpaidCombi) {
+                continue;
+            }
+
+            $decision = $isUnpaidCombi ? ['action' => 'keep'] : ($decisions[$installment->public_id] ?? []);
             $isCredit = ($decision['action'] ?? 'keep') === 'credit';
-            $skipStripeRefund = (bool) ($decision['without_stripe_refund'] ?? false);
+            $skipStripeRefund = $isUnpaidCombi || (bool) ($decision['without_stripe_refund'] ?? false);
 
             if (! $isCredit) {
                 $alreadyRefund = (int) $this->settlementCreditNotes($plan, $installment)
@@ -420,6 +443,15 @@ class SettlePaymentPlan
         $itemIds = (count($invoiceFigures->rates) > 1 && $hasUnallocated) ? null : $rateItemIds;
 
         return ['alreadyRefund' => $alreadyRefund, 'deltaCredit' => $deltaCredit, 'deltaRefund' => $deltaRefund, 'partKey' => $partKey, 'itemIds' => $itemIds, 'notes' => $notes];
+    }
+
+    private function isUnpaidOnPaidCombiInvoice(PaymentInstallment $installment): bool
+    {
+        return ! $installment->isCancelled()
+            && (int) $installment->paid_amount === 0
+            && $installment->invoice !== null
+            && $installment->invoice->paidAmount() > 0
+            && $installment->remaining() > 0;
     }
 
     /** @return list<int>|null */

@@ -6,6 +6,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Support\QuotePayments;
 use Spatie\LaravelData\Data;
+use Spatie\TypeScriptTransformer\Attributes\Optional;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 #[TypeScript]
@@ -40,6 +41,9 @@ class PaymentPlanData extends Data
         public array $waivableQuotes = [],
         /** @var list<array{id: string, number: ?string, gross: int}> */
         public array $acceptedQuotes = [],
+        /** @var list<array{invoiceNumber: string, amount: int}> */
+        #[Optional]
+        public array $openFreeInvoices = [],
     ) {}
 
     public static function fromModel(PaymentPlan $plan, bool $hints = false): self
@@ -72,6 +76,21 @@ class PaymentPlanData extends Data
         // #414: what is still owed after payments and attributed credit notes.
         $openTotal = (int) $installments->reject->isCancelled()->sum(fn (PaymentInstallment $row) => $row->remaining());
 
+        $openFreeInvoices = [];
+
+        if (! $plan->isSettled()) {
+            foreach ($installments->reject->isCancelled()->pluck('invoice')->filter()->unique('id') as $invoice) {
+                $freeOpen = $invoice->openFreeUnpaidAmount();
+
+                if ($freeOpen > 0) {
+                    $openFreeInvoices[] = [
+                        'invoiceNumber' => $invoice->number,
+                        'amount' => $freeOpen,
+                    ];
+                }
+            }
+        }
+
         return new self(
             id: $plan->public_id,
             total: $plan->total,
@@ -84,6 +103,7 @@ class PaymentPlanData extends Data
             takesNewRates: $plan->takesNewRates(),
             waivableQuotes: $hints ? QuotePayments::waivable($plan) : [],
             acceptedQuotes: $hints ? QuotePayments::acceptedChoices($plan) : [],
+            openFreeInvoices: $openFreeInvoices,
         );
     }
 
