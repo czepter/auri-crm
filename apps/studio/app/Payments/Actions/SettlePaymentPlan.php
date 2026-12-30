@@ -74,7 +74,7 @@ class SettlePaymentPlan
 
                 $installments = $plan->installments()->with(['invoice.creditNotes', 'invoice.items.installment', 'stripeCheckoutSessions', 'stripeCheckoutSettlements'])->orderBy('sort_order')->get();
                 $this->refuseUndatedTicks($installments);
-                $this->validateCredits($plan, $installments, $decisions);
+                $plannedTaxLines = $this->validateCredits($plan, $installments, $decisions);
 
                 foreach ($installments as $installment) {
                     if (! $installment->isCancelled() && (int) $installment->paid_amount === 0 && InvoicePaymentRule::hasPendingStripePayment($installment)) {
@@ -91,7 +91,13 @@ class SettlePaymentPlan
                         continue;
                     }
 
-                    $recorded[$installment->public_id] = $this->settlePaid($plan, $installment, $decisions[$installment->public_id] ?? [], $actor);
+                    $recorded[$installment->public_id] = $this->settlePaid(
+                        $plan,
+                        $installment,
+                        $decisions[$installment->public_id] ?? [],
+                        $actor,
+                        $plannedTaxLines[$installment->public_id] ?? null,
+                    );
                 }
 
                 return DB::transaction(function () use ($plan, $decisions, $recorded, $actor) {
@@ -155,13 +161,19 @@ class SettlePaymentPlan
     }
 
     /**
+     * Plans and validates every credit note sequentially (each sees the tax splits
+     * planned for earlier installments on the same invoice) BEFORE any Stripe call.
+     *
      * @param  Collection<int, PaymentInstallment>  $installments
      * @param  array<string, array{action?: string, amount?: int|null}>  $decisions
+     * @return array<string, list<array{rate: int, net: int, vat: int}>>
      */
-    private function validateCredits(PaymentPlan $plan, Collection $installments, array $decisions): void
+    private function validateCredits(PaymentPlan $plan, Collection $installments, array $decisions): array
     {
         $plannedByInvoice = [];
         $plannedItemsByInvoice = [];
+        $plannedNotesByInvoice = [];
+        $plannedTaxLines = [];
 
         foreach ($installments as $installment) {
             if ($installment->isCancelled() || (int) $installment->paid_amount === 0 || $installment->invoice === null) {
@@ -182,7 +194,8 @@ class SettlePaymentPlan
                 continue;
             }
 
-            $this->issueCreditNote->preflight(
+            $simulatedEarlier = collect($plannedNotesByInvoice[$invoiceId] ?? []);
+            $plannedFigures = $this->issueCreditNote->preflight(
                 $installment->invoice,
                 $resolved['delta'],
                 refundInstallment: $installment,
@@ -190,6 +203,7 @@ class SettlePaymentPlan
                 settlementKey: $resolved['partKey'],
                 additionalPlannedOnInvoice: $plannedByInvoice[$invoiceId] ?? 0,
                 additionalPlannedItemIds: $plannedItemsByInvoice[$invoiceId] ?? [],
+                simulatedEarlierCreditNotes: $simulatedEarlier,
             );
 
             $plannedByInvoice[$invoiceId] = ($plannedByInvoice[$invoiceId] ?? 0) + $resolved['delta'];
@@ -197,7 +211,20 @@ class SettlePaymentPlan
             if ($resolved['itemIds'] !== null) {
                 $plannedItemsByInvoice[$invoiceId] = [...($plannedItemsByInvoice[$invoiceId] ?? []), ...$resolved['itemIds']];
             }
+
+            if ($plannedFigures !== null) {
+                $plannedTaxLines[$installment->public_id] = $plannedFigures->rates;
+                $simulatedNote = new CreditNote([
+                    'amount' => $resolved['delta'],
+                    'credited_item_ids' => $resolved['itemIds'],
+                    'tax_lines' => $plannedFigures->rates,
+                    'settlement_key' => $resolved['partKey'],
+                ]);
+                $plannedNotesByInvoice[$invoiceId][] = $simulatedNote;
+            }
         }
+
+        return $plannedTaxLines;
     }
 
     /**
@@ -335,9 +362,10 @@ class SettlePaymentPlan
 
     /**
      * @param  array{action?: string, amount?: int|null}  $decision
+     * @param  list<array{rate: int, net: int, vat: int}>|null  $plannedTaxLines
      * @return array<string, mixed>
      */
-    private function settlePaid(PaymentPlan $plan, PaymentInstallment $installment, array $decision, ?User $actor): array
+    private function settlePaid(PaymentPlan $plan, PaymentInstallment $installment, array $decision, ?User $actor, ?array $plannedTaxLines = null): array
     {
         if (($decision['action'] ?? 'keep') !== 'credit' || $installment->invoice === null) {
             return ['action' => 'keep', 'amount' => (int) $installment->paid_amount];
@@ -363,6 +391,7 @@ class SettlePaymentPlan
             settlementKey: $resolved['partKey'],
             refundInstallment: $installment,
             itemIds: $resolved['itemIds'],
+            plannedTaxLines: $plannedTaxLines,
         );
 
         return ['action' => 'credit', 'amount' => $resolved['already'] + (int) $note->amount, 'number' => $note->number];

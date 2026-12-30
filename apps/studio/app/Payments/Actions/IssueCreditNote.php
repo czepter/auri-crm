@@ -48,6 +48,7 @@ class IssueCreditNote
 
     /**
      * @param  list<int>|null  $itemIds
+     * @param  list<array{rate: int, net: int, vat: int}>|null  $plannedTaxLines
      */
     public function __invoke(
         Invoice $invoice,
@@ -62,6 +63,7 @@ class IssueCreditNote
         ?PaymentInstallment $refundInstallment = null,
         bool $skipStripeRefund = false,
         ?array $itemIds = null,
+        ?array $plannedTaxLines = null,
     ): CreditNote {
         if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
@@ -125,6 +127,7 @@ class IssueCreditNote
                 $refundInstallment,
                 $skipStripeRefund,
                 $normalizedItemIds,
+                $plannedTaxLines,
             );
         } finally {
             DB::selectOne('select pg_advisory_unlock(?, ?)', [self::ADVISORY_LOCK_NAMESPACE, $invoice->id]);
@@ -242,6 +245,7 @@ class IssueCreditNote
      *
      * @param  list<int>|null  $itemIds
      * @param  list<int>  $additionalPlannedItemIds
+     * @param  Collection<int, CreditNote>|null  $simulatedEarlierCreditNotes
      */
     public function preflight(
         Invoice $invoice,
@@ -251,7 +255,8 @@ class IssueCreditNote
         ?string $settlementKey = null,
         int $additionalPlannedOnInvoice = 0,
         array $additionalPlannedItemIds = [],
-    ): void {
+        ?Collection $simulatedEarlierCreditNotes = null,
+    ): ?InvoiceFigures {
         if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
         }
@@ -284,7 +289,10 @@ class IssueCreditNote
 
         $invoice->loadMissing(['items.installment', 'installments.plan.case']);
         $invoiceFigures = InvoiceFigures::forInvoice($invoice);
-        $existingCreditNotes = $invoice->creditNotes()->get();
+        $dbCreditNotes = $invoice->creditNotes()->get();
+        $existingCreditNotes = $simulatedEarlierCreditNotes !== null
+            ? $dbCreditNotes->concat($simulatedEarlierCreditNotes)->values()
+            : $dbCreditNotes;
 
         if ($existingCreditNotes->contains(fn (CreditNote $note) => $note->isImported())) {
             throw ValidationException::withMessages([
@@ -318,7 +326,7 @@ class IssueCreditNote
                         }
                     }
 
-                    return;
+                    return null;
                 }
             }
         }
@@ -329,7 +337,7 @@ class IssueCreditNote
             ->when($settlementKey !== null, fn ($q) => $q->where('request_token', '!=', $settlementKey))
             ->get();
 
-        $alreadyCreditedAmount = (int) $existingCreditNotes->sum('amount');
+        $alreadyCreditedAmount = (int) $dbCreditNotes->sum('amount');
         $reservedOnInvoice = (int) $pendingAttempts->sum('amount');
         $remaining = (int) $installments->sum('paid_amount') - $alreadyCreditedAmount - $reservedOnInvoice - $additionalPlannedOnInvoice;
 
@@ -394,13 +402,15 @@ class IssueCreditNote
             ]);
         }
 
+        $invoice->setRelation('creditNotes', $existingCreditNotes);
+        $provisional = (new CreditNote([
+            'amount' => $amount,
+            'credited_item_ids' => $normalizedItemIds,
+        ]))->setRelation('invoice', $invoice);
+        $proposedFigures = InvoiceFigures::forCreditNote($provisional);
+
         if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
-            $invoice->setRelation('creditNotes', $existingCreditNotes);
-            $provisional = (new CreditNote([
-                'amount' => $amount,
-                'credited_item_ids' => $normalizedItemIds,
-            ]))->setRelation('invoice', $invoice);
-            $this->assertPriorTaxLinesProvable($invoice, $existingCreditNotes, InvoiceFigures::forCreditNote($provisional));
+            $this->assertPriorTaxLinesProvable($invoice, $existingCreditNotes, $proposedFigures);
         }
 
         [$steps] = $this->planSteps(
@@ -417,6 +427,8 @@ class IssueCreditNote
                 throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
             }
         }
+
+        return $proposedFigures;
     }
 
     public static function remainderTaxUnclearMessage(Invoice $invoice): string
@@ -470,7 +482,10 @@ class IssueCreditNote
         return $a === $b;
     }
 
-    /** @param  list<int>|null  $itemIds */
+    /**
+     * @param  list<int>|null  $itemIds
+     * @param  list<array{rate: int, net: int, vat: int}>|null  $plannedTaxLines
+     */
     private function issue(
         Invoice $invoice,
         int $amount,
@@ -485,6 +500,7 @@ class IssueCreditNote
         ?PaymentInstallment $refundInstallment,
         bool $skipStripeRefund,
         ?array $itemIds,
+        ?array $plannedTaxLines = null,
     ): CreditNote {
         $existingCompleted = $this->findCompletedReplay($invoice, $requestToken, $amount, $settlementKey, $refundInstallment, $itemIds);
 
@@ -531,6 +547,7 @@ class IssueCreditNote
             $refundInstallment,
             $skipStripeRefund,
             $itemIds,
+            $plannedTaxLines,
         ): array {
             if ($invoice->case_id !== null) {
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
@@ -718,6 +735,7 @@ class IssueCreditNote
                     hasStripe: $hasStripe,
                     stripeRefundSkipped: $stripeRefundSkipped,
                     creditedItemIds: $itemIds,
+                    plannedTaxLines: $plannedTaxLines,
                 );
 
                 CreditNoteRefundAttempt::query()->create([
@@ -804,6 +822,7 @@ class IssueCreditNote
             $settlementKey,
             $hasStripe,
             creditedItemIds: $itemIds,
+            plannedTaxLines: $plannedTaxLines,
         );
     }
 
@@ -1002,6 +1021,7 @@ class IssueCreditNote
     /**
      * @param  list<array{settlement_id: int, payment_intent_id: string, amount: int, step_key: string, status: string, stripe_refund_id: ?string}>  $steps
      * @param  list<int>|null  $creditedItemIds
+     * @param  list<array{rate: int, net: int, vat: int}>|null  $plannedTaxLines
      */
     private function finalizeAttempt(
         Invoice $invoice,
@@ -1017,6 +1037,7 @@ class IssueCreditNote
         ?string $settlementKey,
         bool $hasStripe,
         ?array $creditedItemIds = null,
+        ?array $plannedTaxLines = null,
     ): CreditNote {
         [$creditNote, $createdNow] = DB::transaction(function () use (
             $invoice,
@@ -1032,6 +1053,7 @@ class IssueCreditNote
             $settlementKey,
             $hasStripe,
             $creditedItemIds,
+            $plannedTaxLines,
         ): array {
             if ($invoice->case_id !== null) {
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
@@ -1075,6 +1097,7 @@ class IssueCreditNote
                 refundedAmount: $refunded,
                 hasStripe: $hasStripe,
                 creditedItemIds: $creditedItemIds,
+                plannedTaxLines: $plannedTaxLines,
             );
 
             $lockedAttempt->forceFill([
@@ -1098,6 +1121,7 @@ class IssueCreditNote
     /**
      * @param  list<string>  $refundIds
      * @param  list<int>|null  $creditedItemIds
+     * @param  list<array{rate: int, net: int, vat: int}>|null  $plannedTaxLines
      */
     private function createCreditNote(
         Invoice $locked,
@@ -1114,14 +1138,22 @@ class IssueCreditNote
         bool $hasStripe,
         bool $stripeRefundSkipped = false,
         ?array $creditedItemIds = null,
+        ?array $plannedTaxLines = null,
     ): CreditNote {
         $locked->loadMissing(['items.installment', 'installments.plan.case']);
         $locked->load('creditNotes');
-        $provisional = (new CreditNote([
-            'amount' => $amount,
-            'credited_item_ids' => $creditedItemIds,
-        ]))->setRelation('invoice', $locked);
-        $taxLines = InvoiceFigures::forCreditNote($provisional)->rates;
+
+        if ($plannedTaxLines !== null
+            && $plannedTaxLines !== []
+            && (array_sum(array_column($plannedTaxLines, 'net')) + array_sum(array_column($plannedTaxLines, 'vat'))) === $amount) {
+            $taxLines = $plannedTaxLines;
+        } else {
+            $provisional = (new CreditNote([
+                'amount' => $amount,
+                'credited_item_ids' => $creditedItemIds,
+            ]))->setRelation('invoice', $locked);
+            $taxLines = InvoiceFigures::forCreditNote($provisional)->rates;
+        }
 
         $number = ($this->allocate)(documentType: DocumentType::CreditNote)['number'];
 

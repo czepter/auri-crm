@@ -407,21 +407,72 @@ final class InvoiceFigures
         return new self($net + $vat, $net, $vat, $rate, $vatNote, $lines, $smallBusiness);
     }
 
-    /** A part of an invoice — a Gutschrift, a deducted Anzahlung — at that invoice's rate. */
+    /**
+     * A part of an invoice — a Gutschrift, a deducted Anzahlung — at that invoice's rate.
+     *
+     * For every 0 <= $gross <= $this->gross, per-rate net and VAT never exceed
+     * the parent bucket's remaining net and VAT, and $gross === $this->gross
+     * returns $this exact.
+     */
     public function share(int $gross): self
     {
-        if (count($this->rates) < 2) {
-            return self::fromGross($gross, $this->rate, $this->vatNote, $this->smallBusiness);
+        if ($gross === $this->gross) {
+            return $this;
         }
 
+        if ($gross <= 0) {
+            $zeroRate = $this->smallBusiness ? 0 : $this->rate;
+
+            return new self(0, 0, 0, $zeroRate, $this->vatNote, [['rate' => $zeroRate, 'net' => 0, 'vat' => 0]], $this->smallBusiness);
+        }
+
+        if ($gross > $this->gross) {
+            if (count($this->rates) < 2) {
+                return self::fromGross($gross, $this->rate, $this->vatNote, $this->smallBusiness);
+            }
+
+            $rates = [];
+            foreach (VatLines::grossShares($this->rates, $gross) as $rate => $part) {
+                $line = self::fromGross($part, (int) $rate);
+                $rates[] = ['rate' => (int) $rate, 'net' => $line->net, 'vat' => $line->vat];
+            }
+            $net = array_sum(array_column($rates, 'net'));
+
+            return new self($gross, $net, $gross - $net, $this->rate, $this->vatNote, $rates, $this->smallBusiness);
+        }
+
+        $capByRate = [];
+        $weights = [];
+
+        foreach ($this->rates as $line) {
+            $r = (int) $line['rate'];
+            $capByRate[$r] ??= ['net' => 0, 'vat' => 0];
+            $capByRate[$r]['net'] += (int) $line['net'];
+            $capByRate[$r]['vat'] += (int) $line['vat'];
+            $weights[$r] = $capByRate[$r]['net'] + $capByRate[$r]['vat'];
+        }
+
+        arsort($weights);
+        $parts = self::allocateInteger($gross, $weights);
         $rates = [];
-        foreach (VatLines::grossShares($this->rates, $gross) as $rate => $part) {
-            $line = self::fromGross($part, (int) $rate);
-            $rates[] = ['rate' => (int) $rate, 'net' => $line->net, 'vat' => $line->vat];
-        }
-        $net = array_sum(array_column($rates, 'net'));
 
-        return new self($gross, $net, $gross - $net, $this->rate, $this->vatNote, $rates, $this->smallBusiness);
+        foreach ($parts as $rate => $part) {
+            if ($part === 0) {
+                continue;
+            }
+
+            $capNet = $capByRate[$rate]['net'];
+            $capVat = $capByRate[$rate]['vat'];
+            $idealNet = VatLines::fromGross($part, (int) $rate)['net'];
+            $net = max(max(0, $part - $capVat), min(min($part, $capNet), $idealNet));
+            $vat = $part - $net;
+            $rates[] = ['rate' => (int) $rate, 'net' => $net, 'vat' => $vat];
+        }
+
+        $net = array_sum(array_column($rates, 'net'));
+        $primaryRate = count($rates) === 1 ? $rates[0]['rate'] : ($this->smallBusiness ? 0 : $rates[0]['rate']);
+
+        return new self($gross, $net, $gross - $net, $primaryRate, $this->vatNote, $rates, $this->smallBusiness);
     }
 
     /**
@@ -700,7 +751,7 @@ final class InvoiceFigures
         $full = self::forInvoice($invoice);
         $amount = (int) $creditNote->amount;
 
-        if ($creditNote->exists && $creditNote->tax_lines !== null) {
+        if ($creditNote->tax_lines !== null) {
             $stored = self::fromStoredCreditNoteTaxLines($creditNote, $full);
 
             if ($stored !== null) {
@@ -737,18 +788,18 @@ final class InvoiceFigures
                     && array_values(array_map('intval', $other->credited_item_ids)) === $selectedIds)
                 ->values();
 
-            if ($sameSelectionEarlier->isNotEmpty()
-                && ((int) $sameSelectionEarlier->sum('amount') + $amount) === $positionFigures->gross) {
-                $remainder = self::remainderFromEarlierCreditNotes(
+            if ($sameSelectionEarlier->isNotEmpty()) {
+                $sameEarlierTotal = (int) $sameSelectionEarlier->sum('amount');
+                $posRemaining = self::remainderFromEarlierCreditNotes(
                     $invoice,
                     $positionFigures,
                     $sameSelectionEarlier,
-                    $amount,
+                    $positionFigures->gross - $sameEarlierTotal,
                     strict: count($positionFigures->rates) > 1,
                 );
 
-                if ($remainder !== null) {
-                    return $remainder;
+                if ($posRemaining !== null && $amount <= $posRemaining->gross) {
+                    return $posRemaining->share($amount);
                 }
             }
 
@@ -763,11 +814,17 @@ final class InvoiceFigures
             return $positionFigures->share($amount);
         }
 
-        if ($earlier->isNotEmpty() && ($earlierTotal + $amount) === $full->gross) {
-            $remainder = self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $amount);
+        if ($earlier->isNotEmpty()) {
+            $invoiceRemaining = self::remainderFromEarlierCreditNotes(
+                $invoice,
+                $full,
+                $earlier,
+                $full->gross - $earlierTotal,
+                strict: count($full->rates) > 1,
+            );
 
-            if ($remainder !== null) {
-                return $remainder;
+            if ($invoiceRemaining !== null && $amount <= $invoiceRemaining->gross) {
+                return $invoiceRemaining->share($amount);
             }
         }
 
