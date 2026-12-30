@@ -38,6 +38,7 @@ const props = defineProps<{
   week: { date: string; what: string; projectId: string }[]
   mailTemplates: App.Documents.Data.MailTemplateData[]
   replyToken: string
+  partialReply?: { token: string; subject: string; body: string } | null
   replyBlocker: string | null
   replyPartialPending?: boolean
   latestMessageId: string | null
@@ -169,13 +170,22 @@ function submit(action: 'reply' | 'create_quote' | 'decline') {
   inFlight.value = true
 
   form
-    .transform((data) => ({
-      subject: data.subject,
-      body: data.body,
-      send_token: props.replyToken,
-      expected_latest_message_id: props.latestMessageId,
-      ...(action !== 'reply' ? { then: action } : {}),
-    }))
+    .transform((data) => {
+      const sendToken =
+        props.partialReply &&
+        data.subject === props.partialReply.subject &&
+        data.body === props.partialReply.body
+          ? props.partialReply.token
+          : props.replyToken
+
+      return {
+        subject: data.subject,
+        body: data.body,
+        send_token: sendToken,
+        expected_latest_message_id: props.latestMessageId,
+        ...(action !== 'reply' ? { then: action } : {}),
+      }
+    })
     .post(`/anfragen/${props.lead.id}/antworten`, {
       preserveScroll: true,
       onFinish: () => {

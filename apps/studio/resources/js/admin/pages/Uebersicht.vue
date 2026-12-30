@@ -188,6 +188,7 @@ type ReplyPreviewPayload = {
   week: { date: string; what: string; projectId: string }[]
   mailTemplates: App.Documents.Data.MailTemplateData[]
   replyToken: string
+  partialReply: { token: string; subject: string; body: string } | null
   replyBlocker: string | null
   latestMessageId: string | null
   canManageMessages: boolean
@@ -927,6 +928,7 @@ function complete(task: App.Crm.Data.TaskRowData) {
             :week="replyPayload.week"
             :mail-templates="replyPayload.mailTemplates"
             :reply-token="replyPayload.replyToken"
+            :partial-reply="replyPayload.partialReply"
             :reply-blocker="replyPayload.replyBlocker"
             :latest-message-id="replyPayload.latestMessageId"
             :can-manage-messages="replyPayload.canManageMessages"

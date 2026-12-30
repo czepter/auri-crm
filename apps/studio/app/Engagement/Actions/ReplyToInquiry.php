@@ -140,21 +140,19 @@ class ReplyToInquiry
                     throw ValidationException::withMessages(['reply' => __('crm.inquiryBooked')]);
                 }
 
-                $incomplete = $sendToken !== null
+                $thread = $locked->visibleActiveThread()
+                    ?? $locked->threads()->visible()->reorder('id', 'desc')->first()
+                    ?? $locked->latestThread()->first();
+
+                $incomplete = ($sendToken !== null && $thread !== null)
                     ? Message::query()
-                        ->whereHas('thread', fn (Builder $q) => $q->where('case_id', $locked->id))
+                        ->where('thread_id', $thread->id)
                         ->whereNotNull('author_id')
                         ->whereIn('delivery_state', ['sending', 'failed'])
                         ->whereJsonContains('send_tokens', $sendToken)
-                        ->with('thread')
                         ->latest('id')
                         ->first()
                     : null;
-
-                $thread = $incomplete?->thread
-                    ?? $locked->visibleActiveThread()
-                    ?? $locked->threads()->visible()->reorder('id', 'desc')->first()
-                    ?? $locked->latestThread()->first();
 
                 $latestVisible = $thread?->latestMessage()->first();
 
@@ -183,25 +181,6 @@ class ReplyToInquiry
 
                 $primary = MailRecipient::primaryOf($locked, StaffReplyPosted::class)->orFail('recipient');
 
-                if ($incomplete === null) {
-                    $candidate = Message::query()
-                        ->whereHas('thread', fn (Builder $q) => $q->where('case_id', $locked->id))
-                        ->whereNotNull('author_id')
-                        ->whereIn('delivery_state', ['sending', 'failed'])
-                        ->whereNotNull('send_tokens')
-                        ->where('subject', $subject)
-                        ->where('body', $body)
-                        ->whereHas('deliveries')
-                        ->with('thread')
-                        ->latest('id')
-                        ->first();
-
-                    if ($candidate !== null && ($candidate->send_tokens ?? []) !== []) {
-                        $incomplete = $candidate;
-                        $thread = $incomplete->thread;
-                    }
-                }
-
                 if ($incomplete !== null) {
                     $alreadyDeliveredIds = $incomplete->deliveries()
                         ->pluck('contact_id')
@@ -228,12 +207,6 @@ class ReplyToInquiry
 
                     if ($alreadyDeliveredIds !== [] && ($incomplete->subject !== $subject || $incomplete->body !== $body)) {
                         throw ValidationException::withMessages(['reply' => __('crm.replyPartialChanged')]);
-                    }
-
-                    if ($sendToken !== null && ! in_array($sendToken, $incomplete->send_tokens ?? [], true)) {
-                        $incomplete->forceFill([
-                            'send_tokens' => [...($incomplete->send_tokens ?? []), $sendToken],
-                        ])->save();
                     }
 
                     if ($alreadyDeliveredIds === []) {

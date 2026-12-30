@@ -2448,12 +2448,18 @@ it('D-2 / B-3 / D-4: handles partial-retry banner flag, contact email PATCH with
         ->viewData('page')['props'];
     $latestAfterPatch = collect($pAfterPatch['conversation']['messages'])->last()['id'];
 
+    expect($pAfterPatch['partialReply'])->toBe([
+        'token' => $tok1,
+        'subject' => 'B-3 Betreff',
+        'body' => 'B-3 Text',
+    ]);
+
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$case1->public_id}")
         ->post("/anfragen/{$case1->public_id}/antworten", [
             'subject' => 'B-3 Betreff',
             'body' => 'B-3 Text',
-            'send_token' => $pAfterPatch['replyToken'],
+            'send_token' => $pAfterPatch['partialReply']['token'],
             'expected_latest_message_id' => $latestAfterPatch,
         ])
         ->assertRedirect("/anfragen/{$case1->public_id}")
@@ -2833,12 +2839,18 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
         ->viewData('page')['props'];
     $delLatest = collect($delAfter['conversation']['messages'])->last()['id'];
 
+    expect($delAfter['partialReply'])->toBe([
+        'token' => $delInit['replyToken'],
+        'subject' => 'Delete Retry',
+        'body' => 'Hallo nach Löschen.',
+    ]);
+
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$caseDel->public_id}")
         ->post("/anfragen/{$caseDel->public_id}/antworten", [
             'subject' => 'Delete Retry',
             'body' => 'Hallo nach Löschen.',
-            'send_token' => $delAfter['replyToken'],
+            'send_token' => $delAfter['partialReply']['token'],
             'expected_latest_message_id' => $delLatest,
         ])
         ->assertRedirect("/anfragen/{$caseDel->public_id}")
@@ -2897,12 +2909,18 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
         ->viewData('page')['props'];
     $addLatest = collect($addAfter['conversation']['messages'])->last()['id'];
 
+    expect($addAfter['partialReply'])->toBe([
+        'token' => $addInit['replyToken'],
+        'subject' => 'Add Contact Retry',
+        'body' => 'Hallo nach Kontakt-Anlage.',
+    ]);
+
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$caseAdd->public_id}")
         ->post("/anfragen/{$caseAdd->public_id}/antworten", [
             'subject' => 'Add Contact Retry',
             'body' => 'Hallo nach Kontakt-Anlage.',
-            'send_token' => $addAfter['replyToken'],
+            'send_token' => $addAfter['partialReply']['token'],
             'expected_latest_message_id' => $addLatest,
         ])
         ->assertRedirect("/anfragen/{$caseAdd->public_id}")
@@ -2971,12 +2989,18 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
         ->viewData('page')['props'];
     $valLatest = collect($valAfter['conversation']['messages'])->last()['id'];
 
+    expect($valAfter['partialReply'])->toBe([
+        'token' => $valInit['replyToken'],
+        'subject' => 'Validation Retry',
+        'body' => 'Hallo nach Validierungsfehler.',
+    ]);
+
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$caseVal->public_id}")
         ->post("/anfragen/{$caseVal->public_id}/antworten", [
             'subject' => 'Validation Retry',
             'body' => 'Hallo nach Validierungsfehler.',
-            'send_token' => $valAfter['replyToken'],
+            'send_token' => $valAfter['partialReply']['token'],
             'expected_latest_message_id' => $valLatest,
         ])
         ->assertSessionHasNoErrors();
@@ -3036,8 +3060,10 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
         ->assertOk()
         ->viewData('page')['props'];
     $midLatest = collect($midAfter['conversation']['messages'])->last()['id'];
-    expect($midLatest)->toBe($midM2->public_id);
+    expect($midLatest)->toBe($midM2->public_id)
+        ->and($midAfter['partialReply'])->toBeNull();
 
+    // After a newer client message M2, reload does NOT expose M1's partial token; sending creates a fresh message M3.
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$caseMid->public_id}")
         ->post("/anfragen/{$caseMid->public_id}/antworten", [
@@ -3052,9 +3078,9 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
         ->where('thread_id', $midThread->id)
         ->whereNotNull('author_id')
         ->get();
-    expect($midSent)->toBe([$midC1->id, $midC2->id])
-        ->and($midStaffMsgs)->toHaveCount(1)
-        ->and($midM1->fresh()->delivery_state)->toBe('sent');
+    expect($midSent)->toBe([$midC1->id, $midC1->id, $midC2->id])
+        ->and($midStaffMsgs)->toHaveCount(2)
+        ->and($midM1->fresh()->delivery_state)->toBe('failed');
 
     // 5. Dashboard-Drawer (Uebersicht) partial failure -> edit flags reply_partial; "Zum Eintrag" & drawer reopen resume M1 without double-sending.
     [$caseDraw, , $drawC1] = openInquiry(email: 'f2-draw-c1@example.test');
@@ -3116,12 +3142,18 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
         ->viewData('page')['props'];
     $drawLatest = collect($showAfterDrawer['conversation']['messages'])->last()['id'];
 
+    expect($showAfterDrawer['partialReply'])->toBe([
+        'token' => $preview1['replyToken'],
+        'subject' => 'Drawer Betreff',
+        'body' => 'Drawer Text.',
+    ]);
+
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$caseDraw->public_id}")
         ->post("/anfragen/{$caseDraw->public_id}/antworten", [
             'subject' => 'Drawer Betreff',
             'body' => 'Drawer Text.',
-            'send_token' => $showAfterDrawer['replyToken'],
+            'send_token' => $showAfterDrawer['partialReply']['token'],
             'expected_latest_message_id' => $drawLatest,
         ])
         ->assertSessionHasNoErrors();
@@ -3168,12 +3200,18 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
         ->assertOk()
         ->json();
 
+    expect($rePreview2['partialReply'])->toBe([
+        'token' => $rePreview1['replyToken'],
+        'subject' => 'Drawer Reopen',
+        'body' => 'Hallo nach erneutem Öffnen.',
+    ]);
+
     $this->actingAs($this->staff, 'staff')
         ->from('/')
         ->post("/anfragen/{$caseReopen->public_id}/antworten", [
             'subject' => 'Drawer Reopen',
             'body' => 'Hallo nach erneutem Öffnen.',
-            'send_token' => $rePreview2['replyToken'],
+            'send_token' => $rePreview2['partialReply']['token'],
             'expected_latest_message_id' => $rePreview2['latestMessageId'],
         ])
         ->assertSessionHasNoErrors();

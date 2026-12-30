@@ -84,12 +84,14 @@ const props = withDefaults(defineProps<{
     payments: { number: string | null; rows: { label: string; amount: number }[] } | null;
     mailTemplates?: App.Documents.Data.MailTemplateData[];
     replyToken?: string;
+    partialReply?: { token: string; subject: string; body: string } | null;
     replyBlocker?: string | null;
     replyPartialPending?: boolean;
     booking?: BookingPreview | null;
 }>(), {
     mailTemplates: () => [],
     replyToken: "",
+    partialReply: null,
     replyBlocker: null,
     replyPartialPending: false,
     booking: null,
@@ -597,6 +599,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                     :week="week"
                     :mail-templates="mailTemplates"
                     :reply-token="replyToken"
+                    :partial-reply="partialReply"
                     :reply-blocker="replyBlocker"
                     :reply-partial-pending="replyPartialPending"
                     :latest-message-id="latestMessageId"
