@@ -2903,3 +2903,272 @@ it('PO Einbehalt (Greta): retained settlement remainder on a mixed-VAT invoice i
         ->and(CreditNote::query()->where('invoice_id', $invB->id)->count())->toBe(1)
         ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe($counterBefore);
 });
+
+it('W-02 (Fund 2): itemBreakdown preserves explicit invoice_items.vat_rate on picked installments alongside free positions without mixing foreign VAT rates', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $project = ClientCase::factory()->create();
+    $contact = Contact::factory()->create(['name' => 'W02 Kunde', 'email' => 'w02@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $quote = mixedRateQuoteForReview($project, 'AN-W02');
+    [$plan, [$r1, $r2, $r3Open]] = reviewPlan($project, [
+        ['amount' => 10_000, 'quote_id' => $quote->id, 'due' => '2026-07-01'],
+        ['amount' => 10_000, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+        ['amount' => 152_500, 'quote_id' => $quote->id, 'due' => '2026-10-01'],
+    ]);
+
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-07-02', 'UEB-W02-1');
+    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Transfer, '2026-08-02', 'UEB-W02-2');
+
+    // #480 invoice: Pos 1 (r1 @ explicit 19%), Pos 2 (r2 @ explicit 7%), Pos 3 (free 50,00 € net @ 19%)
+    $inv = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: $project,
+        positions: [
+            ['title' => 'Rate 1 (19 %)', 'installment' => $r1->fresh(), 'vat_rate' => 1900],
+            ['title' => 'Rate 2 (7 %)', 'installment' => $r2->fresh(), 'vat_rate' => 700],
+            ['title' => 'Zusatz 19', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => 1900],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+
+    $pos1 = $inv->items->firstWhere('payment_installment_id', $r1->id);
+    $pos2 = $inv->items->firstWhere('payment_installment_id', $r2->id);
+    $pos3 = $inv->items->firstWhere('payment_installment_id', null);
+
+    expect(InvoiceFigures::forItems($inv, [$pos1->id])->rates)->toBe([['rate' => 1900, 'net' => 8_403, 'vat' => 1_597]])
+        ->and(InvoiceFigures::forItems($inv, [$pos2->id])->rates)->toBe([['rate' => 700, 'net' => 9_346, 'vat' => 654]])
+        ->and(InvoiceFigures::forItems($inv, [$pos3->id])->rates)->toBe([['rate' => 1900, 'net' => 5_000, 'vat' => 950]]);
+
+    $note = app(IssueCreditNote::class)($inv->fresh(), 10_000, 'Nur Pos 1 (19 %)', $admin, itemIds: [$pos1->id]);
+    expect($note->tax_lines)->toBe([['rate' => 1900, 'net' => 8_403, 'vat' => 1_597]]);
+
+    // Counter-case: #480 invoice with 2 quote-rate installments (vat_rate = null) + free position still partitions cleanly
+    $project2 = ClientCase::factory()->create();
+    $project2->attachContact($contact, CaseContactRole::Primary);
+    $quote2 = mixedRateQuoteForReview($project2, 'AN-W02-NULL');
+    [, [$q1, $q2, $q3Open]] = reviewPlan($project2, [
+        ['amount' => 10_000, 'quote_id' => $quote2->id, 'due' => '2026-07-01'],
+        ['amount' => 10_000, 'quote_id' => $quote2->id, 'due' => '2026-08-01'],
+        ['amount' => 152_500, 'quote_id' => $quote2->id, 'due' => '2026-10-01'],
+    ]);
+    $inv2 = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: $project2,
+        positions: [
+            ['title' => 'Anzahlung 1', 'installment' => $q1->fresh()],
+            ['title' => 'Anzahlung 2', 'installment' => $q2->fresh()],
+            ['title' => 'Zusatz 19', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => 1900],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+
+    $bd2 = InvoiceFigures::itemBreakdown($inv2);
+    $full2 = InvoiceFigures::forInvoice($inv2);
+    $sum2 = [];
+    foreach ($inv2->items as $item) {
+        foreach ($bd2[$item->id]['rates'] as $line) {
+            expect($line['net'])->toBeGreaterThanOrEqual(0)
+                ->and($line['vat'])->toBeGreaterThanOrEqual(0);
+            $sum2[$line['rate']] = [
+                'net' => ($sum2[$line['rate']]['net'] ?? 0) + $line['net'],
+                'vat' => ($sum2[$line['rate']]['vat'] ?? 0) + $line['vat'],
+            ];
+        }
+    }
+    foreach ($full2->rates as $line) {
+        expect($sum2[$line['rate']] ?? null)->toBe(['net' => $line['net'], 'vat' => $line['vat']]);
+    }
+});
+
+it('W-03 (Fund 3): creditNotePreview uses the same preflight validation as IssueCreditNote (422 for positions on Einbehalt/over-remaining and for amount 0)', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'W03 Kunde', 'email' => 'w03@example.test']);
+
+    // Combined #480 mixed-VAT invoice: r1 = 100 € paid -> 60 € credited / 40 € Einbehalt; r2 = 62,37 € unpaid cancelled
+    $project = ClientCase::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $quote = mixedRateQuoteForReview($project, 'AN-W03');
+
+    [$plan, [$r1, $r2]] = reviewPlan($project, [
+        ['amount' => 10_000, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+        ['amount' => 6_237, 'quote_id' => $quote->id, 'due' => '2026-09-01'],
+    ]);
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_w03_r1', checkoutSessionId: 'cs_test_w03_r1');
+    $invA = app(IssueInvoice::class)([$r1->fresh(), $r2->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
+
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_w03_r1', 'object' => 'refund', 'amount' => 6_000, 'status' => 'succeeded']],
+    ]));
+    app(SettlePaymentPlan::class)($plan->fresh(), [$r1->public_id => ['action' => 'credit', 'amount' => 6_000]], $admin);
+
+    // 1. positions: [1] (already credited Pos 1) -> 422
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invA->public_id}/gutschrift/vorschau", [
+            'positions' => [1],
+            'reason' => 'Vorschau Pos 1',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('positions');
+
+    // 2. positions: [2] with amount 6_237 (> remaining 4_000) -> 422
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invA->public_id}/gutschrift/vorschau", [
+            'positions' => [2],
+            'amount' => 6_237,
+            'reason' => 'Vorschau Pos 2',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
+
+    // 3. amount: 0 (no positions) -> 422
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invA->public_id}/gutschrift/vorschau", [
+            'amount' => 0,
+            'reason' => 'Vorschau 0',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
+
+    // 4. Healthy mixed-VAT invoice without Einbehalt: valid positions -> 200 OK, amount: 0 -> 422
+    $healthy = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($healthy->installments()->sole(), SettledVia::Transfer, '2026-12-10', null);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$healthy->public_id}/gutschrift/vorschau", [
+            'positions' => [1],
+            'amount' => 11_900,
+            'reason' => 'Gültige Vorschau',
+        ])
+        ->assertOk();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$healthy->public_id}/gutschrift/vorschau", [
+            'amount' => 0,
+            'reason' => 'Null-Vorschau',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
+});
+
+it('W-04 (Fund 4 & v0.27.2 settlement_key): hasSettledPlanRetention matches by settlement_key so 100%-credited rates are not blocked while v0.27.2 partial retentions are blocked', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'W04 Kunde', 'email' => 'w04@example.test']);
+
+    // Subcase A (Fund 4): r1 100% refunded across GS-1 (credited_item_ids = null) + GS-2 (:part:2, credited_item_ids = [$item1->id]); r2 kept
+    $projectA = ClientCase::factory()->create();
+    $projectA->attachContact($contact, CaseContactRole::Primary);
+    $quoteA = mixedRateQuoteForReview($projectA, 'AN-W04-A');
+
+    [$planA, [$ra1, $ra2]] = reviewPlan($projectA, [
+        ['amount' => 10_000, 'quote_id' => $quoteA->id, 'due' => '2026-08-01'],
+        ['amount' => 10_000, 'quote_id' => $quoteA->id, 'due' => '2026-09-01'],
+    ]);
+    app(MarkInstallmentPaid::class)($ra1->fresh(), SettledVia::Transfer, '2026-08-02', 'UEB-W04-1');
+    app(MarkInstallmentPaid::class)($ra2->fresh(), SettledVia::Transfer, '2026-09-02', 'UEB-W04-2');
+    $invA = app(IssueInvoice::class)([$ra1->fresh(), $ra2->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
+    $item1 = $invA->items->firstWhere('payment_installment_id', $ra1->id);
+    $pos1Fig = InvoiceFigures::forItems($invA, [$item1->id]);
+    $part1Fig = $pos1Fig->share(6_000);
+    $part2Fig = InvoiceFigures::forInvoice((new Invoice)->forceFill([
+        'imported_at' => now(),
+        'tax_lines' => array_values(array_map(
+            fn (array $line, int $i) => [
+                'rate' => $line['rate'],
+                'net' => $line['net'] - $part1Fig->rates[$i]['net'],
+                'vat' => $line['vat'] - $part1Fig->rates[$i]['vat'],
+            ],
+            $pos1Fig->rates,
+            array_keys($pos1Fig->rates),
+        )),
+    ]));
+
+    $baseKey = "settle:{$planA->public_id}:{$ra1->public_id}";
+    CreditNote::query()->create([
+        'invoice_id' => $invA->id,
+        'number' => 'GS-2026-W04-1',
+        'issued_at' => now()->subDays(2),
+        'amount' => 6_000,
+        'credited_item_ids' => null,
+        'tax_lines' => $part1Fig->rates,
+        'settlement_key' => $baseKey,
+        'reason' => 'Vor-R02 Teil 1',
+    ]);
+    CreditNote::query()->create([
+        'invoice_id' => $invA->id,
+        'number' => 'GS-2026-W04-2',
+        'issued_at' => now()->subDay(),
+        'amount' => 4_000,
+        'credited_item_ids' => [$item1->id],
+        'tax_lines' => $part2Fig->rates,
+        'settlement_key' => $baseKey.':part:2',
+        'reason' => 'Teil 2',
+    ]);
+    $planA->forceFill(['settled_at' => now()])->save();
+
+    $invAFresh = $invA->fresh(['creditNotes', 'items', 'installments.plan']);
+    expect(IssueCreditNote::hasSettledPlanRetention($invAFresh, $invAFresh->creditNotes))->toBeFalse();
+
+    // Crediting the remaining 10_000 (for kept r2) succeeds cleanly
+    $cnRest = app(IssueCreditNote::class)($invAFresh, 10_000, 'Rest r2', $admin);
+    expect((int) $cnRest->amount)->toBe(10_000);
+
+    // Subcase B (v0.27.2 settled plan retention with credited_item_ids = null): MUST be detected & refused with 422
+    $projectB = ClientCase::factory()->create();
+    $projectB->attachContact($contact, CaseContactRole::Primary);
+    $quoteB = mixedRateQuoteForReview($projectB, 'AN-W04-B');
+
+    [$planB, [$rb1, $rb2Open]] = reviewPlan($projectB, [
+        ['amount' => 10_000, 'quote_id' => $quoteB->id, 'due' => '2026-08-01'],
+        ['amount' => 162_500, 'quote_id' => $quoteB->id, 'due' => '2026-10-01'],
+    ]);
+    $invB = app(IssueInvoice::class)($rb1, dispatchRender: false)->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($rb1->fresh(), SettledVia::Transfer, '2026-08-02', 'UEB-W04-B1');
+    $fullB = InvoiceFigures::forInvoice($invB);
+    $v0272Part = $fullB->share(6_000);
+
+    CreditNote::query()->create([
+        'invoice_id' => $invB->id,
+        'number' => 'GS-2026-V0272-RET',
+        'issued_at' => now()->subDays(5),
+        'amount' => 6_000,
+        'credited_item_ids' => null,
+        'tax_lines' => null,
+        'settlement_key' => "settle:{$planB->public_id}:{$rb1->public_id}",
+        'pdf_path' => 'credit-notes/test/v0272-ret.pdf',
+        'reason' => 'v0.27.2 Plan-Einbehalt',
+    ]);
+    Storage::disk('documents')->put(MergeDataSnapshot::pathFor('credit-notes/test/v0272-ret.pdf'), json_encode([
+        'creditNote' => [
+            'vatLines' => array_map(fn (array $line) => [
+                'rate' => ($line['rate'] / 100).' %',
+                'net' => number_format($line['net'] / 100, 2, ',', '.').' €',
+                'vat' => number_format($line['vat'] / 100, 2, ',', '.').' €',
+            ], $v0272Part->rates),
+            'smallBusiness' => false,
+        ],
+    ], JSON_THROW_ON_ERROR));
+    $planB->forceFill(['settled_at' => now()])->save();
+
+    $invBFresh = $invB->fresh(['creditNotes', 'items', 'installments.plan']);
+    expect(IssueCreditNote::hasSettledPlanRetention($invBFresh, $invBFresh->creditNotes))->toBeTrue();
+    expect(fn () => app(IssueCreditNote::class)($invBFresh, 4_000, 'Einbehalt v0.27.2', $admin))
+        ->toThrow(ValidationException::class);
+});
