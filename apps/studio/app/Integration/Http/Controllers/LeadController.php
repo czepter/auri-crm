@@ -15,12 +15,14 @@ use App\Crm\Support\CrmVocabulary;
 use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Data\MessageData;
 use App\Engagement\Exceptions\InquiryReplyDeliveryException;
+use App\Engagement\Models\Message;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -217,12 +219,16 @@ class LeadController extends Controller
             ? null
             : 'api:'.hash('sha256', $actor->getKey().'|'.$idempotencyKey);
 
+        $findBySendToken = fn (string $token): ?Message => Message::query()
+            ->whereHas('thread', fn (Builder $q) => $q->where('case_id', $case->id))
+            ->whereNotNull('author_id')
+            ->whereJsonContains('send_tokens', $token)
+            ->with('thread')
+            ->latest('id')
+            ->first();
+
         if ($sendToken !== null) {
-            $existing = $case->latestThread()->first()?->messages()
-                ->whereNotNull('author_id')
-                ->whereJsonContains('send_tokens', $sendToken)
-                ->latest('id')
-                ->first();
+            $existing = $findBySendToken($sendToken);
 
             if ($existing !== null && ($existing->subject !== $validated['subject'] || $existing->body !== $validated['body'])) {
                 return response()->json([
@@ -249,11 +255,7 @@ class LeadController extends Controller
         }
 
         if ($message === null && $sendToken !== null) {
-            $message = $case->latestThread()->firstOrFail()->messages()
-                ->whereNotNull('author_id')
-                ->whereJsonContains('send_tokens', $sendToken)
-                ->latest('id')
-                ->firstOrFail();
+            $message = $findBySendToken($sendToken) ?? abort(404);
         }
 
         $lead = $case->lead()->firstOrFail();
