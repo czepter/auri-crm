@@ -17,12 +17,14 @@ use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\PaymentSettings;
 use App\Support\AuditLogger;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Stripe\Exception\AuthenticationException;
 use Stripe\Exception\CardException;
+use Stripe\Exception\ExceptionInterface;
 use Stripe\Exception\InvalidRequestException;
 use Stripe\Exception\PermissionException;
 use Stripe\StripeClient;
@@ -257,6 +259,7 @@ class IssueCreditNote
         array $additionalPlannedItemIds = [],
         ?Collection $simulatedEarlierCreditNotes = null,
         bool $checkStripe = true,
+        ?string $requestToken = null,
     ): ?InvoiceFigures {
         if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
@@ -301,11 +304,12 @@ class IssueCreditNote
             ]);
         }
 
+        $effectiveToken = filled($requestToken) ? trim($requestToken) : $settlementKey;
         $ownAttempt = null;
 
-        if ($settlementKey !== null) {
+        if ($effectiveToken !== null) {
             $ownAttempt = CreditNoteRefundAttempt::query()
-                ->where('request_token', $settlementKey)
+                ->where('request_token', $effectiveToken)
                 ->first();
 
             if ($ownAttempt !== null) {
@@ -321,9 +325,11 @@ class IssueCreditNote
                 }
 
                 if ($ownAttempt->status === 'pending') {
-                    foreach ($ownAttempt->steps ?? [] as $step) {
-                        if (PaymentSettings::stripeSecretKeyForSession($step['session_id'] ?? null) === null) {
-                            throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
+                    if ($checkStripe) {
+                        foreach ($ownAttempt->steps ?? [] as $step) {
+                            if (PaymentSettings::stripeSecretKeyForSession($step['session_id'] ?? null) === null) {
+                                throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
+                            }
                         }
                     }
 
@@ -335,7 +341,7 @@ class IssueCreditNote
         $pendingAttempts = CreditNoteRefundAttempt::query()
             ->where('invoice_id', $invoice->id)
             ->where('status', 'pending')
-            ->when($settlementKey !== null, fn ($q) => $q->where('request_token', '!=', $settlementKey))
+            ->when($effectiveToken !== null, fn ($q) => $q->where('request_token', '!=', $effectiveToken))
             ->get();
 
         $alreadyCreditedAmount = (int) $dbCreditNotes->sum('amount');
@@ -353,18 +359,34 @@ class IssueCreditNote
             $this->assertPriorTaxLinesProvable($invoice, $existingCreditNotes);
         }
 
-        if ($hasMixedVat && $hasUnallocatedCredit && $normalizedItemIds !== null) {
-            throw ValidationException::withMessages([
-                'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
-            ]);
-        }
+        if ($settlementKey === null && $hasMixedVat) {
+            if ($normalizedItemIds !== null) {
+                throw ValidationException::withMessages([
+                    'positions' => __('payments.creditNoteMixedVatFullOnly'),
+                ]);
+            }
 
-        if ($normalizedItemIds === null && $hasMixedVat && (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($invoice, $existingCreditNotes))) {
-            throw ValidationException::withMessages([
-                'positions' => self::hasSettledPlanRetention($invoice, $existingCreditNotes)
-                    ? __('payments.creditNoteItemAlreadyCredited')
-                    : __('payments.creditNoteMixedVatRequiresItems'),
-            ]);
+            if (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($invoice, $existingCreditNotes)) {
+                throw ValidationException::withMessages([
+                    'amount' => self::hasSettledPlanRetention($invoice, $existingCreditNotes)
+                        ? __('payments.creditNoteItemAlreadyCredited')
+                        : __('payments.creditNoteMixedVatFullOnly'),
+                ]);
+            }
+        } elseif ($hasMixedVat) {
+            if ($hasUnallocatedCredit && $normalizedItemIds !== null) {
+                throw ValidationException::withMessages([
+                    'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
+                ]);
+            }
+
+            if ($normalizedItemIds === null && (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($invoice, $existingCreditNotes))) {
+                throw ValidationException::withMessages([
+                    'positions' => self::hasSettledPlanRetention($invoice, $existingCreditNotes)
+                        ? __('payments.creditNoteItemAlreadyCredited')
+                        : __('payments.creditNoteMixedVatFullOnly'),
+                ]);
+            }
         }
 
         $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
@@ -412,7 +434,7 @@ class IssueCreditNote
         ]))->setRelation('invoice', $invoice);
         $proposedFigures = InvoiceFigures::forCreditNote($provisional);
 
-        if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
+        if ($hasMixedVat) {
             $this->assertPriorTaxLinesProvable($invoice, $existingCreditNotes, $proposedFigures);
         }
 
@@ -680,18 +702,34 @@ class IssueCreditNote
                 $this->assertPriorTaxLinesProvable($locked, $existingCreditNotes);
             }
 
-            if ($hasMixedVat && $hasUnallocatedCredit && $itemIds !== null) {
-                throw ValidationException::withMessages([
-                    'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
-                ]);
-            }
+            if ($settlementKey === null && $hasMixedVat) {
+                if ($itemIds !== null) {
+                    throw ValidationException::withMessages([
+                        'positions' => __('payments.creditNoteMixedVatFullOnly'),
+                    ]);
+                }
 
-            if ($itemIds === null && $hasMixedVat && (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($locked, $existingCreditNotes))) {
-                throw ValidationException::withMessages([
-                    'positions' => self::hasSettledPlanRetention($locked, $existingCreditNotes)
-                        ? __('payments.creditNoteItemAlreadyCredited')
-                        : __('payments.creditNoteMixedVatRequiresItems'),
-                ]);
+                if (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($locked, $existingCreditNotes)) {
+                    throw ValidationException::withMessages([
+                        'amount' => self::hasSettledPlanRetention($locked, $existingCreditNotes)
+                            ? __('payments.creditNoteItemAlreadyCredited')
+                            : __('payments.creditNoteMixedVatFullOnly'),
+                    ]);
+                }
+            } elseif ($hasMixedVat) {
+                if ($hasUnallocatedCredit && $itemIds !== null) {
+                    throw ValidationException::withMessages([
+                        'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
+                    ]);
+                }
+
+                if ($itemIds === null && (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($locked, $existingCreditNotes))) {
+                    throw ValidationException::withMessages([
+                        'positions' => self::hasSettledPlanRetention($locked, $existingCreditNotes)
+                            ? __('payments.creditNoteItemAlreadyCredited')
+                            : __('payments.creditNoteMixedVatFullOnly'),
+                    ]);
+                }
             }
 
             $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
@@ -731,7 +769,7 @@ class IssueCreditNote
                 ]);
             }
 
-            if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
+            if ($hasMixedVat) {
                 $locked->setRelation('creditNotes', $existingCreditNotes);
                 $provisional = (new CreditNote([
                     'amount' => $amount,
@@ -1073,77 +1111,87 @@ class IssueCreditNote
         ?array $creditedItemIds = null,
         ?array $plannedTaxLines = null,
     ): CreditNote {
-        [$creditNote, $createdNow] = DB::transaction(function () use (
-            $invoice,
-            $attempt,
-            $steps,
-            $amount,
-            $reason,
-            $actor,
-            $issuedOn,
-            $intro,
-            $outro,
-            $template,
-            $settlementKey,
-            $hasStripe,
-            $creditedItemIds,
-            $plannedTaxLines,
-        ): array {
-            if ($invoice->case_id !== null) {
-                ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
-            }
+        for ($try = 1; ; $try++) {
+            try {
+                [$creditNote, $createdNow] = DB::transaction(function () use (
+                    $invoice,
+                    $attempt,
+                    $steps,
+                    $amount,
+                    $reason,
+                    $actor,
+                    $issuedOn,
+                    $intro,
+                    $outro,
+                    $template,
+                    $settlementKey,
+                    $hasStripe,
+                    $creditedItemIds,
+                    $plannedTaxLines,
+                ): array {
+                    if ($invoice->case_id !== null) {
+                        ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
+                    }
 
-            $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
-            $lockedAttempt = CreditNoteRefundAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+                    $locked = Invoice::query()->whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+                    $lockedAttempt = CreditNoteRefundAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
 
-            if ($lockedAttempt->status === 'completed' && $lockedAttempt->credit_note_id !== null) {
-                return [CreditNote::query()->findOrFail($lockedAttempt->credit_note_id), false];
-            }
+                    if ($lockedAttempt->status === 'completed' && $lockedAttempt->credit_note_id !== null) {
+                        return [CreditNote::query()->findOrFail($lockedAttempt->credit_note_id), false];
+                    }
 
-            $ids = [];
-            $refunded = 0;
+                    $ids = [];
+                    $refunded = 0;
 
-            foreach ($steps as $step) {
-                $settlement = StripeCheckoutSettlement::query()
-                    ->whereKey($step['settlement_id'])
-                    ->lockForUpdate()
-                    ->first();
+                    foreach ($steps as $step) {
+                        $settlement = StripeCheckoutSettlement::query()
+                            ->whereKey($step['settlement_id'])
+                            ->lockForUpdate()
+                            ->first();
 
-                if ($settlement !== null) {
-                    $settlement->increment('refunded_amount', (int) $step['amount']);
+                        if ($settlement !== null) {
+                            $settlement->increment('refunded_amount', (int) $step['amount']);
+                        }
+
+                        $ids[] = (string) $step['stripe_refund_id'];
+                        $refunded += (int) $step['amount'];
+                    }
+
+                    $creditNote = $this->createCreditNote(
+                        $locked,
+                        $amount,
+                        $reason,
+                        $actor,
+                        $issuedOn,
+                        $intro,
+                        $outro,
+                        $template,
+                        $settlementKey,
+                        refundIds: $ids,
+                        refundedAmount: $refunded,
+                        hasStripe: $hasStripe,
+                        creditedItemIds: $creditedItemIds,
+                        plannedTaxLines: $plannedTaxLines,
+                    );
+
+                    $lockedAttempt->forceFill([
+                        'status' => 'completed',
+                        'amount' => $amount,
+                        'credited_item_ids' => $creditedItemIds,
+                        'credit_note_id' => $creditNote->id,
+                        'steps' => $steps,
+                    ])->save();
+
+                    return [$creditNote, true];
+                }, 3);
+
+                break;
+            } catch (UniqueConstraintViolationException $e) {
+                if ($try >= 5 || ! str_contains($e->getMessage(), 'quote_number_counters_tenant_id_document_type_year_counter')) {
+                    throw $e;
                 }
-
-                $ids[] = (string) $step['stripe_refund_id'];
-                $refunded += (int) $step['amount'];
             }
-
-            $creditNote = $this->createCreditNote(
-                $locked,
-                $amount,
-                $reason,
-                $actor,
-                $issuedOn,
-                $intro,
-                $outro,
-                $template,
-                $settlementKey,
-                refundIds: $ids,
-                refundedAmount: $refunded,
-                hasStripe: $hasStripe,
-                creditedItemIds: $creditedItemIds,
-                plannedTaxLines: $plannedTaxLines,
-            );
-
-            $lockedAttempt->forceFill([
-                'status' => 'completed',
-                'amount' => $amount,
-                'credited_item_ids' => $creditedItemIds,
-                'credit_note_id' => $creditNote->id,
-                'steps' => $steps,
-            ])->save();
-
-            return [$creditNote, true];
-        }, 3);
+        }
 
         if ($createdNow) {
             RenderCreditNoteJob::dispatch($creditNote);
@@ -1436,6 +1484,12 @@ class IssueCreditNote
                         'amount' => $succeededAmount / 100,
                         'number' => $partialNote->number,
                     ]),
+                ]);
+            } catch (ExceptionInterface $e) {
+                report($e);
+
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteStripeFailed'),
                 ]);
             }
 

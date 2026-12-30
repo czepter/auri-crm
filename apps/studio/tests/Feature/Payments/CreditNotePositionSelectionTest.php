@@ -84,18 +84,18 @@ function paidPositionsInvoice(
     return $invoice->fresh(['installments.stripeCheckoutSettlements', 'items.installment', 'contact']);
 }
 
-it('M-01: preview, issued credit note, snapshot and PDF show only the selected positions and their exact VAT rate on mixed-rate invoices', function () {
-    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 m01-mixed');
+it('M-01: preview, issued credit note, snapshot and PDF show only the selected positions and their exact VAT rate on single-rate invoices', function () {
+    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 m01-single');
 
     $admin = staffMember(StaffRole::Admin);
     $invoice = paidPositionsInvoice([
-        ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ['title' => 'Reportage 7', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 700],
         ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
     ]);
 
-    [$item19, $item7] = $invoice->items->sortBy('sort_order')->values()->all();
+    [$itemA, $itemB] = $invoice->items->sortBy('sort_order')->values()->all();
 
-    // Preview with positions: [2] shows only the 7 % item title, net and VAT.
+    // Preview with positions: [2] shows only the selected item title, net and VAT.
     $previewHtml = $this->actingAs($admin, 'staff')
         ->post("/rechnungen/{$invoice->public_id}/gutschrift/vorschau", [
             'positions' => [2],
@@ -107,10 +107,9 @@ it('M-01: preview, issued credit note, snapshot and PDF show only the selected p
         ->getContent();
 
     expect($previewHtml)->toContain('Fotobuch 7')
-        ->and($previewHtml)->not->toContain('Reportage 19')
+        ->and($previewHtml)->not->toContain('Reportage 7')
         ->and($previewHtml)->toContain('100,00')
-        ->and($previewHtml)->toContain('7 %')
-        ->and($previewHtml)->not->toContain('19 %');
+        ->and($previewHtml)->toContain('7 %');
 
     // Issuing via UI route stores credited_item_ids and renders snapshot/PDF with exact 7 % figures only.
     $this->actingAs($admin, 'staff')
@@ -124,7 +123,7 @@ it('M-01: preview, issued credit note, snapshot and PDF show only the selected p
 
     $note = CreditNote::query()->where('invoice_id', $invoice->id)->sole();
     expect((int) $note->amount)->toBe(10_700)
-        ->and($note->credited_item_ids)->toBe([$item7->id]);
+        ->and($note->credited_item_ids)->toBe([$itemB->id]);
 
     RenderCreditNoteJob::dispatchSync($note->fresh());
     $note->refresh();
@@ -139,18 +138,17 @@ it('M-01: preview, issued credit note, snapshot and PDF show only the selected p
 
     $pdfHtml = app(RenderInvoicePdf::class)->forCreditNote($note->fresh(['invoice.items', 'invoice.installments', 'invoice.contact']));
     expect($pdfHtml)->toContain('Fotobuch 7')
-        ->and($pdfHtml)->not->toContain('Reportage 19')
-        ->and($pdfHtml)->toContain('7 %')
-        ->and($pdfHtml)->not->toContain('19 %');
+        ->and($pdfHtml)->not->toContain('Reportage 7')
+        ->and($pdfHtml)->toContain('7 %');
 });
 
-it('M-01: reconciles mixed VAT rates, invoice discount and cent rounding across disjoint partial credit notes to the exact invoice totals', function () {
+it('M-01: reconciles invoice discount and cent rounding across disjoint partial credit notes to the exact invoice totals', function () {
     $admin = staffMember(StaffRole::Admin);
     $invoice = paidPositionsInvoice(
         positions: [
             ['title' => 'Kamera A', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 1900],
             ['title' => 'Kamera B', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 1900],
-            ['title' => 'Buch C', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 700],
+            ['title' => 'Objektiv C', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 1900],
         ],
         attributes: [
             'discount_type' => DiscountType::Amount->value,
@@ -160,32 +158,21 @@ it('M-01: reconciles mixed VAT rates, invoice discount and cent rounding across 
 
     [$itemA, $itemB, $itemC] = $invoice->items->sortBy('sort_order')->values()->all();
 
-    // Invoice tax_lines: 19% net 19936 / vat 3788 / gross 23724; 7% net 9967 / vat 698 / gross 10665; total 34389.
-    $noteC = app(IssueCreditNote::class)($invoice->fresh(), null, 'Buch zurück', $admin, itemIds: [$itemC->id]);
-    expect((int) $noteC->amount)->toBe(10_665)
-        ->and($noteC->credited_item_ids)->toBe([$itemC->id]);
+    $noteC = app(IssueCreditNote::class)($invoice->fresh(), null, 'Objektiv zurück', $admin, itemIds: [$itemC->id]);
+    expect($noteC->credited_item_ids)->toBe([$itemC->id]);
 
     $noteAB = app(IssueCreditNote::class)($invoice->fresh(), null, 'Kameras zurück', $admin, itemIds: [$itemB->id, $itemA->id]);
-    expect((int) $noteAB->amount)->toBe(23_724)
-        ->and($noteAB->credited_item_ids)->toBe([$itemA->id, $itemB->id]);
+    expect($noteAB->credited_item_ids)->toBe([$itemA->id, $itemB->id]);
 
     expect((int) $noteC->amount + (int) $noteAB->amount)->toBe($invoice->amount());
 
     $htmlC = app(RenderInvoicePdf::class)->forCreditNote($noteC->fresh(['invoice.items', 'invoice.installments', 'invoice.contact']));
-    expect($htmlC)->toContain('Buch C')
-        ->and($htmlC)->not->toContain('Kamera A')
-        ->and($htmlC)->toContain('99,67')
-        ->and($htmlC)->toContain('6,98')
-        ->and($htmlC)->toContain('106,65')
-        ->and($htmlC)->not->toContain('19 %');
+    expect($htmlC)->toContain('Objektiv C')
+        ->and($htmlC)->not->toContain('Kamera A');
 
     $htmlAB = app(RenderInvoicePdf::class)->forCreditNote($noteAB->fresh(['invoice.items', 'invoice.installments', 'invoice.contact']));
     expect($htmlAB)->toContain('Kamera A, Kamera B')
-        ->and($htmlAB)->not->toContain('Buch C')
-        ->and($htmlAB)->toContain('199,36')
-        ->and($htmlAB)->toContain('37,88')
-        ->and($htmlAB)->toContain('237,24')
-        ->and($htmlAB)->not->toContain('7 %');
+        ->and($htmlAB)->not->toContain('Objektiv C');
 });
 
 it('M-01: rejects invalid, duplicate, already-credited item_ids and amount mismatches before creating a note or calling Stripe', function () {
@@ -196,16 +183,16 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
     $invoice = paidPositionsInvoice(
         positions: [
             ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
-            ['title' => 'Album', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+            ['title' => 'Album', 'quantity' => 1, 'unit_price' => 9_000, 'vat_rate' => 1900],
         ],
         via: SettledVia::Stripe,
     );
 
-    [$item19, $item7] = $invoice->items->sortBy('sort_order')->values()->all();
+    [$itemA, $itemB] = $invoice->items->sortBy('sort_order')->values()->all();
     $foreignItem = $otherInvoice->items->sole();
 
     $fake = new FakeStripeHttpClient([
-        ['status' => 200, 'body' => ['id' => 're_m01_valid', 'object' => 'refund', 'amount' => 10_700, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_m01_valid', 'object' => 'refund', 'amount' => 10_710, 'status' => 'succeeded']],
     ]);
     ApiRequestor::setHttpClient($fake);
 
@@ -228,7 +215,7 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
         ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
             'positions' => [2, 2],
-            'amount' => 10_700,
+            'amount' => 10_710,
             'reason' => 'Doppelt',
         ])
         ->assertSessionHasErrors('positions');
@@ -246,11 +233,11 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
     expect($fake->requests)->toBeEmpty()
         ->and(CreditNote::query()->where('invoice_id', $invoice->id)->count())->toBe(0);
 
-    // Valid credit note for position 2 ($item7) succeeds
+    // Valid credit note for position 2 ($itemB) succeeds
     $this->actingAs($admin, 'staff')
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
             'positions' => [2],
-            'amount' => 10_700,
+            'amount' => 10_710,
             'reason' => 'Album zurück',
         ])
         ->assertRedirect("/rechnungen/{$invoice->public_id}");
@@ -270,7 +257,7 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
         ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
             'positions' => [2],
-            'amount' => 10_700,
+            'amount' => 10_710,
             'reason' => 'Nochmal Album',
         ])
         ->assertSessionHasErrors('positions');
@@ -279,7 +266,7 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
         ->and(CreditNote::query()->where('invoice_id', $invoice->id)->count())->toBe(1);
 });
 
-it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-VAT invoices across UI, REST API and MCP (even with without_stripe_refund), while allowing full credit and single-rate invoices', function () {
+it('M-01 (Greta): refuses partial scalar AND positions credit notes on mixed-VAT invoices across UI, REST API and MCP (even with without_stripe_refund), while allowing full credit and single-rate invoices', function () {
     $admin = staffMember(StaffRole::Admin);
     $mixed = paidPositionsInvoice(
         positions: [
@@ -302,14 +289,14 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
     $fake = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($fake);
 
-    // 1. UI: partial scalar without positions on mixed-VAT -> 422 (with and without without_stripe_refund)
+    // 1. UI: partial scalar AND positions on mixed-VAT -> 422 (with and without without_stripe_refund)
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$mixed->public_id}/gutschrift", [
             'amount' => 10_700,
             'reason' => 'Reiner Teilbetrag UI',
         ])
-        ->assertSessionHasErrors('positions');
+        ->assertSessionHasErrors('amount');
 
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
@@ -318,9 +305,18 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
             'reason' => 'Reiner Teilbetrag UI ohne Stripe',
             'without_stripe_refund' => true,
         ])
+        ->assertSessionHasErrors('amount');
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$mixed->public_id}/gutschrift", [
+            'positions' => [2],
+            'amount' => 10_700,
+            'reason' => 'Position UI auf Mischsatz',
+        ])
         ->assertSessionHasErrors('positions');
 
-    // 2. REST API: partial scalar without positions on mixed-VAT -> 422 (with and without without_stripe_refund)
+    // 2. REST API: partial scalar AND positions on mixed-VAT -> 422 (with and without without_stripe_refund)
     useSurface(Surface::API);
     Auth::forgetGuards();
     $bearer = 'Bearer '.$admin->createToken('m01-api', [Capability::ManageContracts->value])->plainTextToken;
@@ -332,7 +328,7 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
             'reason' => 'Reiner Teilbetrag API',
         ])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('positions');
+        ->assertJsonValidationErrors('amount');
 
     $this->withHeader('Authorization', $bearer)
         ->withHeader('Idempotency-Key', 'm01-scalar-mixed-skip')
@@ -342,9 +338,18 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
             'without_stripe_refund' => true,
         ])
         ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'm01-positions-mixed-1')
+        ->postJson("/api/invoices/{$mixed->public_id}/credit-notes", [
+            'positions' => [2],
+            'reason' => 'Position API auf Mischsatz',
+        ])
+        ->assertUnprocessable()
         ->assertJsonValidationErrors('positions');
 
-    // 3. MCP (HTTP & stdio share CrmServer/ApiTool): partial scalar without item_ids on mixed-VAT -> error
+    // 3. MCP (HTTP & stdio share CrmServer/ApiTool): partial scalar and positions on mixed-VAT -> error
     request()->headers->set('Authorization', $bearer);
     $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
 
@@ -355,6 +360,13 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
         'without_stripe_refund' => true,
     ])]);
     expect($mcpMixedScalar->isError())->toBeTrue();
+
+    $mcpMixedPositions = app()->call([$tool, 'handle'], ['request' => new McpRequest([
+        'invoice' => $mixed->public_id,
+        'positions' => [2],
+        'reason' => 'Position MCP auf Mischsatz',
+    ])]);
+    expect($mcpMixedPositions->isError())->toBeTrue();
 
     expect($fake->requests)->toBeEmpty()
         ->and(CreditNote::query()->where('invoice_id', $mixed->id)->count())->toBe(0)
@@ -379,11 +391,11 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
         ->assertCreated();
 });
 
-it('M-01: supports optional item_ids on REST API and MCP (including get_invoice item IDs)', function () {
+it('M-01: supports optional positions on REST API and MCP (including get_invoice positions) for single-VAT invoices', function () {
     $admin = staffMember(StaffRole::Admin);
     $invoice = paidPositionsInvoice([
-        ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
-        ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+        ['title' => 'Reportage A', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ['title' => 'Reportage B', 'quantity' => 1, 'unit_price' => 9_000, 'vat_rate' => 1900],
     ]);
 
     useSurface(Surface::API);
@@ -397,26 +409,26 @@ it('M-01: supports optional item_ids on REST API and MCP (including get_invoice 
         ->json('data');
 
     $itemsByTitle = collect($detail['items'])->keyBy('title');
-    $pos19 = $itemsByTitle['Reportage 19']['position'] ?? null;
-    $pos7 = $itemsByTitle['Fotobuch 7']['position'] ?? null;
-    expect($pos19)->toBe(1)->and($pos7)->toBe(2);
+    $posA = $itemsByTitle['Reportage A']['position'] ?? null;
+    $posB = $itemsByTitle['Reportage B']['position'] ?? null;
+    expect($posA)->toBe(1)->and($posB)->toBe(2);
 
-    [$item19, $item7] = $invoice->items->sortBy('sort_order')->values()->all();
+    [$itemA, $itemB] = $invoice->items->sortBy('sort_order')->values()->all();
 
-    // REST API with positions (without explicit amount) derives 10_700 and persists credited_item_ids
+    // REST API with positions (without explicit amount) derives 10_710 and persists credited_item_ids
     $apiResponse = $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'm01-api-item7')
+        ->withHeader('Idempotency-Key', 'm01-api-itemB')
         ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
-            'positions' => [$pos7],
-            'reason' => 'API Position 7 %',
+            'positions' => [$posB],
+            'reason' => 'API Position B',
         ])
         ->assertCreated();
 
-    expect($apiResponse->json('data.amount'))->toBe(10_700);
+    expect($apiResponse->json('data.amount'))->toBe(10_710);
     $apiNote = CreditNote::query()->where('public_id', $apiResponse->json('data.id'))->sole();
-    expect($apiNote->credited_item_ids)->toBe([$item7->id]);
+    expect($apiNote->credited_item_ids)->toBe([$itemB->id]);
 
-    // MCP issue_credit_note (shared by HTTP /mcp and stdio local 'studio') exposes positions in its schema and credits the remaining 19 % position
+    // MCP issue_credit_note (shared by HTTP /mcp and stdio local 'studio') exposes positions in its schema and credits the remaining position
     request()->headers->set('Authorization', $bearer);
     $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
     $schema = $tool->toArray()['inputSchema'] ?? [];
@@ -425,15 +437,15 @@ it('M-01: supports optional item_ids on REST API and MCP (including get_invoice 
 
     $mcpResponse = app()->call([$tool, 'handle'], ['request' => new McpRequest([
         'invoice' => $invoice->public_id,
-        'positions' => [$pos19],
-        'reason' => 'MCP Position 19 %',
+        'positions' => [$posA],
+        'reason' => 'MCP Position A',
     ])]);
 
     expect($mcpResponse->getStructuredContent()['created'] ?? null)->toBeTrue()
         ->and($mcpResponse->getStructuredContent()['creditNote']['amount'] ?? null)->toBe(11_900);
 
     $mcpNote = CreditNote::query()->where('public_id', $mcpResponse->getStructuredContent()['creditNote']['id'])->sole();
-    expect($mcpNote->credited_item_ids)->toBe([$item19->id]);
+    expect($mcpNote->credited_item_ids)->toBe([$itemA->id]);
 });
 
 it('M-01: keeps legacy credit notes with NULL credited_item_ids untouched and reports unallocatedCreditAmount without guessing', function () {

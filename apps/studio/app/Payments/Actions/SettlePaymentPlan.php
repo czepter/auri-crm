@@ -9,6 +9,7 @@ use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Support\InvoiceFigures;
@@ -112,6 +113,7 @@ class SettlePaymentPlan
                     $dropped = [];
                     $installments = $locked->installments()->with('invoice.creditNotes')->orderBy('id')->lockForUpdate()->get()->sortBy('sort_order')->values();
                     $this->refuseUndatedTicks($installments);
+                    $this->refusePendingRefundAttempts($installments);
 
                     foreach ($installments as $installment) {
                         if ($installment->isCancelled()) {
@@ -174,6 +176,7 @@ class SettlePaymentPlan
         $plannedItemsByInvoice = [];
         $plannedNotesByInvoice = [];
         $plannedTaxLines = [];
+        $resumedTokens = [];
 
         foreach ($installments as $installment) {
             if ($installment->isCancelled() || (int) $installment->paid_amount === 0 || $installment->invoice === null) {
@@ -193,6 +196,8 @@ class SettlePaymentPlan
             if ($resolved['delta'] === 0) {
                 continue;
             }
+
+            $resumedTokens[] = $resolved['partKey'];
 
             $simulatedEarlier = collect($plannedNotesByInvoice[$invoiceId] ?? []);
             $plannedFigures = $this->issueCreditNote->preflight(
@@ -224,7 +229,35 @@ class SettlePaymentPlan
             }
         }
 
+        $this->refusePendingRefundAttempts($installments, $resumedTokens);
+
         return $plannedTaxLines;
+    }
+
+    /**
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @param  list<string>  $resumedTokens
+     */
+    private function refusePendingRefundAttempts(Collection $installments, array $resumedTokens = []): void
+    {
+        $invoiceIds = $installments->pluck('invoice_id')->filter()->unique()->values()->all();
+
+        if ($invoiceIds === []) {
+            return;
+        }
+
+        $pending = CreditNoteRefundAttempt::query()
+            ->whereIn('invoice_id', $invoiceIds)
+            ->where('status', 'pending')
+            ->when($resumedTokens !== [], fn ($q) => $q->whereNotIn('request_token', $resumedTokens))
+            ->orderBy('id')
+            ->first();
+
+        if ($pending !== null) {
+            throw ValidationException::withMessages([
+                'plan' => __('payments.settlePendingRefund', ['amount' => ((int) $pending->amount) / 100]),
+            ]);
+        }
     }
 
     /**

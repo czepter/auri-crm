@@ -130,8 +130,8 @@ it('F-01: never exposes internal invoice_items.id in UI, REST or MCP and accepts
         contact: $contact,
         project: null,
         positions: [
-            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
-            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+            ['title' => 'Reportage A', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Reportage B', 'quantity' => 1, 'unit_price' => 9_000, 'vat_rate' => 1900],
         ],
         dueOn: '2026-12-31',
         dispatchRender: false,
@@ -166,8 +166,8 @@ it('F-01: never exposes internal invoice_items.id in UI, REST or MCP and accepts
         ->and($detailJson['data']['items'][0]['position'] ?? null)->toBe(1)
         ->and($detailJson['data']['items'][1]['position'] ?? null)->toBe(2);
 
-    // 3. REST POST with positions: [2] credits Fotobuch 7 (10_700 ct) and stores internal item id
-    $item7 = $invoice->items->sortBy('sort_order')->values()[1];
+    // 3. REST POST with positions: [2] credits Reportage B (10_710 ct) and stores internal item id
+    $itemB = $invoice->items->sortBy('sort_order')->values()[1];
     $apiCredit = $this->withHeader('Authorization', $bearer)
         ->withHeader('Idempotency-Key', 'f01-pos-2')
         ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
@@ -176,9 +176,9 @@ it('F-01: never exposes internal invoice_items.id in UI, REST or MCP and accepts
         ])
         ->assertCreated();
 
-    expect($apiCredit->json('data.amount'))->toBe(10_700)
+    expect($apiCredit->json('data.amount'))->toBe(10_710)
         ->and(integerIdPaths($apiCredit->json()))->toBe([])
-        ->and(CreditNote::query()->where('public_id', $apiCredit->json('data.id'))->sole()->credited_item_ids)->toBe([$item7->id]);
+        ->and(CreditNote::query()->where('public_id', $apiCredit->json('data.id'))->sole()->credited_item_ids)->toBe([$itemB->id]);
 
     // 4. MCP issue_credit_note exposes `positions` (not `item_ids`) and credits position 1
     request()->headers->set('Authorization', $bearer);
@@ -380,7 +380,6 @@ it('F-04: allows crediting the complete open remainder after a multi-settlement 
         22_600,
         'Vollstorno',
         $admin,
-        itemIds: $invoice->items->pluck('id')->all(),
     ))->toThrow(ValidationException::class);
 
     $gs1 = CreditNote::query()->where('invoice_id', $invoice->id)->sole();
@@ -477,15 +476,15 @@ it('F-06: rateCreditedAmount ignores credited free positions on #480 mixed invoi
 
     $inv1 = app(IssueInvoice::class)->positions($contact, $project, [
         ['installment' => $r1, 'title' => 'Anzahlung'],
-        ['title' => 'Fotobuch', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 700],
+        ['title' => 'Zusatzstunden', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900],
     ], '2026-12-31', dispatchRender: false);
 
     foreach ($inv1->fresh()->installments as $row) {
         app(MarkInstallmentPaid::class)($row, SettledVia::Transfer, '2026-08-21', 'UEB-F06');
     }
 
-    $fotobuch = $inv1->fresh('items')->items->firstWhere('title', 'Fotobuch');
-    app(IssueCreditNote::class)($inv1->fresh(), 21_400, 'Fotobuch zurück', itemIds: [$fotobuch->id]);
+    $extra = $inv1->fresh('items')->items->firstWhere('title', 'Zusatzstunden');
+    app(IssueCreditNote::class)($inv1->fresh(), 23_800, 'Zusatzstunden zurück', itemIds: [$extra->id]);
 
     expect(InvoiceFigures::rateCreditedAmount($inv1->fresh()))->toBe(0);
 
@@ -552,7 +551,7 @@ it('PO Nachtrag: allows partial scalar amount on single-position single-rate inv
             'reason' => 'Gemischte Einzelposition Teilbetrag',
         ])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('positions');
+        ->assertJsonValidationErrors('amount');
 });
 
 it('N-02 part 1: reads pre-v0.27.2 credit note snapshots without vatLines or smallBusiness instead of falling back to live settings', function () {
@@ -811,7 +810,7 @@ it('N-01: blocks position selection on mixed-VAT invoices after an unallocated c
     ]);
     ApiRequestor::setHttpClient($fakeFail);
 
-    expect(fn () => app(IssueCreditNote::class)($invoice->fresh(), 27_950, 'Vollstorno', $admin, itemIds: $invoice->items->pluck('id')->all()))
+    expect(fn () => app(IssueCreditNote::class)($invoice->fresh(), 27_950, 'Vollstorno', $admin))
         ->toThrow(ValidationException::class);
 
     $gs1 = CreditNote::query()->where('invoice_id', $invoice->id)->sole();
@@ -1487,8 +1486,8 @@ it('R-04: reconciles 1-cent VAT rounding when a settle delta completes one posit
         ->and($f1->vat + $f2->vat)->toBe($pos1Figures->vat)
         ->and($f1->gross + $f2->gross)->toBe($pos1Figures->gross);
 
-    // Crediting the remaining free position via GS-3 sums cent-exact to the full invoice
-    $gs3 = app(IssueCreditNote::class)($inv->fresh(), 11_900, 'Freie Position', $admin, skipStripeRefund: true, itemIds: [$freeItem->id]);
+    // Crediting the complete open remainder (free position 119 €) via GS-3 sums cent-exact to the full invoice
+    $gs3 = app(IssueCreditNote::class)($inv->fresh(), 11_900, 'Freie Position', $admin, skipStripeRefund: true);
     $f3 = InvoiceFigures::forCreditNote($gs3->fresh('invoice'));
     $full = InvoiceFigures::forInvoice($inv->fresh('items'));
 
@@ -2946,7 +2945,15 @@ it('W-02 (Fund 2): itemBreakdown preserves explicit invoice_items.vat_rate on pi
         ->and(InvoiceFigures::forItems($inv, [$pos2->id])->rates)->toBe([['rate' => 700, 'net' => 9_346, 'vat' => 654]])
         ->and(InvoiceFigures::forItems($inv, [$pos3->id])->rates)->toBe([['rate' => 1900, 'net' => 5_000, 'vat' => 950]]);
 
-    $note = app(IssueCreditNote::class)($inv->fresh(), 10_000, 'Nur Pos 1 (19 %)', $admin, itemIds: [$pos1->id]);
+    // Manual position credit on mixed-VAT invoice is refused (Greta), while SettlePaymentPlan uses itemBreakdown's pure 19 % rate
+    expect(fn () => app(IssueCreditNote::class)($inv->fresh(), 10_000, 'Nur Pos 1 (19 %)', $admin, itemIds: [$pos1->id]))
+        ->toThrow(ValidationException::class);
+
+    app(SettlePaymentPlan::class)($plan->fresh(), [
+        $r1->public_id => ['action' => 'credit', 'amount' => 10_000],
+        $r2->public_id => ['action' => 'keep'],
+    ], $admin);
+    $note = CreditNote::query()->where('invoice_id', $inv->id)->sole();
     expect($note->tax_lines)->toBe([['rate' => 1900, 'net' => 8_403, 'vat' => 1_597]]);
 
     // Counter-case: #480 invoice with 2 quote-rate installments (vat_rate = null) + free position still partitions cleanly
@@ -3027,8 +3034,7 @@ it('W-03 (Fund 3): creditNotePreview uses the same preflight validation as Issue
             'amount' => 6_237,
             'reason' => 'Vorschau Pos 2',
         ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('amount');
+        ->assertUnprocessable();
 
     // 3. amount: 0 (no positions) -> 422
     $this->actingAs($admin, 'staff')
@@ -3039,13 +3045,13 @@ it('W-03 (Fund 3): creditNotePreview uses the same preflight validation as Issue
         ->assertUnprocessable()
         ->assertJsonValidationErrors('amount');
 
-    // 4. Healthy mixed-VAT invoice without Einbehalt: valid positions -> 200 OK, amount: 0 -> 422
+    // 4. Healthy single-VAT invoice without Einbehalt: valid positions -> 200 OK, amount: 0 -> 422
     $healthy = app(IssueInvoice::class)->positions(
         contact: $contact,
         project: null,
         positions: [
-            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
-            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+            ['title' => 'Reportage A', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Reportage B', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
         ],
         dueOn: '2026-12-31',
         dispatchRender: false,

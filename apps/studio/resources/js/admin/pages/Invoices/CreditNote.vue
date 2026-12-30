@@ -38,7 +38,7 @@ const row = computed(() => props.invoice.row)
 const creditedSet = computed(() => new Set(props.creditedPositions ?? []))
 const positionOf = (item: App.Payments.Data.InvoiceDetailData['items'][number], index: number) => item.position ?? index + 1
 const isCredited = (position: number) => creditedSet.value.has(position)
-const selectable = computed(() => props.invoice.items.length > 1)
+const selectable = computed(() => !props.remainderOnly && props.invoice.items.length > 1)
 const hasSelectablePositionWithinCreditable = computed(() =>
   props.invoice.items.some((item, index) => !creditedSet.value.has(positionOf(item, index)) && item.gross > 0 && item.gross <= props.creditable),
 )
@@ -102,6 +102,7 @@ const payload = computed(() => ({
   reason: form.reason,
   intro: form.intro,
   outro: form.outro,
+  ...(props.refundToken ? { refund_token: props.refundToken } : {}),
 }))
 
 const errors = computed(() => form.errors as Record<string, string | undefined>)
@@ -111,7 +112,6 @@ function doSubmit() {
   form.transform((data) => ({
     ...data,
     ...payload.value,
-    ...(props.refundToken ? { refund_token: props.refundToken } : {}),
   })).post(`/rechnungen/${row.value.id}/gutschrift`)
 }
 
@@ -159,7 +159,11 @@ function saveDraft() {
 
       <Alert v-else-if="remainderOnly" variant="warning" class="mb-4">
         <AlertTitle>{{ $t('creditNoteBuilder.remainderOnlyTitle') }}</AlertTitle>
-        <AlertDescription>{{ $t('creditNoteBuilder.remainderOnlyBody', { amount: formatEuros(unallocatedCreditAmount ?? 0) }) }}</AlertDescription>
+        <AlertDescription>
+          {{ (unallocatedCreditAmount ?? 0) > 0
+            ? $t('creditNoteBuilder.remainderOnlyBody', { amount: formatEuros(unallocatedCreditAmount ?? 0) })
+            : $t('creditNoteBuilder.mixedVatRemainderOnlyBody') }}
+        </AlertDescription>
       </Alert>
 
       <Alert v-else-if="(unallocatedCreditAmount ?? 0) > 0" variant="warning" class="mb-4">

@@ -342,12 +342,10 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
     await settle()
 
-    // Explains why positions cannot be selected, locks all position checkboxes, and submits exact remainder without positions
+    // Explains why positions cannot be selected, hides all position checkboxes, and submits exact remainder without positions
     expect(root.textContent).toContain('gemischten Steuersätzen')
     const checkboxes = root.querySelectorAll<HTMLButtonElement>('table button[role="checkbox"]')
-    expect(checkboxes).toHaveLength(2)
-    expect(checkboxes[0].disabled).toBe(true)
-    expect(checkboxes[1].disabled).toBe(true)
+    expect(checkboxes).toHaveLength(0)
 
     const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
     reason.value = 'Rest nach Altgutschrift'
@@ -396,9 +394,10 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     expect(root.querySelectorAll('table button[role="checkbox"]')).toHaveLength(0)
 
     // Switching to Vorschau posts refund_token in the preview payload
-    const previewBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.includes('Vorschau'))!
-    previewBtn.click()
-    await new Promise((r) => setTimeout(r, 350))
+    const previewRadio = root.querySelector<HTMLInputElement>('input[type="radio"][value="preview"]')!
+    previewRadio.checked = true
+    previewRadio.dispatchEvent(new Event('change', { bubbles: true }))
+    await new Promise((r) => setTimeout(r, 450))
     await settle()
 
     expect(fetchSpy).toHaveBeenCalled()

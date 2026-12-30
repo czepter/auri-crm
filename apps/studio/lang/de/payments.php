@@ -108,7 +108,7 @@ return [
     'creditNoteItemsInvalid' => 'Ausgewählte Position gehört nicht zu dieser Rechnung.',
     'creditNoteItemsAmountMismatch' => 'Betrag passt nicht zu den gewählten Positionen.',
     'creditNoteItemAlreadyCredited' => 'Mindestens eine gewählte Position wurde bereits gutgeschrieben.',
-    'creditNoteMixedVatRequiresItems' => 'Bei gemischten Steuersätzen Positionen für die Teilgutschrift wählen.',
+    'creditNoteMixedVatFullOnly' => 'Bei gemischten Steuersätzen ist nur die Gutschrift über den gesamten offenen Restbetrag möglich.',
     'creditNoteUnallocatedRemainderOnly' => 'Nach einer Gutschrift ohne Positionszuordnung ist bei gemischten Steuersätzen nur noch der komplette Restbetrag gutschreibbar.',
     'creditNoteRemainderTaxUnclear' => 'Die Steuerzeilen der bisherigen Gutschriften sind nicht vollständig belegbar. Eine weitere Gutschrift ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
     'creditNoteRemainderTaxUnclearImported' => 'Die Steuerzeilen der bisherigen Gutschriften sind nicht vollständig belegbar. Bitte Gutschrift extern ausstellen und importieren.',
@@ -125,6 +125,7 @@ return [
     'settleRefundStateUnclear' => 'Bereits erstattete Beträge sind nicht eindeutig belegt. Bitte Zahlungen und Gutschriften prüfen.',
     'settleAlreadyExceedsAmount' => 'Bereits :refunded € erstattet; bestätigter Betrag liegt darunter.',
     'settleSumMismatch' => 'Erstattete Summe stimmt nicht mit dem bestätigten Betrag überein.',
+    'settlePendingRefund' => 'Offener Erstattungsversuch über :amount €. Bitte zuerst mit Gutschrift abschließen.',
 
     // Hochgeladene Rechnungen und Dateien.
     'importQuickTitle' => 'Rechnung :number',

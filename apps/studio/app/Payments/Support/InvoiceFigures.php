@@ -298,6 +298,8 @@ final class InvoiceFigures
 
         $lines = [];
 
+        $pickedGross = (int) $picked->sum(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0));
+
         if ($free->isNotEmpty()) {
             $quoteItems = $free->map(fn (InvoiceItem $item) => $item->asQuoteItem());
             $net = Quote::computeTotals($quoteItems, $discountType, $discountValue)['net'];
@@ -610,7 +612,9 @@ final class InvoiceFigures
             $remainingByRate[$r]['vat'] += (int) $line['vat'];
         }
 
-        [$explicitPicked, $sharedPicked] = $picked->partition(fn (InvoiceItem $item) => $item->vat_rate !== null);
+        [$explicitPicked, $sharedPicked] = $free->isNotEmpty()
+            ? $picked->partition(fn (InvoiceItem $item) => $item->vat_rate !== null)
+            : [collect(), $picked];
 
         $explicitFigures = null;
 
@@ -636,7 +640,7 @@ final class InvoiceFigures
         }
 
         $sharedGross = (int) $sharedPicked->sum(fn (InvoiceItem $item) => (int) ($item->installment?->amount ?? 0));
-        $ratePortion = $sharedPicked->count() > 1
+        $ratePortion = $sharedPicked->isNotEmpty()
             ? ($free->isEmpty() ? $full : self::forRatePortion($invoice))
             : null;
 
@@ -687,6 +691,8 @@ final class InvoiceFigures
                 }
             }
         }
+
+        $pickedGross = (int) $picked->sum(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0));
 
         if ($free->isNotEmpty()) {
             $freeByRate = [];
@@ -956,15 +962,23 @@ final class InvoiceFigures
         $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
         $full = self::forInvoice($invoice);
 
-        if (count($full->rates) <= 1 || $existingCreditNotes->isEmpty()) {
+        if (count($full->rates) <= 1) {
             return true;
         }
 
-        $openGross = $full->gross - (int) $existingCreditNotes->sum('amount');
-        $remaining = self::exactRemainderForCreditNote($invoice, $existingCreditNotes, $openGross);
+        if ($existingCreditNotes->isEmpty() && $proposedFigures === null) {
+            return true;
+        }
 
-        if ($remaining === null) {
-            return false;
+        if ($existingCreditNotes->isEmpty()) {
+            $remaining = $full;
+        } else {
+            $openGross = $full->gross - (int) $existingCreditNotes->sum('amount');
+            $remaining = self::exactRemainderForCreditNote($invoice, $existingCreditNotes, $openGross);
+
+            if ($remaining === null) {
+                return false;
+            }
         }
 
         $bySelection = [];

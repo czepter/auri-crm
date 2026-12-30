@@ -613,18 +613,18 @@ it('A19: matches QuoteDeviation in Studio with final invoice PDF deviation after
         ['amount' => 83_300, 'quote_id' => $a->id],
     ]);
 
-    // 357 EUR rate (19%) + 214 EUR free photobook (7%) = 571 EUR
+    // 357 EUR rate (19%) + 238 EUR free extra hours (19%) = 595 EUR
     $inv1 = app(IssueInvoice::class)->positions($this->project->primaryContact(), $this->project, [
         ['installment' => $r1, 'title' => 'Anzahlung'],
-        ['title' => 'Fotobuch', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 700],
+        ['title' => 'Zusatzstunden', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900],
     ], '2026-09-01');
 
     foreach ($inv1->fresh()->installments as $row) {
         app(MarkInstallmentPaid::class)($row, SettledVia::Transfer, '2026-08-21', 'UEB-A19');
     }
 
-    $fotobuch = $inv1->fresh('items')->items->firstWhere('title', 'Fotobuch');
-    app(IssueCreditNote::class)($inv1->fresh(), 21_400, 'Fotobuch storniert', itemIds: [$fotobuch->id]);
+    $extra = $inv1->fresh('items')->items->firstWhere('title', 'Zusatzstunden');
+    app(IssueCreditNote::class)($inv1->fresh(), 23_800, 'Zusatzstunden storniert', itemIds: [$extra->id]);
 
     $inv2 = app(IssueInvoice::class)($r2->fresh());
     $merge = app(InvoiceMergeData::class)->forInvoice($inv2->fresh())['invoice'];
