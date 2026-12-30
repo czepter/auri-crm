@@ -891,10 +891,12 @@ class InvoiceController extends Controller
         $hasMixedVat = count($detail->taxLines) > 1;
         $hasImportedCreditNote = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->isImported());
         $remainderOnly = $hasMixedVat && $unallocatedCreditAmount > 0;
+        $hasSettledRetention = $hasMixedVat && IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes);
 
         $canCreditFullRemainder = $invoice->creditNotes->isNotEmpty()
             && $creditable > 0
             && $invoice->paidAmount() === $detail->gross
+            && ! $hasSettledRetention
             && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable);
 
         $ownCreditBlockedMessage = null;
@@ -1073,8 +1075,12 @@ class InvoiceController extends Controller
             $remaining = $invoice->paidAmount() - $alreadyCredited;
             $isCompletingCredit = $amount === $remaining && ($alreadyCredited + $amount) === $invoiceFigures->gross;
 
-            if ($hasMixedVat && ! $isCompletingCredit) {
-                throw ValidationException::withMessages(['positions' => __('payments.creditNoteMixedVatRequiresItems')]);
+            if ($hasMixedVat && (! $isCompletingCredit || IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes))) {
+                throw ValidationException::withMessages([
+                    'positions' => IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes)
+                        ? __('payments.creditNoteItemAlreadyCredited')
+                        : __('payments.creditNoteMixedVatRequiresItems'),
+                ]);
             }
 
             if ($hasMixedVat && $isCompletingCredit && $invoice->creditNotes->isNotEmpty() && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $amount) === null) {

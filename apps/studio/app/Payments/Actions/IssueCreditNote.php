@@ -358,9 +358,11 @@ class IssueCreditNote
             ]);
         }
 
-        if ($normalizedItemIds === null && $hasMixedVat && ! $isCompletingInvoiceCredit) {
+        if ($normalizedItemIds === null && $hasMixedVat && (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($invoice, $existingCreditNotes))) {
             throw ValidationException::withMessages([
-                'positions' => __('payments.creditNoteMixedVatRequiresItems'),
+                'positions' => self::hasSettledPlanRetention($invoice, $existingCreditNotes)
+                    ? __('payments.creditNoteItemAlreadyCredited')
+                    : __('payments.creditNoteMixedVatRequiresItems'),
             ]);
         }
 
@@ -443,6 +445,39 @@ class IssueCreditNote
         return $invoice->isImported()
             ? __('payments.creditNoteImportedPaperBlocksOwnImported')
             : __('payments.creditNoteImportedPaperBlocksOwn');
+    }
+
+    /**
+     * A settled payment plan's partial credit leaves an intentional retention
+     * (Einbehalt / Ausfallhonorar) that must never be credited later via scalar remainder.
+     *
+     * @param  Collection<int, CreditNote>  $existingCreditNotes
+     */
+    public static function hasSettledPlanRetention(Invoice $invoice, Collection $existingCreditNotes): bool
+    {
+        $invoice->loadMissing(['items', 'installments.plan']);
+
+        foreach ($invoice->installments as $installment) {
+            if (! $installment->plan?->isSettled() || (int) $installment->paid_amount <= 0) {
+                continue;
+            }
+
+            $item = $invoice->items->firstWhere('payment_installment_id', $installment->id);
+
+            if ($item === null) {
+                continue;
+            }
+
+            $settlementNotes = $existingCreditNotes->filter(fn (CreditNote $note) => $note->settlement_key !== null
+                && is_array($note->credited_item_ids)
+                && in_array((int) $item->id, array_map('intval', $note->credited_item_ids), true));
+
+            if ($settlementNotes->isNotEmpty() && (int) $settlementNotes->sum('amount') < (int) $installment->paid_amount) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -654,9 +689,11 @@ class IssueCreditNote
                 ]);
             }
 
-            if ($itemIds === null && $hasMixedVat && ! $isCompletingInvoiceCredit) {
+            if ($itemIds === null && $hasMixedVat && (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($locked, $existingCreditNotes))) {
                 throw ValidationException::withMessages([
-                    'positions' => __('payments.creditNoteMixedVatRequiresItems'),
+                    'positions' => self::hasSettledPlanRetention($locked, $existingCreditNotes)
+                        ? __('payments.creditNoteItemAlreadyCredited')
+                        : __('payments.creditNoteMixedVatRequiresItems'),
                 ]);
             }
 

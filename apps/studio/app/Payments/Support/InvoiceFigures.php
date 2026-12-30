@@ -475,6 +475,42 @@ final class InvoiceFigures
         return new self($gross, $net, $gross - $net, $primaryRate, $this->vatNote, $rates, $this->smallBusiness);
     }
 
+    private static function subtractFigures(self $from, self $used): self
+    {
+        $usedByRate = [];
+
+        foreach ($used->rates as $line) {
+            $r = (int) $line['rate'];
+            $usedByRate[$r] ??= ['net' => 0, 'vat' => 0];
+            $usedByRate[$r]['net'] += (int) $line['net'];
+            $usedByRate[$r]['vat'] += (int) $line['vat'];
+        }
+
+        $rates = [];
+
+        foreach ($from->rates as $line) {
+            $r = (int) $line['rate'];
+            $net = (int) $line['net'] - ($usedByRate[$r]['net'] ?? 0);
+            $vat = (int) $line['vat'] - ($usedByRate[$r]['vat'] ?? 0);
+
+            if ($net !== 0 || $vat !== 0) {
+                $rates[] = ['rate' => $r, 'net' => $net, 'vat' => $vat];
+            }
+        }
+
+        if ($rates === []) {
+            $zeroRate = $from->smallBusiness ? 0 : $from->rate;
+
+            return new self(0, 0, 0, $zeroRate, $from->vatNote, [['rate' => $zeroRate, 'net' => 0, 'vat' => 0]], $from->smallBusiness);
+        }
+
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+        $primaryRate = count($rates) === 1 ? $rates[0]['rate'] : ($from->smallBusiness ? 0 : $rates[0]['rate']);
+
+        return new self($net + $vat, $net, $vat, $primaryRate, $from->vatNote, $rates, $from->smallBusiness);
+    }
+
     /**
      * Exact net, VAT-by-rate and gross per invoice item reconciled per VAT rate
      * bucket to the invoice's own figures (including invoice discounts and cent
@@ -546,73 +582,51 @@ final class InvoiceFigures
             $remainingByRate[$r]['vat'] += (int) $line['vat'];
         }
 
-        $pickedGross = 0;
+        $pickedGross = (int) $picked->sum(fn (InvoiceItem $item) => (int) ($item->installment?->amount ?? 0));
+        $ratePortion = $picked->count() > 1
+            ? ($free->isEmpty() ? $full : self::forRatePortion($invoice))
+            : null;
+        $canPartitionPicked = $ratePortion !== null
+            && $ratePortion->gross === $pickedGross
+            && ! collect($ratePortion->rates)->contains(fn (array $line) => (int) $line['net'] < 0 || (int) $line['vat'] < 0);
 
-        foreach ($picked as $item) {
-            $fig = self::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null);
-            $breakdown[$item->id] = [
-                'gross' => $fig->gross,
-                'net' => $fig->net,
-                'vat' => $fig->vat,
-                'rates' => $fig->rates,
-            ];
-            $pickedGross += $fig->gross;
+        if ($canPartitionPicked) {
+            $remaining = $ratePortion;
 
-            foreach ($fig->rates as $line) {
-                $r = (int) $line['rate'];
-                $remainingByRate[$r] ??= ['net' => 0, 'vat' => 0];
-                $remainingByRate[$r]['net'] -= (int) $line['net'];
-                $remainingByRate[$r]['vat'] -= (int) $line['vat'];
+            foreach ($picked as $item) {
+                $itemGross = (int) ($item->installment?->amount ?? 0);
+                $fig = $remaining->share($itemGross);
+                $remaining = self::subtractFigures($remaining, $fig);
+                $breakdown[$item->id] = [
+                    'gross' => $fig->gross,
+                    'net' => $fig->net,
+                    'vat' => $fig->vat,
+                    'rates' => $fig->rates,
+                ];
+
+                foreach ($fig->rates as $line) {
+                    $r = (int) $line['rate'];
+                    $remainingByRate[$r] ??= ['net' => 0, 'vat' => 0];
+                    $remainingByRate[$r]['net'] -= (int) $line['net'];
+                    $remainingByRate[$r]['vat'] -= (int) $line['vat'];
+                }
             }
-        }
+        } else {
+            foreach ($picked as $item) {
+                $fig = self::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null);
+                $breakdown[$item->id] = [
+                    'gross' => $fig->gross,
+                    'net' => $fig->net,
+                    'vat' => $fig->vat,
+                    'rates' => $fig->rates,
+                ];
 
-        $remainingGrossDelta = array_sum(array_map(fn (array $d) => $d['net'] + $d['vat'], $remainingByRate));
-
-        if ($free->isEmpty() && $picked->count() > 1 && $remainingGrossDelta === 0) {
-            foreach ($remainingByRate as $r => $delta) {
-                if ($delta['net'] === 0 && $delta['vat'] === 0) {
-                    continue;
+                foreach ($fig->rates as $line) {
+                    $r = (int) $line['rate'];
+                    $remainingByRate[$r] ??= ['net' => 0, 'vat' => 0];
+                    $remainingByRate[$r]['net'] -= (int) $line['net'];
+                    $remainingByRate[$r]['vat'] -= (int) $line['vat'];
                 }
-
-                $targetId = null;
-                $bestWeight = -1;
-
-                foreach ($picked as $item) {
-                    foreach ($breakdown[$item->id]['rates'] as $line) {
-                        if ((int) $line['rate'] === (int) $r) {
-                            $w = (int) $line['net'] + (int) $line['vat'];
-                            if ($w > $bestWeight) {
-                                $bestWeight = $w;
-                                $targetId = $item->id;
-                            }
-                        }
-                    }
-                }
-
-                $targetId ??= $picked->sortByDesc(fn (InvoiceItem $item) => $breakdown[$item->id]['gross'])->first()?->id;
-
-                if ($targetId === null) {
-                    continue;
-                }
-
-                $updated = false;
-
-                foreach ($breakdown[$targetId]['rates'] as $idx => $line) {
-                    if ((int) $line['rate'] === (int) $r) {
-                        $breakdown[$targetId]['rates'][$idx]['net'] += $delta['net'];
-                        $breakdown[$targetId]['rates'][$idx]['vat'] += $delta['vat'];
-                        $updated = true;
-                        break;
-                    }
-                }
-
-                if (! $updated) {
-                    $breakdown[$targetId]['rates'][] = ['rate' => (int) $r, 'net' => $delta['net'], 'vat' => $delta['vat']];
-                }
-
-                $breakdown[$targetId]['net'] += $delta['net'];
-                $breakdown[$targetId]['vat'] += $delta['vat'];
-                $breakdown[$targetId]['gross'] = $breakdown[$targetId]['net'] + $breakdown[$targetId]['vat'];
             }
         }
 

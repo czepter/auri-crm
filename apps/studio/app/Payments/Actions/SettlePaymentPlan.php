@@ -206,13 +206,13 @@ class SettlePaymentPlan
                 simulatedEarlierCreditNotes: $simulatedEarlier,
             );
 
-            $plannedByInvoice[$invoiceId] = ($plannedByInvoice[$invoiceId] ?? 0) + $resolved['delta'];
-
-            if ($resolved['itemIds'] !== null) {
-                $plannedItemsByInvoice[$invoiceId] = [...($plannedItemsByInvoice[$invoiceId] ?? []), ...$resolved['itemIds']];
-            }
-
             if ($plannedFigures !== null) {
+                $plannedByInvoice[$invoiceId] = ($plannedByInvoice[$invoiceId] ?? 0) + $resolved['delta'];
+
+                if ($resolved['itemIds'] !== null) {
+                    $plannedItemsByInvoice[$invoiceId] = [...($plannedItemsByInvoice[$invoiceId] ?? []), ...$resolved['itemIds']];
+                }
+
                 $plannedTaxLines[$installment->public_id] = $plannedFigures->rates;
                 $simulatedNote = new CreditNote([
                     'amount' => $resolved['delta'],
