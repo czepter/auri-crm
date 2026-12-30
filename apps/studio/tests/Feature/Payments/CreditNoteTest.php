@@ -125,10 +125,17 @@ it('refunds through Stripe and stores the refund id', function () {
 
     $note = app(IssueCreditNote::class)($installment->invoice, 50_000, 'Teilleistung entfallen');
 
+    $refundKey = $fake->requests[0]['params']['metadata']['auri_refund_key'] ?? null;
+
     expect($note->fresh()->stripe_refund_id)->toBe('re_test_789')
         ->and($fake->requests)->toHaveCount(1)
-        ->and($fake->requests[0]['params'])->toBe(['payment_intent' => 'pi_test_456', 'amount' => 50_000])
-        ->and($fake->requests[0]['headers'])->toContain('Idempotency-Key: '.$note->public_id);
+        ->and($refundKey)->toBeString()->not->toBeEmpty()
+        ->and($fake->requests[0]['params'])->toBe([
+            'payment_intent' => 'pi_test_456',
+            'amount' => 50_000,
+            'metadata' => ['auri_refund_key' => $refundKey],
+        ])
+        ->and($fake->requests[0]['headers'])->toContain('Idempotency-Key: '.$refundKey);
 });
 
 it('writes no credit note when the Stripe refund fails', function () {

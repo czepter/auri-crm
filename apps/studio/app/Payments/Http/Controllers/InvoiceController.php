@@ -48,6 +48,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteDraft;
+use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceDraft;
 use App\Payments\Models\InvoiceItem;
@@ -804,11 +805,20 @@ class InvoiceController extends Controller
 
         abort_if($invoice->isCancelled() || $creditable <= 0, 404);
 
+        $pendingAttempt = CreditNoteRefundAttempt::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->latest('id')
+            ->first();
+        $oldToken = request()->old('refund_token');
+
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => InvoiceDetailData::fromModel($invoice),
             'creditable' => $creditable,
             'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
             'studioName' => StudioSettings::current()->display_name,
+            'refundToken' => $pendingAttempt?->request_token
+                ?? (is_string($oldToken) && $oldToken !== '' ? $oldToken : (string) Str::uuid()),
         ]);
     }
 
@@ -851,6 +861,7 @@ class InvoiceController extends Controller
             'amount' => ['required', 'integer', 'min:1'],
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
+            'refund_token' => ['nullable', 'string', 'max:128'],
         ]);
 
         $note = $issue(
@@ -861,6 +872,7 @@ class InvoiceController extends Controller
             $validated['issued_on'] ?? null,
             InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
+            idempotencyKey: $validated['refund_token'] ?? null,
         );
 
         $invoice->creditNoteDraft()->delete();

@@ -47,14 +47,21 @@ class CreditNoteController extends Controller
             'send' => ['sometimes', 'boolean'],
         ]);
 
+        $principal = $request->user('api');
+        $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
+        $refundToken = ($idempotencyKey !== '' && $principal !== null)
+            ? 'api:'.hash('sha256', $principal::class.'|'.$principal->getKey().'|'.$idempotencyKey)
+            : null;
+
         $note = $issue(
             $invoice,
             $validated['amount'],
             $validated['reason'],
-            $request->user('api') instanceof User ? $request->user('api') : null,
+            $principal instanceof User ? $principal : null,
             $validated['issued_on'] ?? null,
             InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
+            idempotencyKey: $refundToken,
         );
 
         $invoice->creditNoteDraft()->delete();

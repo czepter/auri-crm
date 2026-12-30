@@ -47,6 +47,7 @@ afterEach(fn () => ApiRequestor::setHttpClient(null));
 function stripeCreditInvoice(string $intent = 'pi_refund_1', string $session = 'cs_refund_1'): Invoice
 {
     $installment = creditableInstallment(SettledVia::Stripe, $intent, $session);
+    $installment->invoice->contact->update(['email' => fake()->unique()->safeEmail()]);
 
     return $installment->invoice->fresh(['installments.stripeCheckoutSettlements', 'items']);
 }
@@ -285,7 +286,8 @@ it('guards against parallel clicks with the same token and reserves pending refu
         ->and($fake->requests)->toHaveCount(1)
         ->and(CreditNote::count())->toBe(1);
 
-    // 2. Pending attempt reserves 25_000 of remaining 30_000 -> parallel different-token request for 10_000 MUST be refused before touching Stripe.
+    // 2. Pending attempt reserves all but 5_000 of remaining -> parallel different-token request for 10_000 MUST be refused before touching Stripe.
+    $reserveAmount = $invoice->paidAmount() - 25_000;
     ApiRequestor::setHttpClient(new class implements ClientInterface
     {
         public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
@@ -296,7 +298,7 @@ it('guards against parallel clicks with the same token and reserves pending refu
 
     (new Fiber(fn () => app(IssueCreditNote::class)(
         $invoice->fresh(),
-        25_000,
+        $reserveAmount,
         'Hängender Versuch',
         $admin,
         idempotencyKey: 'tok-pending-reserve',
@@ -321,6 +323,7 @@ it('handles manual-only and mixed Stripe plus transfer payments without double-r
 
     // Part A: manual-only payment (transfer) — double-click deduplicates, two separate same-amount credits both succeed, zero Stripe calls.
     $manualInstallment = creditableInstallment(SettledVia::Transfer);
+    $manualInstallment->invoice->contact->update(['email' => fake()->unique()->safeEmail()]);
     $manualInvoice = $manualInstallment->invoice;
     $noStripe = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($noStripe);
