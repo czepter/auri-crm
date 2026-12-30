@@ -2783,3 +2783,363 @@ it('ST-27 (Fund 3): CreditNoteDraft::resolveState resolves creditFullRemainder a
             ->where('draftState.creditFullRemainder', true)
             ->where('draftState.amount', 15_450));
 });
+
+it('ST-28 (Fund 1): derives draftState from pending CreditNoteRefundAttempt and rejects mismatched amount/positions on UI, API and MCP without over-refunding', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_st28',
+    ]);
+
+    $makeStripeTwoPosInvoice = function (string $suffix) use ($admin) {
+        $contact = Contact::factory()->create(['name' => 'ST28 Kunde '.$suffix, 'email' => 'st28.'.$suffix.'.'.uniqid().'@example.test']);
+        $inv = app(IssueInvoice::class)->positions(
+            $contact,
+            null,
+            [
+                ['title' => 'Paket A', 'quantity' => 1, 'unit_price' => 25_000, 'vat_rate' => 1900],
+                ['title' => 'Paket B', 'quantity' => 1, 'unit_price' => 30_000, 'vat_rate' => 1900],
+            ],
+            today()->addDays(10)->toDateString(),
+            [],
+            $admin,
+        )->fresh(['installments', 'items']);
+        $rate = $inv->installments->sole();
+        app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Stripe, today()->subDays(5)->toDateString(), 'pi_st28_'.$suffix, $admin, checkoutSessionId: 'cs_test_st28_'.$suffix);
+        $settlement = StripeCheckoutSettlement::query()->where('payment_installment_id', $rate->id)->sole();
+
+        return [$inv->fresh(['installments', 'items']), $settlement];
+    };
+
+    // 1) UI flow (P3 & P3-POST): pending attempt for position 1 (29_750 of 65_450) with 0 succeeded Stripe steps
+    [$invUi, $sUi] = $makeStripeTwoPosInvoice('ui');
+    $item1Ui = $invUi->items->sortBy('id')->first();
+    CreditNoteRefundAttempt::create([
+        'invoice_id' => $invUi->id,
+        'request_token' => 'tok-st28-ui',
+        'amount' => 29_750,
+        'refund_amount' => 29_750,
+        'credited_item_ids' => [(int) $item1Ui->id],
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $sUi->id,
+            'session_id' => 'cs_test_st28_ui',
+            'payment_intent_id' => 'pi_st28_ui',
+            'amount' => 29_750,
+            'step_key' => 'tok-st28-ui',
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    useSurface(Surface::ADMIN);
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invUi->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('refundToken', 'tok-st28-ui')
+            ->where('pendingPositions', [1])
+            ->where('draftState.amount', 29_750)
+            ->where('draftState.positions', [1])
+            ->where('draftState.creditFullRemainder', false));
+
+    $fakeUi = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['id' => 're_st28_ui', 'object' => 'refund', 'amount' => 29_750, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeUi);
+
+    // Mismatched full amount (65_450) on [1] -> MUST reject (422 / session errors), ZERO credit note, ZERO POST /v1/refunds
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invUi->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invUi->public_id}/gutschrift", [
+            'positions' => [1],
+            'amount' => 65_450,
+            'reason' => 'Retry mit falschem Betrag',
+            'refund_token' => 'tok-st28-ui',
+        ])
+        ->assertSessionHasErrors();
+
+    // Mismatched position ([2], 35_700) under same pending token -> MUST reject
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invUi->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invUi->public_id}/gutschrift", [
+            'positions' => [2],
+            'amount' => 35_700,
+            'reason' => 'Retry mit falscher Position',
+            'refund_token' => 'tok-st28-ui',
+        ])
+        ->assertSessionHasErrors();
+
+    expect(CreditNote::query()->where('invoice_id', $invUi->id)->count())->toBe(0)
+        ->and(array_filter($fakeUi->requests, fn (array $r) => strtolower($r['method']) === 'post'))->toHaveCount(0);
+
+    // Valid retry with [1] (and amount 29_750) succeeds and refunds exactly 29_750
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invUi->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invUi->public_id}/gutschrift", [
+            'positions' => [1],
+            'amount' => 29_750,
+            'reason' => 'Korrekter Retry',
+            'refund_token' => 'tok-st28-ui',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $uiNote = CreditNote::query()->where('invoice_id', $invUi->id)->sole();
+    expect($uiNote->amount)->toBe(29_750)
+        ->and($uiNote->effectiveRefundAmount())->toBe(29_750)
+        ->and($uiNote->credited_item_ids)->toBe([(int) $item1Ui->id]);
+
+    // 2) REST API flow: pending attempt on [1] (29_750) -> mismatched amount/positions rejected 422, matching retry derives & completes 29_750
+    [$invApi, $sApi] = $makeStripeTwoPosInvoice('api');
+    $item1Api = $invApi->items->sortBy('id')->first();
+    $tokenModel = ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]);
+    $plain = bearerToken($tokenModel);
+    $apiIdemKey = 'st28-api-key';
+    $apiAttemptToken = 'api:'.hash('sha256', ApiToken::class.'|'.$tokenModel->getKey().'|'.$apiIdemKey);
+
+    CreditNoteRefundAttempt::create([
+        'invoice_id' => $invApi->id,
+        'request_token' => $apiAttemptToken,
+        'amount' => 29_750,
+        'refund_amount' => 29_750,
+        'credited_item_ids' => [(int) $item1Api->id],
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $sApi->id,
+            'session_id' => 'cs_test_st28_api',
+            'payment_intent_id' => 'pi_st28_api',
+            'amount' => 29_750,
+            'step_key' => $apiAttemptToken,
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    $fakeApi = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['id' => 're_st28_api', 'object' => 'refund', 'amount' => 29_750, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeApi);
+
+    useSurface(Surface::API);
+    $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', $apiIdemKey)
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'positions' => [1],
+            'amount' => 65_450,
+            'reason' => 'API falscher Betrag',
+        ])
+        ->assertUnprocessable();
+
+    $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', $apiIdemKey)
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'amount' => 65_450,
+            'reason' => 'API ohne Positionen',
+        ])
+        ->assertUnprocessable();
+
+    expect(CreditNote::query()->where('invoice_id', $invApi->id)->count())->toBe(0);
+
+    $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', $apiIdemKey)
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'positions' => [1],
+            'reason' => 'API Retry',
+        ])
+        ->assertCreated();
+
+    expect(CreditNote::query()->where('invoice_id', $invApi->id)->sole()->amount)->toBe(29_750);
+
+    // 3) MCP flow: pending attempt under request_token -> mismatched amount/positions rejected, matching retry completes 29_750
+    [$invMcp, $sMcp] = $makeStripeTwoPosInvoice('mcp');
+    $item1Mcp = $invMcp->items->sortBy('id')->first();
+    $fakeMcp = new FakeStripeHttpClient([
+        ['status' => 500, 'body' => ['error' => ['type' => 'api_error', 'message' => 'Temporary outage']]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['id' => 're_st28_mcp', 'object' => 'refund', 'amount' => 29_750, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeMcp);
+
+    $mcpFail = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->postJson('/mcp', [
+            'jsonrpc' => '2.0',
+            'id' => 'st28-mcp-1',
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'issue_credit_note',
+                'arguments' => [
+                    'invoice' => $invMcp->public_id,
+                    'positions' => [1],
+                    'reason' => 'MCP Erstversuch',
+                    'request_token' => 'mcp-pend-1',
+                ],
+            ],
+        ])
+        ->assertOk()
+        ->json('result');
+    expect($mcpFail['isError'] ?? false)->toBeTrue();
+
+    // Mismatched position [2] under same request_token -> MUST error and NOT refund
+    $mcpMismatch = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->postJson('/mcp', [
+            'jsonrpc' => '2.0',
+            'id' => 'st28-mcp-2',
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'issue_credit_note',
+                'arguments' => [
+                    'invoice' => $invMcp->public_id,
+                    'positions' => [2],
+                    'reason' => 'MCP falsche Position',
+                    'request_token' => 'mcp-pend-1',
+                ],
+            ],
+        ])
+        ->assertOk()
+        ->json('result');
+    expect($mcpMismatch['isError'] ?? false)->toBeTrue()
+        ->and(CreditNote::query()->where('invoice_id', $invMcp->id)->count())->toBe(0);
+
+    // Matching retry with positions: [1] and same request_token -> succeeds with 29_750
+    $mcpOk = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->postJson('/mcp', [
+            'jsonrpc' => '2.0',
+            'id' => 'st28-mcp-3',
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'issue_credit_note',
+                'arguments' => [
+                    'invoice' => $invMcp->public_id,
+                    'positions' => [1],
+                    'reason' => 'MCP Retry',
+                    'request_token' => 'mcp-pend-1',
+                ],
+            ],
+        ])
+        ->assertOk()
+        ->json('result');
+    expect($mcpOk['isError'] ?? false)->toBeFalse()
+        ->and(CreditNote::query()->where('invoice_id', $invMcp->id)->sole()->amount)->toBe(29_750)
+        ->and(CreditNote::query()->where('invoice_id', $invMcp->id)->sole()->credited_item_ids)->toBe([(int) $item1Mcp->id]);
+});
+
+it('ST-29 (Fund 4): IssueCreditNote::resolveItemSelectionAmount uses remaining item balance when positions are passed without amount (P4)', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $contact = Contact::factory()->create(['name' => 'ST29 Kunde', 'email' => 'st29.'.uniqid().'@example.test']);
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+    $quote = Quote::factory()->for($project, 'case')->create([
+        'number' => 'AN-ST29-'.uniqid(),
+        'status' => QuoteStatus::Draft,
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $quote->items()->create(['title' => 'Fotografie', 'quantity' => 1, 'unit_price' => 42_017, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $plan = app(CreatePaymentPlan::class)($project, 100_000, [
+        today()->subDays(10)->toDateString(),
+        today()->addDays(20)->toDateString(),
+    ]);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+    $rates[0]->update(['amount' => 50_000]);
+    $rates[1]->update(['amount' => 50_000]);
+    $rate = $rates[0]->fresh();
+
+    $inv = app(IssueInvoice::class)->positions(
+        $contact,
+        $project,
+        [
+            ['title' => 'Anzahlung', 'installment' => $rate],
+            ['title' => 'Frei 19%', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900],
+            ['title' => 'Frei 7%', 'quantity' => 1, 'unit_price' => 9_346, 'vat_rate' => 700],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'ST29-1', $admin);
+
+    $freeItems = $inv->items->whereNull('payment_installment_id')->sortBy('id')->values();
+    $free1 = $freeItems[0];
+    $free2 = $freeItems[1];
+
+    // Partial group 0 € credit 12_000 across [free1 (10_000), free2 (10_000)] -> 4_000 remaining on each, openFreeUnpaid = 8_000
+    app(IssueCreditNote::class)($inv->fresh(), 12_000, 'Gruppe 1', $admin, itemIds: [(int) $free1->id, (int) $free2->id], refundAmount: 0);
+
+    // Over-amount 5_000 on [free2] MUST fail with 422
+    expect(fn () => app(IssueCreditNote::class)($inv->fresh(), 5_000, 'Zu hoch', $admin, itemIds: [(int) $free2->id], refundAmount: 0))
+        ->toThrow(ValidationException::class);
+
+    // Follow-up on [free2] with amount = null MUST derive exact remaining balance 4_000 (NOT min(10_000, 8_000) = 8_000!) and succeed at 7% VAT
+    $note2 = app(IssueCreditNote::class)($inv->fresh(), null, 'Rest free2', $admin, itemIds: [(int) $free2->id], refundAmount: 0);
+
+    expect($note2->amount)->toBe(4_000)
+        ->and($note2->effectiveRefundAmount())->toBe(0)
+        ->and($note2->credited_item_ids)->toBe([(int) $free2->id])
+        ->and(collect($note2->tax_lines)->pluck('rate')->all())->toBe([700])
+        ->and($inv->fresh(['installments', 'items', 'creditNotes'])->openFreeUnpaidAmount())->toBe(4_000);
+});
+
+it('ST-30 (Fund 5): server state endpoint computes live CreditNote builder amount, over flag and stripeRefundAmount without client math', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $contact = Contact::factory()->create(['name' => 'ST30 Kunde', 'email' => 'st30.'.uniqid().'@example.test']);
+
+    $inv = app(IssueInvoice::class)->positions(
+        $contact,
+        null,
+        [
+            ['title' => 'Paket A', 'quantity' => 1, 'unit_price' => 25_000, 'vat_rate' => 1900],
+            ['title' => 'Paket B', 'quantity' => 1, 'unit_price' => 30_000, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($inv->installments->sole(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'ST30-1', $admin);
+
+    useSurface(Surface::ADMIN);
+
+    // 1) Selecting only position 1 returns 29_750 from the server
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$inv->public_id}/gutschrift/berechnen", [
+            'positions' => [1],
+            'credit_full_remainder' => false,
+        ])
+        ->assertOk()
+        ->assertJson([
+            'amount' => 29_750,
+            'effectiveRefundAmount' => 29_750,
+            'over' => false,
+            'positions' => [1],
+        ]);
+
+    // 2) Selecting empty positions [] returns amount 0 consistently with CreditNoteDraft::resolveState()
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$inv->public_id}/gutschrift/berechnen", [
+            'positions' => [],
+            'credit_full_remainder' => false,
+        ])
+        ->assertOk()
+        ->assertJson([
+            'amount' => 0,
+            'effectiveRefundAmount' => 0,
+            'over' => false,
+            'positions' => [],
+        ]);
+});

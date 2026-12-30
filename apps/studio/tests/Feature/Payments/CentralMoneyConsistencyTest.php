@@ -737,3 +737,259 @@ it('3c-R8 (Fund 1): reports paidTotal 0 in PaymentPlanData and Portal after posi
         ->and($portalC->paidTotal)->toBe(0)
         ->and($portalC->paidShare)->toBe(0);
 });
+
+it('3c-R9 (Fund 2): keeps exact paidTotal across multiple paid free positions (P1) and [r1, r2] partial Einbehalt on combi invoices (P2B)', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    // P1: Rate 1 = 30_000, Frei 1 = 10_000, Frei 2 = 11_900 (all paid = 51_900). Credit [Rate 1, Frei 1] = 40_000 -> Plan paidTotal MUST be 0, Portal paidTotal = 11_900.
+    [$project1, $contact1] = bookedProjectWithQuote(50_420, ProjectType::Wedding);
+    $plan1 = app(CreatePaymentPlan::class)($project1, 60_000, [
+        today()->subDays(10)->toDateString(),
+        today()->addDays(20)->toDateString(),
+    ]);
+    $rates1 = $plan1->installments()->orderBy('sort_order')->get()->values();
+    $rates1[0]->update(['amount' => 30_000]);
+    $rates1[1]->update(['amount' => 30_000]);
+    $rate1 = $rates1[0]->fresh();
+
+    $inv1 = app(IssueInvoice::class)->positions(
+        $contact1,
+        $project1,
+        [
+            ['title' => 'Anzahlung', 'installment' => $rate1],
+            ['title' => 'Frei 1', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900],
+            ['title' => 'Frei 2', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rate1->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'P1-R1', $admin);
+    $freeInst1 = $inv1->installments->firstWhere('payment_plan_id', null);
+    app(MarkInstallmentPaid::class)($freeInst1->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'P1-FR', $admin);
+
+    $rateItem1 = $inv1->items->firstWhere('payment_installment_id', $rate1->id);
+    $freeItem1 = $inv1->items->whereNull('payment_installment_id')->sortBy('id')->first();
+    app(IssueCreditNote::class)($inv1->fresh(), null, 'Rate + Frei 1', $admin, itemIds: [(int) $rateItem1->id, (int) $freeItem1->id]);
+
+    $studio1 = PaymentPlanData::fromModel($plan1->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']));
+    $portal1 = PortalPaymentPlanData::forCase($project1->fresh());
+
+    expect($studio1->paidTotal)->toBe(0)
+        ->and($studio1->paidShare)->toBe(0)
+        ->and($portal1->paidTotal)->toBe(11_900);
+
+    // P2B: Mixed-VAT combi (Rate 1 = 50_000 [20_000 paid -> Settle 42_000/12_000], Rate 2 = 30_000 [30_000 paid, keep], Anfahrt = 11_900 [11_900 paid]).
+    // Partial Einbehalt 20_000 bound to [r1, r2] -> remaining plan paidTotal MUST be 18_000 (not 22_770!), Portal paidTotal = 29_900.
+    [$project2, $contact2] = bookedProjectWithQuote(42_017, ProjectType::Portrait);
+    $shoot2 = Shoot::factory()->for($project2, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $project2->shoots()->where('id', '!=', $shoot2->id)->delete();
+
+    $plan2 = app(CreatePaymentPlan::class)($project2, 100_000, [
+        today()->subDays(20)->toDateString(),
+        today()->addDays(10)->toDateString(),
+        today()->addDays(30)->toDateString(),
+    ]);
+    $rates2 = $plan2->installments()->orderBy('sort_order')->get()->values();
+    $rates2[0]->update(['amount' => 50_000]);
+    $rates2[1]->update(['amount' => 30_000]);
+    $rates2[2]->update(['amount' => 20_000]);
+
+    $inv2 = app(IssueInvoice::class)->positions(
+        $contact2,
+        $project2,
+        [
+            ['title' => 'Anzahlung 19%', 'installment' => $rates2[0], 'vat_rate' => 1900],
+            ['title' => 'Rest 7%', 'installment' => $rates2[1], 'vat_rate' => 700],
+            ['title' => 'Anfahrt 19%', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rates2[0]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'P2B-R1', $admin, amount: 20_000);
+    app(MarkInstallmentPaid::class)($rates2[1]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'P2B-R2', $admin);
+    $freeInst2 = $inv2->installments->firstWhere('payment_plan_id', null);
+    app(MarkInstallmentPaid::class)($freeInst2->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'P2B-FR', $admin);
+
+    app(SettlePaymentPlan::class)($plan2->fresh(), [
+        $rates2[0]->public_id => ['action' => 'credit', 'amount' => 12_000],
+        $rates2[1]->public_id => ['action' => 'keep'],
+    ], $admin);
+
+    $planItemIds2 = $inv2->items->whereNotNull('payment_installment_id')->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+    CreditNote::create([
+        'invoice_id' => $inv2->id,
+        'number' => 'GS-P2B-EINB',
+        'issued_at' => now(),
+        'amount' => 20_000,
+        'refund_amount' => 20_000,
+        'credited_item_ids' => $planItemIds2,
+        'reason' => 'Teil-Einbehalt [r1, r2]',
+    ]);
+
+    $studio2 = PaymentPlanData::fromModel($plan2->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']));
+    $portal2 = PortalPaymentPlanData::forCase($project2->fresh());
+
+    expect($studio2->paidTotal)->toBe(18_000)
+        ->and($portal2->paidTotal)->toBe(29_900);
+});
+
+it('3c-R10 (Fund 3): RevenueReport and BookingFunnel deduct [r1, r2]-bound partial Einbehalt credit notes (P2A)', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    [$project, $contact] = bookedProjectWithQuote(42_017, ProjectType::Wedding);
+    $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+    Lead::factory()->create([
+        'case_id' => $project->id,
+        'captured_at' => now()->subDays(10),
+        'stage' => LeadStage::Booked,
+        'source' => LeadSource::Instagram,
+    ]);
+
+    $plan = app(CreatePaymentPlan::class)($project, 100_000, [
+        today()->subDays(20)->toDateString(),
+        today()->addDays(10)->toDateString(),
+        today()->addDays(30)->toDateString(),
+    ]);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+    $rates[0]->update(['amount' => 50_000]);
+    $rates[1]->update(['amount' => 30_000]);
+    $rates[2]->update(['amount' => 20_000]);
+
+    $inv = app(IssueInvoice::class)->positions(
+        $contact,
+        $project,
+        [
+            ['title' => 'Anzahlung 19%', 'installment' => $rates[0], 'vat_rate' => 1900],
+            ['title' => 'Rest 7%', 'installment' => $rates[1], 'vat_rate' => 700],
+            ['title' => 'Anfahrt 19%', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'P2A-R1', $admin, amount: 20_000);
+    app(MarkInstallmentPaid::class)($rates[1]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'P2A-R2', $admin);
+
+    app(SettlePaymentPlan::class)($plan->fresh(), [
+        $rates[0]->public_id => ['action' => 'credit', 'amount' => 12_000],
+        $rates[1]->public_id => ['action' => 'keep'],
+    ], $admin);
+
+    $freeItem = $inv->items->firstWhere('payment_installment_id', null);
+    $from = now()->subMonth();
+    $to = now()->addDay();
+
+    // 1st Einbehalt tranche 200 € on [r1, r2]: remaining live revenue = 180 € plan + 119 € unpaid free = 299 €
+    app(IssueCreditNote::class)($inv->fresh(), 20_000, 'Einbehalt 1', $admin, refundAmount: 20_000);
+    expect(RevenueReport::forWindow($from, $to, ProjectType::Wedding)['revenue'])->toBe(29_900)
+        ->and(collect(BookingFunnel::bySource($from, $to, ProjectType::Wedding))->firstWhere('source', LeadSource::Instagram->value)['revenue'])->toBe(29_900);
+
+    // 2nd Einbehalt tranche 180 € on [r1, r2] + free 119 € (0 € refund): 100% credited & refunded -> 0 € revenue everywhere
+    app(IssueCreditNote::class)($inv->fresh(), 18_000, 'Einbehalt 2', $admin, refundAmount: 18_000);
+    app(IssueCreditNote::class)($inv->fresh(), 11_900, 'Anfahrt frei', $admin, itemIds: [(int) $freeItem->id], refundAmount: 0);
+
+    $window = RevenueReport::forWindow($from, $to, ProjectType::Wedding);
+    $perContact = collect(RevenueReport::perContact($from, $to, ProjectType::Wedding))->keyBy('id');
+    $byType = collect(RevenueReport::perProjectType($from, $to))->firstWhere('type', ProjectType::Wedding->value);
+    $bySource = collect(BookingFunnel::bySource($from, $to, ProjectType::Wedding))->firstWhere('source', LeadSource::Instagram->value);
+
+    expect($window['revenue'])->toBe(0)
+        ->and($perContact[$contact->id]['revenue'] ?? 0)->toBe(0)
+        ->and($byType['revenue'])->toBe(0)
+        ->and($bySource['revenue'])->toBe(0);
+});
+
+it('3c-R11 (Invariant): single server allocation ledger conserves exact credit and refund sums across multi-free, mixed-VAT, partial Einbehalt and cancelled-rate scenarios', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    // Build a complex mixed-VAT combi invoice: Rate 1 (50_000, 20_000 paid -> settle 42_000/12_000), Rate 2 (30_000, 30_000 paid), Free 1 (10_000 paid), Free 2 (11_900 unpaid)
+    [$project, $contact] = bookedProjectWithQuote(42_017, ProjectType::Wedding);
+    $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+    $plan = app(CreatePaymentPlan::class)($project, 100_000, [
+        today()->subDays(20)->toDateString(),
+        today()->addDays(10)->toDateString(),
+        today()->addDays(30)->toDateString(),
+    ]);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+    $rates[0]->update(['amount' => 50_000]);
+    $rates[1]->update(['amount' => 30_000]);
+    $rates[2]->update(['amount' => 20_000]);
+
+    $inv = app(IssueInvoice::class)->positions(
+        $contact,
+        $project,
+        [
+            ['title' => 'Rate 1 19%', 'installment' => $rates[0], 'vat_rate' => 1900],
+            ['title' => 'Rate 2 7%', 'installment' => $rates[1], 'vat_rate' => 700],
+            ['title' => 'Frei 1 19%', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900],
+            ['title' => 'Frei 2 7%', 'quantity' => 1, 'unit_price' => 11_121, 'vat_rate' => 700],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'INV-R1', $admin, amount: 20_000);
+    app(MarkInstallmentPaid::class)($rates[1]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'INV-R2', $admin);
+    $freeInst = $inv->installments->firstWhere('payment_plan_id', null);
+    app(MarkInstallmentPaid::class)($freeInst->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'INV-FR1', $admin, amount: 10_000);
+
+    app(SettlePaymentPlan::class)($plan->fresh(), [
+        $rates[0]->public_id => ['action' => 'credit', 'amount' => 12_000],
+        $rates[1]->public_id => ['action' => 'keep'],
+    ], $admin);
+
+    $planItemIds = $inv->items->whereNotNull('payment_installment_id')->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+    $freeItems = $inv->items->whereNull('payment_installment_id')->sortBy('id')->values();
+
+    // Add [r1, r2] partial Einbehalt 20_000 + unallocated 18_000 + partial 0 € credit 6_000 on [free1, free2] + rest 5_900 on [free2] + 10_000 refund on [free1]
+    $steps = [
+        fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-1', 'issued_at' => now(), 'amount' => 20_000, 'refund_amount' => 20_000, 'credited_item_ids' => $planItemIds, 'reason' => 'Einbehalt 1']),
+        fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-2', 'issued_at' => now()->addSecond(), 'amount' => 6_000, 'refund_amount' => 0, 'credited_item_ids' => [(int) $freeItems[0]->id, (int) $freeItems[1]->id], 'reason' => 'Frei 0 EUR 1']),
+        fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-3', 'issued_at' => now()->addSeconds(2), 'amount' => 18_000, 'refund_amount' => 18_000, 'credited_item_ids' => null, 'reason' => 'Rest Einbehalt']),
+        fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-4', 'issued_at' => now()->addSeconds(3), 'amount' => 10_000, 'refund_amount' => 10_000, 'credited_item_ids' => [(int) $freeItems[0]->id], 'reason' => 'Frei 1 Erstattung']),
+        fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-5', 'issued_at' => now()->addSeconds(4), 'amount' => 5_900, 'refund_amount' => 0, 'credited_item_ids' => [(int) $freeItems[1]->id], 'reason' => 'Frei 2 Rest']),
+    ];
+
+    foreach ($steps as $apply) {
+        $apply();
+        $fresh = $inv->fresh(['installments.plan', 'items', 'creditNotes']);
+        $ledger = InvoiceFigures::allocateCreditLedger($fresh);
+
+        // Invariant 1: Every single credit note conserves its exact amount (items & installments) and exact refund
+        foreach ($fresh->creditNotes as $note) {
+            $key = 'id:'.$note->id;
+            expect(array_sum($ledger['noteItemCredits'][$key] ?? []))->toBe((int) $note->amount)
+                ->and(array_sum($ledger['noteInstallmentCredits'][$key] ?? []))->toBe((int) $note->amount)
+                ->and(array_sum($ledger['noteInstallmentRefunds'][$key] ?? []))->toBe($note->effectiveRefundAmount());
+        }
+
+        // Invariant 2: Every remaining balance is >= 0 and totals match invoice gross - credited / paid - refunded
+        foreach ($ledger['remainingItems'] as $rem) {
+            expect($rem)->toBeGreaterThanOrEqual(0);
+        }
+        foreach ($ledger['remainingInstallmentPaid'] as $remPaid) {
+            expect($remPaid)->toBeGreaterThanOrEqual(0);
+        }
+        expect(array_sum($ledger['remainingInstallmentPaid']))->toBe($fresh->paidAmount() - $fresh->refundedAmount());
+
+        // Invariant 3: PaymentPlanData + free net paid equals total invoice net paid
+        $studio = PaymentPlanData::fromModel($plan->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']));
+        $portal = PortalPaymentPlanData::forCase($project->fresh());
+        expect($portal->paidTotal)->toBe($fresh->paidAmount() - $fresh->refundedAmount())
+            ->and($studio->paidTotal)->toBeLessThanOrEqual($portal->paidTotal);
+    }
+
+    // After all 5 steps: 100% credited (101_900) and 100% refunded (60_000) -> 0 everywhere
+    expect(PaymentPlanData::fromModel($plan->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']))->paidTotal)->toBe(0)
+        ->and(PortalPaymentPlanData::forCase($project->fresh())->paidTotal)->toBe(0)
+        ->and(RevenueReport::forWindow(now()->subMonth(), now()->addDay(), ProjectType::Wedding)['revenue'])->toBe(0);
+});

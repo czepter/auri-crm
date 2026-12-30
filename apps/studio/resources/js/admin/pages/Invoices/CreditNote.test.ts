@@ -658,4 +658,137 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     await new Promise((r) => setTimeout(r, 30))
     app2.unmount()
   })
+
+  it('VP1 (Fund 1): posts pending attempt positions and amount without over-refunding full invoice total', async () => {
+    const base = meta.args!.invoice!
+    const itemsWithPositions = [
+      { ...base.items[0], position: 1, gross: 29_500 },
+      { ...base.items[1], position: 2, gross: 39_000 },
+    ]
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    // Reproduces Run-3 VP1: pendingPositions = [1] with server-resolved draftState
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: true, items: itemsWithPositions as never },
+        creditable: 68_500,
+        creditedPositions: [],
+        pendingPositions: [1],
+        draft: null,
+        draftState: { creditFreeOnly: false, refundAmount: 68_500, creditFullRemainder: false, amount: 68_500 },
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-vp1-pending',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
+    reason.value = 'Retry offener Versuch'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy.mock.calls[0][1]).toMatchObject({
+      positions: [1],
+      refund_token: 'tok-vp1-pending',
+    })
+    expect(postSpy.mock.calls[0][1].amount).not.toBe(68_500)
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+  })
+
+  it('Fund 5 (Review): fetches server-computed amount on user interaction and treats draft positions: [] as unchecked/0', async () => {
+    const base = meta.args!.invoice!
+    const itemsWithPositions = [
+      { ...base.items[0], position: 1, gross: 29_500 },
+      { ...base.items[1], position: 2, gross: 39_000 },
+    ]
+
+    // Part A: draft: { positions: [] } leaves all checkboxes unchecked and renders 0,00 €
+    const rootEmpty = document.createElement('div')
+    document.body.append(rootEmpty)
+    const appEmpty = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
+        creditable: 68_500,
+        creditedPositions: [],
+        draft: { positions: [], reason: 'Leer' },
+        draftState: { creditFreeOnly: false, refundAmount: 68_500, creditFullRemainder: false, positions: [], amount: 0, effectiveRefundAmount: 0, over: false, stripeRefundAmount: null },
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-f5-empty',
+      } as never),
+    })
+    appEmpty.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    appEmpty.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(rootEmpty)
+    await settle()
+
+    const emptyBoxes = [...rootEmpty.querySelectorAll<HTMLButtonElement>('table button[role="checkbox"]')]
+    expect(emptyBoxes).toHaveLength(2)
+    expect(emptyBoxes.every((b) => b.getAttribute('aria-checked') === 'false')).toBe(true)
+    expect(rootEmpty.textContent).toContain('0,00')
+    appEmpty.unmount()
+
+    // Part B: toggling a position queries server /gutschrift/berechnen and renders & posts the exact server sentinel (123,45 €) instead of client math (295,00 €)
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      creditFreeOnly: false,
+      refundAmount: 12_345,
+      creditFullRemainder: false,
+      positions: [1],
+      amount: 12_345,
+      effectiveRefundAmount: 12_345,
+      over: false,
+      stripeRefundAmount: null,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
+        creditable: 68_500,
+        creditedPositions: [],
+        draft: null,
+        draftState: { creditFreeOnly: false, refundAmount: 68_500, creditFullRemainder: false, positions: [1, 2], amount: 68_500, effectiveRefundAmount: 68_500, over: false, stripeRefundAmount: null },
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-f5-live',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // Uncheck position 2 -> must ask server instead of computing 295,00 € in client
+    const checkboxes = root.querySelectorAll<HTMLButtonElement>('table button[role="checkbox"]')
+    checkboxes[1].click()
+    await new Promise((r) => setTimeout(r, 250))
+    await settle()
+
+    expect(fetchSpy).toHaveBeenCalled()
+    expect(String(fetchSpy.mock.calls[0][0])).toContain('/rechnungen/in-5/gutschrift/berechnen')
+    expect(root.textContent).toContain('123,45')
+
+    const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
+    reason.value = 'Server Betrag'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy.mock.calls[0][1]).toMatchObject({
+      positions: [1],
+      amount: 12_345,
+    })
+
+    fetchSpy.mockRestore()
+    app.unmount()
+  })
 })
