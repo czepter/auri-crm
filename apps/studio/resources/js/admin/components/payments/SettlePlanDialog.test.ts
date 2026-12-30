@@ -43,7 +43,9 @@ const settle = async () => {
   await new Promise((resolve) => setTimeout(resolve))
 }
 
-function installment(overrides: Partial<App.Payments.Data.PaymentInstallmentData> = {}): App.Payments.Data.PaymentInstallmentData {
+type TestInstallment = App.Payments.Data.PaymentInstallmentData & { settleCreditable?: number }
+
+function installment(overrides: Partial<TestInstallment> = {}): TestInstallment {
   return {
     id: 'ra-1',
     amount: 20_000,
@@ -74,12 +76,72 @@ function installment(overrides: Partial<App.Payments.Data.PaymentInstallmentData
     doubleBilling: null,
     covered: false,
     undoable: false,
+    settleCreditable: 0,
     ...overrides,
   }
 }
 
+function makePlan(installments: TestInstallment[]): App.Payments.Data.PaymentPlanData {
+  return {
+    id: 'plan-1',
+    total: installments.reduce((sum, row) => sum + row.amount, 0),
+    openTotal: installments.reduce((sum, row) => sum + row.remaining, 0),
+    reference: null,
+    settledOn: null,
+    installments: installments as App.Payments.Data.PaymentInstallmentData[],
+    hints: [],
+    offers: [],
+    takesNewRates: false,
+    waivableQuotes: [],
+    acceptedQuotes: [],
+  }
+}
+
+async function openSettleDialog(installments: TestInstallment[]) {
+  const root = document.createElement('div')
+  document.body.append(root)
+  const app = createApp({ render: () => h(SettlePlanDialog, { plan: makePlan(installments) }) })
+  app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+  app.mount(root)
+  await settle()
+
+  root.querySelector<HTMLButtonElement>('button')!.click()
+  await settle()
+
+  return { app, root, dialog: document.querySelector<HTMLElement>('[role="dialog"]')! }
+}
+
 describe('SettlePlanDialog & CaseRail credited status handling', () => {
-  it('offers keep/credit choice for partially paid credit-settled rates and labels unpaid credit-settled rates as credited', async () => {
+  it('F1: keeps open partial rates non-selectable with an explicit no-credit notice in SettlePlanDialog', async () => {
+    const openPartial = installment({
+      id: 'ra-partial-open',
+      label: 'Anzahlung',
+      amount: 50_000,
+      paidAmount: 20_000,
+      remaining: 30_000,
+      status: 'partial',
+      statusLabel: 'Teilzahlung',
+      invoiceStatus: 'partial',
+      invoiceStatusLabel: 'Teilzahlung',
+      settleCreditable: 0,
+    })
+
+    const { app, dialog } = await openSettleDialog([openPartial])
+
+    expect(dialog.querySelectorAll('[role="combobox"]')).toHaveLength(0)
+    expect(dialog.textContent).toContain(de.payments.settleKeep)
+    expect(dialog.textContent).toContain('Gutschrift und Erstattung für offene Teilzahlung in Auri nicht möglich.')
+
+    dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(post).toHaveBeenCalledWith('/zahlungsplaene/plan-1/abwickeln', {
+      decisions: {},
+    })
+    app.unmount()
+  })
+
+  it('F2: offers keep/credit only when settleCreditable > 0, prefills settleCreditable, and labels unpaid credited rates as credited', async () => {
     const partialCredited = installment({
       id: 'ra-partial',
       label: 'Anzahlung',
@@ -87,6 +149,27 @@ describe('SettlePlanDialog & CaseRail credited status handling', () => {
       paidAmount: 15_000,
       status: 'credited',
       statusLabel: 'Gutgeschrieben',
+      settleCreditable: 10_000,
+    })
+    const zeroCredited = installment({
+      id: 'ra-zero-credited',
+      label: '2. Rate',
+      amount: 20_000,
+      paidAmount: 10_000,
+      status: 'credited',
+      statusLabel: 'Gutgeschrieben',
+      sortOrder: 1,
+      settleCreditable: 0,
+    })
+    const zeroPaid = installment({
+      id: 'ra-zero-paid',
+      label: '3. Rate',
+      amount: 20_000,
+      paidAmount: 20_000,
+      status: 'paid',
+      statusLabel: 'Bezahlt',
+      sortOrder: 2,
+      settleCreditable: 0,
     })
     const unpaidCredited = installment({
       id: 'ra-unpaid',
@@ -98,45 +181,35 @@ describe('SettlePlanDialog & CaseRail credited status handling', () => {
       settledViaLabel: null,
       status: 'credited',
       statusLabel: 'Gutgeschrieben',
-      sortOrder: 1,
+      sortOrder: 3,
+      settleCreditable: 0,
     })
 
-    const plan: App.Payments.Data.PaymentPlanData = {
-      id: 'plan-1',
-      total: 50_000,
-      openTotal: 0,
-      reference: null,
-      settledOn: null,
-      installments: [partialCredited, unpaidCredited],
-      hints: [],
-      offers: [],
-      takesNewRates: false,
-      waivableQuotes: [],
-      acceptedQuotes: [],
-    }
+    const { app, dialog } = await openSettleDialog([partialCredited, zeroCredited, zeroPaid, unpaidCredited])
 
-    const root = document.createElement('div')
-    document.body.append(root)
-    const app = createApp({ render: () => h(SettlePlanDialog, { plan }) })
-    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
-    app.mount(root)
-    await settle()
-
-    root.querySelector<HTMLButtonElement>('button')!.click()
-    await settle()
-
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
-    const comboboxes = dialog.querySelectorAll('[role="combobox"]')
+    const comboboxes = dialog.querySelectorAll<HTMLElement>('[role="combobox"]')
     expect(comboboxes).toHaveLength(1)
     expect(dialog.textContent).toContain('Gutgeschrieben')
     expect(dialog.textContent).not.toContain(de.payments.settleVoid)
+
+    // Switch to 'credit' and verify the prefill equals settleCreditable (100,00 €), NOT paidAmount (150,00 €)
+    comboboxes[0].click()
+    await settle()
+    const creditOption = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
+      .find((el) => el.textContent?.includes(de.payments.settleCredit))
+    expect(creditOption).toBeTruthy()
+    creditOption!.click()
+    await settle()
+
+    const amountInput = dialog.querySelector<HTMLInputElement>('input')!
+    expect(amountInput.value).toBe('100,00')
 
     dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await settle()
 
     expect(post).toHaveBeenCalledWith('/zahlungsplaene/plan-1/abwickeln', {
       decisions: {
-        'ra-partial': { action: 'keep' },
+        'ra-partial': { action: 'credit', amount: 10_000 },
       },
     })
     app.unmount()
@@ -169,14 +242,7 @@ describe('SettlePlanDialog & CaseRail credited status handling', () => {
       id: 'case-1',
       title: 'Testprojekt',
       people: [],
-      paymentPlan: {
-        id: 'plan-1',
-        total: 50_000,
-        openTotal: 0,
-        settledOn: null,
-        installments: [partialCredited, unpaidCredited],
-        acceptedQuotes: [],
-      },
+      paymentPlan: makePlan([partialCredited, unpaidCredited]),
       canManagePaymentPlan: false,
       canManageMessages: false,
       isBooked: false,
