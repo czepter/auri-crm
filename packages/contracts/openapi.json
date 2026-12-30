@@ -1735,13 +1735,14 @@
                                             "type": "boolean"
                                         }
                                     },
-                                    "item_ids": {
+                                    "positions": {
                                         "type": [
                                             "array",
                                             "null"
                                         ],
                                         "items": {
-                                            "type": "integer"
+                                            "type": "integer",
+                                            "minimum": 1
                                         }
                                     },
                                     "reason": {
@@ -1861,13 +1862,14 @@
                                         ],
                                         "maxLength": 20000
                                     },
-                                    "item_ids": {
+                                    "positions": {
                                         "type": [
                                             "array",
                                             "null"
                                         ],
                                         "items": {
-                                            "type": "integer"
+                                            "type": "integer",
+                                            "minimum": 1
                                         },
                                         "minItems": 1
                                     },

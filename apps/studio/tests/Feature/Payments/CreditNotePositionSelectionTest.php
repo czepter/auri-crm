@@ -24,6 +24,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request as McpRequest;
 use Stripe\ApiRequestor;
 use Tests\Support\FakeStripeHttpClient;
@@ -94,10 +95,10 @@ it('M-01: preview, issued credit note, snapshot and PDF show only the selected p
 
     [$item19, $item7] = $invoice->items->sortBy('sort_order')->values()->all();
 
-    // Preview with item_ids shows only the 7 % item title, net and VAT.
+    // Preview with positions: [2] shows only the 7 % item title, net and VAT.
     $previewHtml = $this->actingAs($admin, 'staff')
         ->post("/rechnungen/{$invoice->public_id}/gutschrift/vorschau", [
-            'item_ids' => [$item7->id],
+            'positions' => [2],
             'amount' => 10_700,
             'reason' => 'Fotobuch entfällt',
             'format' => 'pdf',
@@ -114,7 +115,7 @@ it('M-01: preview, issued credit note, snapshot and PDF show only the selected p
     // Issuing via UI route stores credited_item_ids and renders snapshot/PDF with exact 7 % figures only.
     $this->actingAs($admin, 'staff')
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
-            'item_ids' => [$item7->id],
+            'positions' => [2],
             'amount' => 10_700,
             'reason' => 'Fotobuch entfällt',
             'send' => false,
@@ -208,31 +209,35 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
     ]);
     ApiRequestor::setHttpClient($fake);
 
-    // Foreign item id -> 422
+    // Out-of-range position -> 422
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
-            'item_ids' => [$foreignItem->id],
+            'positions' => [99],
             'amount' => 5_950,
-            'reason' => 'Fremde Position',
+            'reason' => 'Ungültige Position',
         ])
-        ->assertSessionHasErrors('item_ids');
+        ->assertSessionHasErrors('positions');
 
-    // Duplicate item id -> 422
+    // Foreign internal item id passed directly to IssueCreditNote -> 422
+    expect(fn () => app(IssueCreditNote::class)($invoice->fresh(), 5_950, 'Fremde Position', $admin, itemIds: [$foreignItem->id]))
+        ->toThrow(ValidationException::class);
+
+    // Duplicate position -> 422
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
-            'item_ids' => [$item7->id, $item7->id],
+            'positions' => [2, 2],
             'amount' => 10_700,
             'reason' => 'Doppelt',
         ])
-        ->assertSessionHasErrors('item_ids');
+        ->assertSessionHasErrors('positions');
 
-    // Amount mismatch against selected items -> 422
+    // Amount mismatch against selected positions -> 422
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
-            'item_ids' => [$item7->id],
+            'positions' => [2],
             'amount' => 5_000,
             'reason' => 'Manipulation',
         ])
@@ -241,10 +246,10 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
     expect($fake->requests)->toBeEmpty()
         ->and(CreditNote::query()->where('invoice_id', $invoice->id)->count())->toBe(0);
 
-    // Valid credit note for $item7 succeeds
+    // Valid credit note for position 2 ($item7) succeeds
     $this->actingAs($admin, 'staff')
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
-            'item_ids' => [$item7->id],
+            'positions' => [2],
             'amount' => 10_700,
             'reason' => 'Album zurück',
         ])
@@ -252,23 +257,23 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
 
     expect($fake->requests)->toHaveCount(1);
 
-    // Form marks $item7 as already credited
+    // Form marks position 2 as already credited
     $props = $this->actingAs($admin, 'staff')
         ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->assertOk()
         ->viewData('page')['props'];
 
-    expect($props['creditedItemIds'])->toBe([$item7->id]);
+    expect($props['creditedPositions'])->toBe([2]);
 
-    // Selecting $item7 again (alone or together with $item19) -> 422, no Stripe call
+    // Selecting position 2 again -> 422, no Stripe call
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
-            'item_ids' => [$item7->id],
+            'positions' => [2],
             'amount' => 10_700,
             'reason' => 'Nochmal Album',
         ])
-        ->assertSessionHasErrors('item_ids');
+        ->assertSessionHasErrors('positions');
 
     expect($fake->requests)->toHaveCount(1)
         ->and(CreditNote::query()->where('invoice_id', $invoice->id)->count())->toBe(1);
@@ -297,14 +302,14 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
     $fake = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($fake);
 
-    // 1. UI: partial scalar without item_ids on mixed-VAT -> 422 (with and without without_stripe_refund)
+    // 1. UI: partial scalar without positions on mixed-VAT -> 422 (with and without without_stripe_refund)
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$mixed->public_id}/gutschrift", [
             'amount' => 10_700,
             'reason' => 'Reiner Teilbetrag UI',
         ])
-        ->assertSessionHasErrors('item_ids');
+        ->assertSessionHasErrors('positions');
 
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
@@ -313,9 +318,9 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
             'reason' => 'Reiner Teilbetrag UI ohne Stripe',
             'without_stripe_refund' => true,
         ])
-        ->assertSessionHasErrors('item_ids');
+        ->assertSessionHasErrors('positions');
 
-    // 2. REST API: partial scalar without item_ids on mixed-VAT -> 422 (with and without without_stripe_refund)
+    // 2. REST API: partial scalar without positions on mixed-VAT -> 422 (with and without without_stripe_refund)
     useSurface(Surface::API);
     Auth::forgetGuards();
     $bearer = 'Bearer '.$admin->createToken('m01-api', [Capability::ManageContracts->value])->plainTextToken;
@@ -327,7 +332,7 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
             'reason' => 'Reiner Teilbetrag API',
         ])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('item_ids');
+        ->assertJsonValidationErrors('positions');
 
     $this->withHeader('Authorization', $bearer)
         ->withHeader('Idempotency-Key', 'm01-scalar-mixed-skip')
@@ -337,7 +342,7 @@ it('M-01 (Greta): refuses scalar partial credit notes without item_ids on mixed-
             'without_stripe_refund' => true,
         ])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors('item_ids');
+        ->assertJsonValidationErrors('positions');
 
     // 3. MCP (HTTP & stdio share CrmServer/ApiTool): partial scalar without item_ids on mixed-VAT -> error
     request()->headers->set('Authorization', $bearer);
@@ -385,40 +390,42 @@ it('M-01: supports optional item_ids on REST API and MCP (including get_invoice 
     Auth::forgetGuards();
     $bearer = 'Bearer '.$admin->createToken('m01-api-items', [Capability::ManageContracts->value])->plainTextToken;
 
-    // GET /api/invoices/{invoice} exposes item IDs so API/MCP callers can select positions
+    // GET /api/invoices/{invoice} exposes 1-based position numbers (no internal DB IDs)
     $detail = $this->withHeader('Authorization', $bearer)
         ->getJson("/api/invoices/{$invoice->public_id}")
         ->assertOk()
         ->json('data');
 
     $itemsByTitle = collect($detail['items'])->keyBy('title');
-    $item19Id = $itemsByTitle['Reportage 19']['id'] ?? null;
-    $item7Id = $itemsByTitle['Fotobuch 7']['id'] ?? null;
-    expect($item19Id)->toBeInt()->and($item7Id)->toBeInt();
+    $pos19 = $itemsByTitle['Reportage 19']['position'] ?? null;
+    $pos7 = $itemsByTitle['Fotobuch 7']['position'] ?? null;
+    expect($pos19)->toBe(1)->and($pos7)->toBe(2);
 
-    // REST API with item_ids (without explicit amount) derives 10_700 and persists credited_item_ids
+    [$item19, $item7] = $invoice->items->sortBy('sort_order')->values()->all();
+
+    // REST API with positions (without explicit amount) derives 10_700 and persists credited_item_ids
     $apiResponse = $this->withHeader('Authorization', $bearer)
         ->withHeader('Idempotency-Key', 'm01-api-item7')
         ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
-            'item_ids' => [$item7Id],
+            'positions' => [$pos7],
             'reason' => 'API Position 7 %',
         ])
         ->assertCreated();
 
     expect($apiResponse->json('data.amount'))->toBe(10_700);
     $apiNote = CreditNote::query()->where('public_id', $apiResponse->json('data.id'))->sole();
-    expect($apiNote->credited_item_ids)->toBe([$item7Id]);
+    expect($apiNote->credited_item_ids)->toBe([$item7->id]);
 
-    // MCP issue_credit_note (shared by HTTP /mcp and stdio local 'studio') exposes item_ids in its schema and credits the remaining 19 % position
+    // MCP issue_credit_note (shared by HTTP /mcp and stdio local 'studio') exposes positions in its schema and credits the remaining 19 % position
     request()->headers->set('Authorization', $bearer);
     $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
     $schema = $tool->toArray()['inputSchema'] ?? [];
-    expect($schema['properties']['item_ids']['type'] ?? null)->toBe('array')
+    expect($schema['properties']['positions']['type'] ?? null)->toBe('array')
         ->and($schema['required'] ?? [])->not->toContain('amount');
 
     $mcpResponse = app()->call([$tool, 'handle'], ['request' => new McpRequest([
         'invoice' => $invoice->public_id,
-        'item_ids' => [$item19Id],
+        'positions' => [$pos19],
         'reason' => 'MCP Position 19 %',
     ])]);
 
@@ -426,7 +433,7 @@ it('M-01: supports optional item_ids on REST API and MCP (including get_invoice 
         ->and($mcpResponse->getStructuredContent()['creditNote']['amount'] ?? null)->toBe(11_900);
 
     $mcpNote = CreditNote::query()->where('public_id', $mcpResponse->getStructuredContent()['creditNote']['id'])->sole();
-    expect($mcpNote->credited_item_ids)->toBe([$item19Id]);
+    expect($mcpNote->credited_item_ids)->toBe([$item19->id]);
 });
 
 it('M-01: keeps legacy credit notes with NULL credited_item_ids untouched and reports unallocatedCreditAmount without guessing', function () {
@@ -445,7 +452,7 @@ it('M-01: keeps legacy credit notes with NULL credited_item_ids untouched and re
         ->assertOk()
         ->viewData('page')['props'];
 
-    expect($props['creditedItemIds'])->toBe([])
+    expect($props['creditedPositions'])->toBe([])
         ->and($props['unallocatedCreditAmount'])->toBe(11_900)
         ->and($props['creditable'])->toBe(11_900);
 });
@@ -490,11 +497,11 @@ it('M-01: includes item_ids in refund idempotency so reusing a token for another
     expect($replayA->id)->toBe($noteA->id)
         ->and($fake->requests)->toHaveCount(1);
 
-    // 3. Reusing token T for item B (same 11_900 gross!) MUST be refused (422), never silently returning note A
+    // 3. Reusing token T for position 2 ($itemB, same 11_900 gross!) MUST be refused (422), never silently returning note A
     $this->actingAs($admin, 'staff')
         ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
-            'item_ids' => [$itemB->id],
+            'positions' => [2],
             'amount' => 11_900,
             'reason' => 'Position B mit altem Token',
             'refund_token' => 'tok-same-gross-m01',

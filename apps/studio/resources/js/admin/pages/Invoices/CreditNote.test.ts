@@ -167,20 +167,20 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     app.unmount()
   })
 
-  it('M-01: posts selected item_ids, disables already-credited positions, and warns on unallocated legacy credit notes', async () => {
+  it('M-01: posts selected positions, disables already-credited positions, and warns on unallocated legacy credit notes', async () => {
     const base = meta.args!.invoice!
-    const itemsWithIds = [
-      { ...base.items[0], id: 101 },
-      { ...base.items[1], id: 102 },
+    const itemsWithPositions = [
+      { ...base.items[0], position: 1 },
+      { ...base.items[1], position: 2 },
     ]
     const root = document.createElement('div')
     document.body.append(root)
 
     const app = createApp({
       render: () => h(CreditNote, {
-        invoice: { ...base, hasStripePayment: false, items: itemsWithIds as never },
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
         creditable: 39_000,
-        creditedItemIds: [101],
+        creditedPositions: [1],
         unallocatedCreditAmount: 10_000,
         draft: null,
         studioName: 'Atelier Nordlicht',
@@ -195,7 +195,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     expect(root.textContent).toContain('100,00')
     expect(root.textContent).toContain('Positionszuordnung')
 
-    // First item (101) is disabled & unchecked; only item 102 is selected
+    // First item (position 1) is disabled & unchecked; only position 2 is selected
     const checkboxes = root.querySelectorAll<HTMLButtonElement>('table button[role="checkbox"]')
     expect(checkboxes).toHaveLength(2)
     expect(checkboxes[0].disabled).toBe(true)
@@ -211,7 +211,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
 
     expect(postSpy).toHaveBeenCalledTimes(1)
     expect(postSpy.mock.calls[0][1]).toMatchObject({
-      item_ids: [102],
+      positions: [2],
       amount: 39_000,
     })
 

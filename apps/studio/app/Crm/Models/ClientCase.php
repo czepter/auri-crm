@@ -419,6 +419,23 @@ class ClientCase extends Model
             ->first();
     }
 
+    /**
+     * Same deterministic thread choice across /anfragen (eager-loaded) and
+     * /anfragen/{case}: newest visible thread with an active non-erased
+     * participant, else newest visible thread by id.
+     */
+    public function replyThread(): ?Thread
+    {
+        if ($this->relationLoaded('threads')) {
+            return $this->threads->first(
+                fn (Thread $thread) => $thread->relationLoaded('participants') && $thread->participants->isNotEmpty(),
+            ) ?? $this->threads->first();
+        }
+
+        return $this->visibleActiveThread()
+            ?? $this->threads()->visible()->reorder('id', 'desc')->first();
+    }
+
     /** Starts a fresh conversation for remaining active non-voucher contacts when prior threads only have removed ones. */
     public function openThreadForActiveContacts(): ?Thread
     {

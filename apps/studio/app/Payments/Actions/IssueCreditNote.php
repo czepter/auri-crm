@@ -73,11 +73,21 @@ class IssueCreditNote
             $normalizedItemIds = self::validateAndNormalizeItemIds($invoice, $itemIds);
             $derivedAmount = InvoiceFigures::forItems($invoice, $normalizedItemIds)->gross;
 
-            if ($amount !== null && $amount !== $derivedAmount) {
-                throw ValidationException::withMessages(['amount' => __('payments.creditNoteItemsAmountMismatch')]);
-            }
+            if ($settlementKey !== null) {
+                if ($amount === null) {
+                    $amount = $derivedAmount;
+                } elseif ($amount > $derivedAmount) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $derivedAmount) / 100]),
+                    ]);
+                }
+            } else {
+                if ($amount !== null && $amount !== $derivedAmount) {
+                    throw ValidationException::withMessages(['amount' => __('payments.creditNoteItemsAmountMismatch')]);
+                }
 
-            $amount = $derivedAmount;
+                $amount = $derivedAmount;
+            }
         }
 
         if ($amount === null || $amount < 1) {
@@ -122,13 +132,81 @@ class IssueCreditNote
     }
 
     /**
+     * Resolves 1-based external invoice position numbers (`positions`) to sorted
+     * internal `invoice_items.id` values without ever exposing DB keys externally.
+     *
+     * @param  array<int, mixed>  $positions
+     * @return list<int>
+     */
+    public static function resolvePositionsToItemIds(Invoice $invoice, array $positions): array
+    {
+        if ($positions === []) {
+            throw ValidationException::withMessages(['positions' => __('payments.creditNoteItemsRequired')]);
+        }
+
+        $invoice->loadMissing(['items.installment', 'installments.plan.case']);
+        $items = $invoice->items->values();
+        $count = $items->count();
+        $seen = [];
+        $ids = [];
+
+        foreach ($positions as $raw) {
+            if (! is_int($raw) && ! (is_string($raw) && ctype_digit($raw))) {
+                throw ValidationException::withMessages(['positions' => __('payments.creditNoteItemsInvalid')]);
+            }
+
+            $pos = (int) $raw;
+
+            if ($pos < 1 || $pos > $count || isset($seen[$pos])) {
+                throw ValidationException::withMessages(['positions' => __('payments.creditNoteItemsInvalid')]);
+            }
+
+            $seen[$pos] = true;
+            $ids[] = (int) $items[$pos - 1]->id;
+        }
+
+        sort($ids);
+
+        return array_values($ids);
+    }
+
+    /**
+     * Maps internal `invoice_items.id` values back to sorted 1-based position numbers.
+     *
+     * @param  list<int>  $itemIds
+     * @return list<int>
+     */
+    public static function itemIdsToPositions(Invoice $invoice, array $itemIds): array
+    {
+        $invoice->loadMissing('items');
+        $lookup = [];
+
+        foreach ($invoice->items->values() as $index => $item) {
+            $lookup[(int) $item->id] = $index + 1;
+        }
+
+        $positions = [];
+
+        foreach ($itemIds as $id) {
+            if (isset($lookup[(int) $id])) {
+                $positions[] = $lookup[(int) $id];
+            }
+        }
+
+        $positions = array_values(array_unique($positions));
+        sort($positions);
+
+        return $positions;
+    }
+
+    /**
      * @param  array<int, mixed>  $itemIds
      * @return list<int>
      */
     public static function validateAndNormalizeItemIds(Invoice $invoice, array $itemIds): array
     {
         if ($itemIds === []) {
-            throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteItemsRequired')]);
+            throw ValidationException::withMessages(['positions' => __('payments.creditNoteItemsRequired')]);
         }
 
         $invoice->loadMissing(['items.installment', 'installments.plan.case']);
@@ -137,25 +215,132 @@ class IssueCreditNote
 
         foreach ($itemIds as $raw) {
             if (! is_int($raw) && ! (is_string($raw) && ctype_digit($raw))) {
-                throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteItemsInvalid')]);
+                throw ValidationException::withMessages(['positions' => __('payments.creditNoteItemsInvalid')]);
             }
 
             $id = (int) $raw;
 
             if ($id < 1 || ! in_array($id, $validIds, true)) {
-                throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteItemsInvalid')]);
+                throw ValidationException::withMessages(['positions' => __('payments.creditNoteItemsInvalid')]);
             }
 
             $parsed[] = $id;
         }
 
         if (count($parsed) !== count(array_unique($parsed))) {
-            throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteItemsInvalid')]);
+            throw ValidationException::withMessages(['positions' => __('payments.creditNoteItemsInvalid')]);
         }
 
         sort($parsed);
 
         return array_values($parsed);
+    }
+
+    /**
+     * Pre-validates a planned credit note before any Stripe refund or document
+     * number is issued (used by SettlePaymentPlan across multi-rate plans).
+     *
+     * @param  list<int>|null  $itemIds
+     * @param  list<int>  $additionalPlannedItemIds
+     */
+    public function preflight(
+        Invoice $invoice,
+        int $amount,
+        ?PaymentInstallment $refundInstallment = null,
+        ?array $itemIds = null,
+        ?string $settlementKey = null,
+        int $additionalPlannedOnInvoice = 0,
+        array $additionalPlannedItemIds = [],
+    ): void {
+        if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
+            throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
+        }
+
+        $normalizedItemIds = null;
+
+        if ($itemIds !== null) {
+            $normalizedItemIds = self::validateAndNormalizeItemIds($invoice, $itemIds);
+            $derivedAmount = InvoiceFigures::forItems($invoice, $normalizedItemIds)->gross;
+
+            if ($amount < 1 || $amount > $derivedAmount) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $derivedAmount) / 100]),
+                ]);
+            }
+        } elseif ($amount < 1) {
+            $remaining = $invoice->paidAmount() - (int) $invoice->creditNotes()->sum('amount') - $additionalPlannedOnInvoice;
+
+            throw ValidationException::withMessages([
+                'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
+            ]);
+        }
+
+        $installments = $invoice->installments()->with(['stripeCheckoutSettlements', 'plan.case'])->orderBy('id')->get();
+        $hasFrozenVat = $invoice->vat_mode !== null || (is_array($invoice->tax_lines) && $invoice->tax_lines !== []);
+
+        if (! $hasFrozenVat && $installments->contains(fn (PaymentInstallment $row) => $row->hasUnclearQuote())) {
+            throw ValidationException::withMessages(['amount' => __('payments.unclearQuoteNotIssuable')]);
+        }
+
+        $invoice->loadMissing(['items.installment', 'installments.plan.case']);
+        $invoiceFigures = InvoiceFigures::forInvoice($invoice);
+        $existingCreditNotes = $invoice->creditNotes()->get();
+        $pendingAttempts = CreditNoteRefundAttempt::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->when($settlementKey !== null, fn ($q) => $q->where('request_token', '!=', $settlementKey))
+            ->get();
+
+        $alreadyCreditedAmount = (int) $existingCreditNotes->sum('amount');
+        $reservedOnInvoice = (int) $pendingAttempts->sum('amount');
+        $remaining = (int) $installments->sum('paid_amount') - $alreadyCreditedAmount - $reservedOnInvoice - $additionalPlannedOnInvoice;
+
+        $isCompletingInvoiceCredit = $amount === $remaining
+            && $reservedOnInvoice === 0
+            && ($alreadyCreditedAmount + $additionalPlannedOnInvoice + $amount) === $invoiceFigures->gross;
+
+        if ($normalizedItemIds === null && count($invoiceFigures->rates) > 1 && ! $isCompletingInvoiceCredit) {
+            throw ValidationException::withMessages([
+                'positions' => __('payments.creditNoteMixedVatRequiresItems'),
+            ]);
+        }
+
+        if ($normalizedItemIds !== null) {
+            $alreadyCreditedItemIds = $existingCreditNotes
+                ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
+                ->merge($pendingAttempts->flatMap(fn (CreditNoteRefundAttempt $pending) => is_array($pending->credited_item_ids) ? $pending->credited_item_ids : []))
+                ->merge($additionalPlannedItemIds)
+                ->map(fn ($id) => (int) $id)
+                ->unique()
+                ->all();
+
+            if (array_intersect($normalizedItemIds, $alreadyCreditedItemIds) !== []) {
+                throw ValidationException::withMessages([
+                    'positions' => __('payments.creditNoteItemAlreadyCredited'),
+                ]);
+            }
+        }
+
+        if ($amount > $remaining) {
+            throw ValidationException::withMessages([
+                'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
+            ]);
+        }
+
+        [$steps] = $this->planSteps(
+            $installments,
+            $refundInstallment,
+            $amount,
+            $settlementKey ?? 'preflight',
+            $pendingAttempts,
+            lock: false,
+        );
+
+        foreach ($steps as $planned) {
+            if (PaymentSettings::stripeSecretKeyForSession($planned['session_id'] ?? null) === null) {
+                throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
+            }
+        }
     }
 
     /**
@@ -324,13 +509,13 @@ class IssueCreditNote
             $reservedOnInvoice = (int) $otherPendingAttempts->sum('amount');
             $remaining = (int) $installments->sum('paid_amount') - $alreadyCreditedAmount - $reservedOnInvoice;
 
-            $isFullInvoiceCredit = $amount === $invoiceFigures->gross
-                && $alreadyCreditedAmount === 0
-                && $reservedOnInvoice === 0;
+            $isCompletingInvoiceCredit = $amount === $remaining
+                && $reservedOnInvoice === 0
+                && ($alreadyCreditedAmount + $amount) === $invoiceFigures->gross;
 
-            if ($itemIds === null && count($invoiceFigures->rates) > 1 && ! $isFullInvoiceCredit) {
+            if ($itemIds === null && count($invoiceFigures->rates) > 1 && ! $isCompletingInvoiceCredit) {
                 throw ValidationException::withMessages([
-                    'item_ids' => __('payments.creditNoteMixedVatRequiresItems'),
+                    'positions' => __('payments.creditNoteMixedVatRequiresItems'),
                 ]);
             }
 
@@ -344,7 +529,7 @@ class IssueCreditNote
 
                 if (array_intersect($itemIds, $alreadyCreditedItemIds) !== []) {
                     throw ValidationException::withMessages([
-                        'item_ids' => __('payments.creditNoteItemAlreadyCredited'),
+                        'positions' => __('payments.creditNoteItemAlreadyCredited'),
                     ]);
                 }
             }
@@ -828,6 +1013,7 @@ class IssueCreditNote
         int $amount,
         string $requestToken,
         Collection $otherPendingAttempts,
+        bool $lock = true,
     ): array {
         $targets = $refundInstallment !== null
             ? collect([$installments->firstWhere('id', $refundInstallment->id)])->filter()
@@ -852,7 +1038,7 @@ class IssueCreditNote
             ->whereIn('payment_installment_id', $targets->keys()->all())
             ->where('applied', true)
             ->orderBy('id')
-            ->lockForUpdate()
+            ->when($lock, fn ($q) => $q->lockForUpdate())
             ->get();
 
         $raw = [];

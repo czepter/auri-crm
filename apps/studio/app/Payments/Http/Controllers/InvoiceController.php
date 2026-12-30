@@ -139,19 +139,21 @@ class InvoiceController extends Controller
                     ->map(fn ($id) => (int) $id)
                     ->unique()
                     ->all();
-                $validIds = $invoice->items->pluck('id')->map(fn ($id) => (int) $id)->all();
-                $draftItemIds = is_array($draft->payload['item_ids'] ?? null)
-                    ? array_values(array_diff(
-                        array_intersect(array_map('intval', $draft->payload['item_ids']), $validIds),
-                        $creditedIds,
-                    ))
+                $items = $invoice->items->values();
+                $draftPositions = is_array($draft->payload['positions'] ?? null)
+                    ? array_values(array_filter(array_map('intval', $draft->payload['positions']), fn (int $pos) => $pos >= 1 && $pos <= $items->count()))
                     : null;
 
-                if ($draftItemIds !== null) {
+                if ($draftPositions !== null) {
+                    $draftItemIds = collect($draftPositions)
+                        ->map(fn (int $pos) => (int) $items[$pos - 1]->id)
+                        ->reject(fn (int $id) => in_array($id, $creditedIds, true))
+                        ->unique()
+                        ->values()
+                        ->all();
                     $amount = $draftItemIds === [] ? 0 : InvoiceFigures::forItems($invoice, $draftItemIds)->gross;
                 } else {
                     $grosses = InvoiceDetailData::itemGrosses($invoice);
-                    $items = $invoice->items->values();
                     $singleItem = count($grosses) === 1;
                     $amount = collect($grosses)->reduce(
                         fn (int $sum, int $gross, int $index) => $sum + (! in_array((int) ($items[$index]->id ?? 0), $creditedIds, true) && ($singleItem || ($draft->payload['taken'][$index] ?? true)) ? $gross : 0),
@@ -871,19 +873,32 @@ class InvoiceController extends Controller
             ->values()
             ->all();
 
+        $creditedPositions = IssueCreditNote::itemIdsToPositions($invoice, $creditedItemIds);
+        $pendingPositions = is_array($pendingAttempt?->credited_item_ids)
+            ? IssueCreditNote::itemIdsToPositions($invoice, array_values(array_map('intval', $pendingAttempt->credited_item_ids)))
+            : null;
+
         $unallocatedCreditAmount = (int) $invoice->creditNotes
             ->filter(fn (CreditNote $note) => $note->credited_item_ids === null)
             ->sum('amount');
+
+        $uncreditedGross = collect($detail->items)
+            ->reject(fn (array $item) => in_array($item['position'], $creditedPositions, true))
+            ->sum('gross');
+
+        $canCreditFullRemainder = $invoice->creditNotes->isNotEmpty()
+            && $creditable > 0
+            && $invoice->paidAmount() === $detail->gross
+            && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable);
 
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => $detail,
             'creditable' => $creditable,
             'stripeRefundable' => min($creditable, $stripeRefundable),
-            'creditedItemIds' => $creditedItemIds,
-            'pendingItemIds' => is_array($pendingAttempt?->credited_item_ids)
-                ? array_values(array_map('intval', $pendingAttempt->credited_item_ids))
-                : null,
+            'creditedPositions' => $creditedPositions,
+            'pendingPositions' => $pendingPositions,
             'unallocatedCreditAmount' => $unallocatedCreditAmount,
+            'canCreditFullRemainder' => $canCreditFullRemainder,
             'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
             'studioName' => StudioSettings::current()->display_name,
             'refundToken' => $pendingAttempt?->request_token
@@ -900,8 +915,8 @@ class InvoiceController extends Controller
             ...$this->creditNoteRules(),
             'taken' => ['array'],
             'taken.*' => ['boolean'],
-            'item_ids' => ['nullable', 'array'],
-            'item_ids.*' => ['integer'],
+            'positions' => ['nullable', 'array'],
+            'positions.*' => ['integer', 'min:1'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
         ]));
@@ -930,14 +945,18 @@ class InvoiceController extends Controller
         $validated = $request->validate([
             ...$this->creditNoteRules(),
             'issued_on' => [...$this->creditNoteRules()['issued_on'], fn (string $attribute, mixed $value, \Closure $fail) => $this->notBeforeLatestCreditNote($invoice, $attribute, $value, $fail)],
-            'item_ids' => ['nullable', 'array', 'min:1'],
-            'item_ids.*' => ['integer'],
-            'amount' => ['required_without:item_ids', 'nullable', 'integer', 'min:1'],
+            'positions' => ['nullable', 'array', 'min:1'],
+            'positions.*' => ['integer', 'min:1'],
+            'amount' => ['required_without:positions', 'nullable', 'integer', 'min:1'],
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
             'refund_token' => ['nullable', 'string', 'max:128'],
             'without_stripe_refund' => ['sometimes', 'boolean'],
         ]);
+
+        $itemIds = isset($validated['positions'])
+            ? IssueCreditNote::resolvePositionsToItemIds($invoice, $validated['positions'])
+            : null;
 
         $note = $issue(
             $invoice,
@@ -949,7 +968,7 @@ class InvoiceController extends Controller
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
             idempotencyKey: $validated['refund_token'] ?? null,
             skipStripeRefund: $request->boolean('without_stripe_refund'),
-            itemIds: $validated['item_ids'] ?? null,
+            itemIds: $itemIds,
         );
 
         $invoice->creditNoteDraft()->delete();
@@ -993,8 +1012,8 @@ class InvoiceController extends Controller
 
         $validated = $request->validate([
             ...$this->creditNoteRules(),
-            'item_ids' => ['nullable', 'array', 'min:1'],
-            'item_ids.*' => ['integer'],
+            'positions' => ['nullable', 'array', 'min:1'],
+            'positions.*' => ['integer', 'min:1'],
             'amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'format' => ['nullable', 'in:pdf,mail'],
@@ -1005,8 +1024,8 @@ class InvoiceController extends Controller
         $creditedItemIds = null;
         $amount = (int) ($validated['amount'] ?? 0);
 
-        if (isset($validated['item_ids'])) {
-            $creditedItemIds = IssueCreditNote::validateAndNormalizeItemIds($invoice, $validated['item_ids']);
+        if (isset($validated['positions'])) {
+            $creditedItemIds = IssueCreditNote::resolvePositionsToItemIds($invoice, $validated['positions']);
             $derivedAmount = InvoiceFigures::forItems($invoice, $creditedItemIds)->gross;
 
             if (isset($validated['amount']) && (int) $validated['amount'] !== $derivedAmount) {
@@ -1016,10 +1035,12 @@ class InvoiceController extends Controller
             $amount = $derivedAmount;
         } elseif ($amount > 0) {
             $invoiceFigures = InvoiceFigures::forInvoice($invoice);
-            $isFullCredit = $amount === $invoiceFigures->gross && $invoice->creditedAmount() === 0;
+            $alreadyCredited = $invoice->creditedAmount();
+            $remaining = $invoice->paidAmount() - $alreadyCredited;
+            $isCompletingCredit = $amount === $remaining && ($alreadyCredited + $amount) === $invoiceFigures->gross;
 
-            if (count($invoiceFigures->rates) > 1 && ! $isFullCredit) {
-                throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteMixedVatRequiresItems')]);
+            if (count($invoiceFigures->rates) > 1 && ! $isCompletingCredit) {
+                throw ValidationException::withMessages(['positions' => __('payments.creditNoteMixedVatRequiresItems')]);
             }
         }
 

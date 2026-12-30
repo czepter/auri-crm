@@ -71,7 +71,7 @@ class SettlePaymentPlan
                     throw ValidationException::withMessages(['plan' => __('payments.settleAlreadySettled')]);
                 }
 
-                $installments = $plan->installments()->with(['invoice.creditNotes', 'stripeCheckoutSessions', 'stripeCheckoutSettlements'])->orderBy('sort_order')->get();
+                $installments = $plan->installments()->with(['invoice.creditNotes', 'invoice.items.installment', 'stripeCheckoutSessions', 'stripeCheckoutSettlements'])->orderBy('sort_order')->get();
                 $this->refuseUndatedTicks($installments);
                 $this->validateCredits($plan, $installments, $decisions);
 
@@ -145,6 +145,7 @@ class SettlePaymentPlan
     private function validateCredits(PaymentPlan $plan, Collection $installments, array $decisions): void
     {
         $plannedByInvoice = [];
+        $plannedItemsByInvoice = [];
 
         foreach ($installments as $installment) {
             if ($installment->isCancelled() || (int) $installment->paid_amount === 0 || $installment->invoice === null) {
@@ -165,18 +166,39 @@ class SettlePaymentPlan
 
             $invoiceId = $installment->invoice->id;
             $amount = (int) ($decision['amount'] ?? $installment->paid_amount);
-            $remaining = $installment->invoice->paidAmount()
-                - (int) $installment->invoice->creditNotes()->sum('amount')
-                - ($plannedByInvoice[$invoiceId] ?? 0);
+            $itemIds = $this->rateItemIds($installment);
 
-            if ($amount < 1 || $amount > $remaining) {
-                throw ValidationException::withMessages([
-                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
-                ]);
-            }
+            $this->issueCreditNote->preflight(
+                $installment->invoice,
+                $amount,
+                refundInstallment: $installment,
+                itemIds: $itemIds,
+                settlementKey: $key,
+                additionalPlannedOnInvoice: $plannedByInvoice[$invoiceId] ?? 0,
+                additionalPlannedItemIds: $plannedItemsByInvoice[$invoiceId] ?? [],
+            );
 
             $plannedByInvoice[$invoiceId] = ($plannedByInvoice[$invoiceId] ?? 0) + $amount;
+
+            if ($itemIds !== null) {
+                $plannedItemsByInvoice[$invoiceId] = [...($plannedItemsByInvoice[$invoiceId] ?? []), ...$itemIds];
+            }
         }
+    }
+
+    /** @return list<int>|null */
+    private function rateItemIds(PaymentInstallment $installment): ?array
+    {
+        $invoice = $installment->invoice;
+
+        if ($invoice === null) {
+            return null;
+        }
+
+        $invoice->loadMissing('items');
+        $item = $invoice->items->firstWhere('payment_installment_id', $installment->id);
+
+        return $item !== null ? [(int) $item->id] : null;
     }
 
     /**
@@ -225,6 +247,7 @@ class SettlePaymentPlan
             idempotencyKey: $key,
             settlementKey: $key,
             refundInstallment: $installment,
+            itemIds: $this->rateItemIds($installment),
         );
 
         return ['action' => 'credit', 'amount' => (int) $note->amount, 'number' => $note->number];

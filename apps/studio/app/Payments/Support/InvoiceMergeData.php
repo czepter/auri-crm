@@ -536,12 +536,12 @@ class InvoiceMergeData implements MergeDataProvider
             ? array_values(array_map('intval', $creditNote->credited_item_ids))
             : null;
 
+        $figures = InvoiceFigures::forCreditNote($creditNote);
+
         if ($selectedIds !== null) {
             $invoice->loadMissing(['items.installment', 'installments.plan.case']);
-            $figures = InvoiceFigures::forItems($invoice, $selectedIds);
             $description = $this->descriptionForItems($invoice, $selectedIds);
         } else {
-            $figures = InvoiceFigures::forInvoice($invoice)->share((int) $creditNote->amount);
             $description = $this->description($invoice);
         }
 

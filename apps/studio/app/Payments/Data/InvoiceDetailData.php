@@ -20,7 +20,7 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 class InvoiceDetailData extends Data
 {
     /**
-     * @param  list<array{id: int, title: string, description: ?string, quantity: int, unitPrice: int, total: int, gross: int}>  $items
+     * @param  list<array{position: int, title: string, description: ?string, quantity: int, unitPrice: int, total: int, gross: int}>  $items
      * @param  list<TimelineEntryData>  $timeline  next steps first, then newest first
      * @param  list<array{id: string, label: string, paidOn: string}>  $editableTicks
      */
@@ -91,7 +91,7 @@ class InvoiceDetailData extends Data
             quoteId: $quote?->public_id,
             quoteNumber: $quote?->number,
             items: $invoice->items->values()->map(fn (InvoiceItem $item, int $index) => [
-                'id' => (int) $item->id,
+                'position' => $index + 1,
                 'title' => $item->title,
                 'description' => $item->description,
                 'quantity' => (int) $item->quantity,

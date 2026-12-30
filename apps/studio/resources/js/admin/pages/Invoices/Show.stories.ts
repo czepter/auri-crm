@@ -56,7 +56,7 @@ const meta = {
       recipient: 'Marie Fuhrmann',
       quoteId: 'q-3',
       quoteNumber: 'AN-2026-3',
-      items: [{ id: 1, title: 'Reservierungsgebühr', description: null, quantity: 1, unitPrice: 29_500, total: 29_500, gross: 29_500 }],
+      items: [{ position: 1, title: 'Reservierungsgebühr', description: null, quantity: 1, unitPrice: 29_500, total: 29_500, gross: 29_500 }],
       net: 29_500,
       vat: 0,
       gross: 29_500,

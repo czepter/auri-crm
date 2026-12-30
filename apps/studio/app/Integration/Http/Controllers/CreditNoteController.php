@@ -41,9 +41,9 @@ class CreditNoteController extends Controller
         $validated = $request->validate([
             ...$rules,
             'issued_on' => [...$rules['issued_on'], fn (string $attribute, mixed $value, \Closure $fail) => AdminInvoiceController::notBeforeLatestCreditNote($invoice, $attribute, $value, $fail)],
-            'item_ids' => ['nullable', 'array', 'min:1'],
-            'item_ids.*' => ['integer'],
-            'amount' => ['required_without:item_ids', 'nullable', 'integer', 'min:1'],
+            'positions' => ['nullable', 'array', 'min:1'],
+            'positions.*' => ['integer', 'min:1'],
+            'amount' => ['required_without:positions', 'nullable', 'integer', 'min:1'],
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
             'without_stripe_refund' => ['sometimes', 'boolean'],
@@ -53,6 +53,9 @@ class CreditNoteController extends Controller
         $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
         $refundToken = ($idempotencyKey !== '' && $principal !== null)
             ? 'api:'.hash('sha256', $principal::class.'|'.$principal->getKey().'|'.$idempotencyKey)
+            : null;
+        $itemIds = isset($validated['positions'])
+            ? IssueCreditNote::resolvePositionsToItemIds($invoice, $validated['positions'])
             : null;
 
         $note = $issue(
@@ -65,7 +68,7 @@ class CreditNoteController extends Controller
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
             idempotencyKey: $refundToken,
             skipStripeRefund: $request->boolean('without_stripe_refund'),
-            itemIds: $validated['item_ids'] ?? null,
+            itemIds: $itemIds,
         );
 
         $invoice->creditNoteDraft()->delete();
@@ -94,8 +97,8 @@ class CreditNoteController extends Controller
             ...AdminInvoiceController::creditNoteRules(),
             'taken' => ['array'],
             'taken.*' => ['boolean'],
-            'item_ids' => ['nullable', 'array'],
-            'item_ids.*' => ['integer'],
+            'positions' => ['nullable', 'array'],
+            'positions.*' => ['integer', 'min:1'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
         ]));

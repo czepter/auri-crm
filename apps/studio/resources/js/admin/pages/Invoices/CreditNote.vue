@@ -17,46 +17,56 @@ import { Textarea } from '@/ui/textarea'
 import { formatEuros } from '@/lib/money'
 import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 
-type Draft = { taken?: boolean[]; item_ids?: number[]; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
+type Draft = { taken?: boolean[]; positions?: number[]; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
 
 const props = defineProps<{
   invoice: App.Payments.Data.InvoiceDetailData
   creditable: number
   stripeRefundable?: number
-  creditedItemIds?: number[]
-  pendingItemIds?: number[] | null
+  creditedPositions?: number[]
+  pendingPositions?: number[] | null
   unallocatedCreditAmount?: number
+  canCreditFullRemainder?: boolean
   draft: Draft | null
   studioName: string | null
   refundToken?: string
 }>()
 
 const row = computed(() => props.invoice.row)
-const creditedSet = computed(() => new Set(props.creditedItemIds ?? []))
-const isCredited = (itemId: number) => creditedSet.value.has(itemId)
+const creditedSet = computed(() => new Set(props.creditedPositions ?? []))
+const positionOf = (item: App.Payments.Data.InvoiceDetailData['items'][number], index: number) => item.position ?? index + 1
+const isCredited = (position: number) => creditedSet.value.has(position)
 const selectable = computed(() => props.invoice.items.length > 1)
+const hasSelectablePositionWithinCreditable = computed(() =>
+  props.invoice.items.some((item, index) => !creditedSet.value.has(positionOf(item, index)) && item.gross > 0 && item.gross <= props.creditable),
+)
+const creditFullRemainder = ref(Boolean(props.canCreditFullRemainder && !hasSelectablePositionWithinCreditable.value))
 const taken = ref(
   props.invoice.items.map((item, index) => {
-    if (creditedSet.value.has(item.id)) return false
+    const pos = positionOf(item, index)
+    if (creditedSet.value.has(pos)) return false
     if (props.invoice.items.length === 1) return true
-    if (props.pendingItemIds && props.pendingItemIds.length > 0) return props.pendingItemIds.includes(item.id)
-    if (props.draft?.item_ids && props.draft.item_ids.length > 0) return props.draft.item_ids.includes(item.id)
+    if (props.pendingPositions && props.pendingPositions.length > 0) return props.pendingPositions.includes(pos)
+    if (props.draft?.positions && props.draft.positions.length > 0) return props.draft.positions.includes(pos)
     return props.draft?.taken?.[index] ?? true
   }),
 )
-const selectedItemIds = computed(() =>
+const selectedPositions = computed(() =>
   props.invoice.items
-    .filter((item, index) => !creditedSet.value.has(item.id) && (!selectable.value || taken.value[index]))
-    .map((item) => item.id),
+    .map((item, index) => ({ pos: positionOf(item, index), index }))
+    .filter(({ pos, index }) => !creditedSet.value.has(pos) && (!selectable.value || taken.value[index]))
+    .map(({ pos }) => pos),
 )
 const amount = computed(() =>
-  props.invoice.items.reduce(
-    (sum, item, index) => sum + (!creditedSet.value.has(item.id) && (!selectable.value || taken.value[index]) ? item.gross : 0),
-    0,
-  ),
+  creditFullRemainder.value
+    ? props.creditable
+    : props.invoice.items.reduce(
+        (sum, item, index) => sum + (!creditedSet.value.has(positionOf(item, index)) && (!selectable.value || taken.value[index]) ? item.gross : 0),
+        0,
+      ),
 )
-const over = computed(() => amount.value > props.creditable)
-const cannotSubmit = computed(() => form.processing || selectedItemIds.value.length === 0 || amount.value <= 0 || over.value)
+const over = computed(() => !creditFullRemainder.value && amount.value > props.creditable)
+const cannotSubmit = computed(() => form.processing || (!creditFullRemainder.value && selectedPositions.value.length === 0) || amount.value <= 0 || over.value)
 const previewing = ref(false)
 const confirmingSkipStripe = ref(false)
 const form = useForm({
@@ -73,7 +83,7 @@ const stripeRefundAmount = computed(() =>
     : null,
 )
 const payload = computed(() => ({
-  item_ids: selectedItemIds.value,
+  ...(creditFullRemainder.value ? {} : { positions: selectedPositions.value }),
   amount: amount.value,
   issued_on: form.issued_on || null,
   reason: form.reason,
@@ -101,7 +111,7 @@ function submit() {
 }
 
 function saveDraft() {
-  form.transform((data) => ({ ...data, issued_on: data.issued_on || null, taken: taken.value, item_ids: selectedItemIds.value })).put(`/rechnungen/${row.value.id}/gutschrift/entwurf`)
+  form.transform((data) => ({ ...data, issued_on: data.issued_on || null, taken: taken.value, positions: selectedPositions.value })).put(`/rechnungen/${row.value.id}/gutschrift/entwurf`)
 }
 </script>
 
@@ -159,19 +169,23 @@ function saveDraft() {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(item, index) in invoice.items" :key="item.id ?? index" class="border-b border-border align-top" :class="!isCredited(item.id) && (!selectable || taken[index]) ? '' : 'text-ink-2'">
-                <td v-if="selectable" class="py-2"><Checkbox v-model="taken[index]" :disabled="isCredited(item.id)" :aria-label="item.title" /></td>
+              <tr v-for="(item, index) in invoice.items" :key="positionOf(item, index)" class="border-b border-border align-top" :class="!creditFullRemainder && !isCredited(positionOf(item, index)) && (!selectable || taken[index]) ? '' : 'text-ink-2'">
+                <td v-if="selectable" class="py-2"><Checkbox v-model="taken[index]" :disabled="creditFullRemainder || isCredited(positionOf(item, index))" :aria-label="item.title" /></td>
                 <td class="py-2">
                   {{ item.title }}
                   <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
-                  <span v-if="isCredited(item.id)" class="block text-small text-ink-2">{{ $t('creditNoteBuilder.alreadyCredited') }}</span>
+                  <span v-if="isCredited(positionOf(item, index))" class="block text-small text-ink-2">{{ $t('creditNoteBuilder.alreadyCredited') }}</span>
                 </td>
                 <td class="py-2 text-right tabular-nums">{{ item.quantity }}</td>
                 <td class="py-2 text-right font-semibold tabular-nums">−{{ formatEuros(item.gross) }}</td>
               </tr>
             </tbody>
           </table>
-          <p class="m-0 text-small text-ink-2">{{ $t('creditNoteBuilder.wholePositionsOnly') }}</p>
+          <p v-if="!creditFullRemainder" class="m-0 text-small text-ink-2">{{ $t('creditNoteBuilder.wholePositionsOnly') }}</p>
+          <label v-if="canCreditFullRemainder" class="flex items-center gap-2">
+            <Checkbox v-model="creditFullRemainder" />
+            {{ $t('creditNoteBuilder.creditFullRemainder', { amount: formatEuros(creditable) }) }}
+          </label>
 
           <div class="flex items-start gap-8 max-[640px]:flex-col max-[640px]:gap-4">
             <Field class="min-w-0 flex-1 max-[640px]:w-full" :label="$t('quotes.outro')">
@@ -185,7 +199,7 @@ function saveDraft() {
           <p v-if="over" class="m-0 text-right text-small text-destructive">{{ $t('creditNoteBuilder.exceeds', { amount: formatEuros(creditable) }) }}</p>
           <p v-if="stripeRefundAmount !== null" class="m-0 text-right text-small text-ink-2 tabular-nums">{{ $t('creditNoteBuilder.stripeRefundCap', { amount: formatEuros(stripeRefundAmount) }) }}</p>
 
-          <Field :label="$t('creditNoteBuilder.reason')" :error="errors.reason ?? errors.item_ids ?? errors.amount">
+          <Field :label="$t('creditNoteBuilder.reason')" :error="errors.reason ?? errors.positions ?? errors.amount">
             <Textarea v-model="form.reason" rows="3" maxlength="1000" required />
           </Field>
 

@@ -7,11 +7,9 @@ use App\Crm\Data\LeadCardData;
 use App\Crm\Data\LeadQueueRowData;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
-use App\Crm\Models\ClientCase;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Stage;
 use App\Crm\Support\CrmVocabulary;
-use App\Engagement\Models\Thread;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
@@ -184,7 +182,7 @@ class OpenLeads
             }
         }
 
-        $thread = $this->resolveReplyThread($lead->case);
+        $thread = $lead->case->replyThread();
 
         if ($thread !== null) {
             $latest = $thread->relationLoaded('latestMessage')
@@ -197,23 +195,6 @@ class OpenLeads
         }
 
         return $stage === null || $stage->anchor === StageAnchor::Entry;
-    }
-
-    /**
-     * Same deterministic thread choice across /anfragen (eager-loaded) and
-     * /anfragen/{case}: newest visible thread with an active non-erased
-     * participant, else newest visible thread by id.
-     */
-    private function resolveReplyThread(ClientCase $case): ?Thread
-    {
-        if ($case->relationLoaded('threads')) {
-            return $case->threads->first(
-                fn (Thread $thread) => $thread->relationLoaded('participants') && $thread->participants->isNotEmpty(),
-            ) ?? $case->threads->first();
-        }
-
-        return $case->visibleActiveThread()
-            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
     }
 
     private function group(Lead $lead): string

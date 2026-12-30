@@ -631,12 +631,12 @@ it('A19: matches QuoteDeviation in Studio with final invoice PDF deviation after
     $studioDiff = QuoteDeviation::difference($r2->fresh());
     $deposits = InvoiceFigures::deposits($inv2->fresh());
 
-    // Proportional rate credit: round(21_400 * 35_700 / 57_100) = 13_380 -> standing deposit = 22_320, deviation = -13_380
+    // F-06: crediting only the free Fotobuch position leaves the 357 EUR quote deposit intact (0 deviation).
     expect($inv2->was_final)->toBeTrue()
         ->and($deposits)->toHaveCount(1)
-        ->and($deposits->first()['figures']->gross)->toBe(22_320)
-        ->and($studioDiff)->toBe(-13_380)
-        ->and($merge['deviation'])->toBe('−'.DocumentMergeData::money(13_380));
+        ->and($deposits->first()['figures']->gross)->toBe(35_700)
+        ->and($studioDiff)->toBe(0)
+        ->and($merge['deviation'])->toBe('');
 });
 
 // A20 (R5): Unterdeckte rabattierte letzte Rate von Angebot A vor einer späteren ungestellten unklaren Rate -> blockiert statt still was_final = false

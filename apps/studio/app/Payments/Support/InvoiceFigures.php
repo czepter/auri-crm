@@ -3,6 +3,7 @@
 namespace App\Payments\Support;
 
 use App\Models\StudioSettings;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
@@ -121,12 +122,14 @@ final class InvoiceFigures
     }
 
     /**
-     * Credit note amount attributable to the plan rate(s) on $invoice. On a
-     * #480 mixed invoice (plan rate + free position), credits allocate
-     * proportionally by gross share so Studio, PDF, and QuoteLines agree to the cent.
+     * Credit note amount attributable to the plan rate(s) on $invoice. Credit
+     * notes with explicit `credited_item_ids` credit only the rate items they
+     * name (so crediting a free position leaves the deposit untouched); legacy
+     * notes without `credited_item_ids` allocate proportionally by gross share.
      */
     public static function rateCreditedAmount(Invoice $invoice, ?int $rateGross = null): int
     {
+        $invoice->loadMissing(['creditNotes', 'items.installment']);
         $credited = $invoice->creditedAmount();
 
         if ($credited === 0) {
@@ -136,9 +139,48 @@ final class InvoiceFigures
         $invoiceGross = $invoice->amount();
         $rateGross ??= self::forRatePortion($invoice)->gross;
 
-        return $invoiceGross > 0 && $rateGross < $invoiceGross
-            ? (int) round($credited * $rateGross / $invoiceGross)
-            : $credited;
+        if ($invoiceGross <= 0 || $rateGross >= $invoiceGross) {
+            return $credited;
+        }
+
+        $breakdown = null;
+        $allocated = 0;
+
+        foreach ($invoice->creditNotes as $note) {
+            $noteAmount = (int) $note->amount;
+            $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
+                ? array_values(array_map('intval', $note->credited_item_ids))
+                : null;
+
+            if ($itemIds === null) {
+                $allocated += (int) round($noteAmount * $rateGross / $invoiceGross);
+
+                continue;
+            }
+
+            $matched = $invoice->items->filter(fn (InvoiceItem $item) => in_array((int) $item->id, $itemIds, true));
+            $rateItems = $matched->whereNotNull('payment_installment_id');
+            $freeItems = $matched->whereNull('payment_installment_id');
+
+            if ($rateItems->isEmpty()) {
+                continue;
+            }
+
+            if ($freeItems->isEmpty()) {
+                $allocated += $noteAmount;
+
+                continue;
+            }
+
+            $breakdown ??= self::itemBreakdown($invoice);
+            $ratePartGross = $rateItems->sum(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0));
+            $matchedGross = $matched->sum(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0));
+            $allocated += $matchedGross > 0
+                ? (int) round($noteAmount * $ratePartGross / $matchedGross)
+                : 0;
+        }
+
+        return min($rateGross, max(0, $allocated));
     }
 
     /**
@@ -401,6 +443,24 @@ final class InvoiceFigures
         if ($items->count() === 1) {
             $only = $items->first();
 
+            if ($only->payment_installment_id !== null && $full->gross <= 0 && (int) $only->installment?->amount > 0) {
+                $standardVat = $invoice->isImported();
+                $frozen = ! $standardVat && $invoice->exists && $invoice->vat_mode !== null;
+                $settings = $frozen ? null : StudioSettings::current();
+                $smallBusiness = ! $standardVat && ($frozen ? $invoice->vat_mode : $settings->vat_mode) === 'small_business';
+                $defaultRate = $smallBusiness ? 0 : ($frozen ? (int) $invoice->vat_rate : $settings->effectiveVatRate());
+                $fig = self::forInstallment($only->installment, $only->vat_rate, $smallBusiness, $defaultRate, $invoice);
+
+                return [
+                    $only->id => [
+                        'gross' => $fig->gross,
+                        'net' => $fig->net,
+                        'vat' => $fig->vat,
+                        'rates' => $fig->rates,
+                    ],
+                ];
+            }
+
             return [
                 $only->id => [
                     'gross' => $full->gross,
@@ -451,6 +511,56 @@ final class InvoiceFigures
                 $remainingByRate[$r] ??= ['net' => 0, 'vat' => 0];
                 $remainingByRate[$r]['net'] -= (int) $line['net'];
                 $remainingByRate[$r]['vat'] -= (int) $line['vat'];
+            }
+        }
+
+        $remainingGrossDelta = array_sum(array_map(fn (array $d) => $d['net'] + $d['vat'], $remainingByRate));
+
+        if ($free->isEmpty() && $picked->count() > 1 && $remainingGrossDelta === 0) {
+            foreach ($remainingByRate as $r => $delta) {
+                if ($delta['net'] === 0 && $delta['vat'] === 0) {
+                    continue;
+                }
+
+                $targetId = null;
+                $bestWeight = -1;
+
+                foreach ($picked as $item) {
+                    foreach ($breakdown[$item->id]['rates'] as $line) {
+                        if ((int) $line['rate'] === (int) $r) {
+                            $w = (int) $line['net'] + (int) $line['vat'];
+                            if ($w > $bestWeight) {
+                                $bestWeight = $w;
+                                $targetId = $item->id;
+                            }
+                        }
+                    }
+                }
+
+                $targetId ??= $picked->sortByDesc(fn (InvoiceItem $item) => $breakdown[$item->id]['gross'])->first()?->id;
+
+                if ($targetId === null) {
+                    continue;
+                }
+
+                $updated = false;
+
+                foreach ($breakdown[$targetId]['rates'] as $idx => $line) {
+                    if ((int) $line['rate'] === (int) $r) {
+                        $breakdown[$targetId]['rates'][$idx]['net'] += $delta['net'];
+                        $breakdown[$targetId]['rates'][$idx]['vat'] += $delta['vat'];
+                        $updated = true;
+                        break;
+                    }
+                }
+
+                if (! $updated) {
+                    $breakdown[$targetId]['rates'][] = ['rate' => (int) $r, 'net' => $delta['net'], 'vat' => $delta['vat']];
+                }
+
+                $breakdown[$targetId]['net'] += $delta['net'];
+                $breakdown[$targetId]['vat'] += $delta['vat'];
+                $breakdown[$targetId]['gross'] = $breakdown[$targetId]['net'] + $breakdown[$targetId]['vat'];
             }
         }
 
@@ -571,6 +681,185 @@ final class InvoiceFigures
         $rate = count($rates) === 1 ? $rates[0]['rate'] : ($isSmallBusiness ? 0 : $rates[0]['rate']);
 
         return new self($net + $vat, $net, $vat, $rate, $isSmallBusiness ? $full->vatNote : null, $rates, $isSmallBusiness);
+    }
+
+    /**
+     * Exact net and VAT breakdown for one CreditNote:
+     * 1. Stored snapshot tax lines when frozen beside the rendered PDF.
+     * 2. Selected positions (`credited_item_ids`) — exact figures, or pro-rata
+     *    over those positions alone when a settlement refunded part of a rate.
+     * 3. Complete open remainder of the invoice — exact invoice tax lines minus
+     *    all earlier credit notes' stored/derived tax lines (never guessed).
+     * 4. Fallback pro-rata share for single-rate or legacy partial credit notes.
+     */
+    public static function forCreditNote(CreditNote $creditNote): self
+    {
+        $invoice = $creditNote->invoice;
+        $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
+        $full = self::forInvoice($invoice);
+        $amount = (int) $creditNote->amount;
+
+        if ($creditNote->exists && $creditNote->pdf_path !== null) {
+            $snapshot = self::fromStoredCreditNoteSnapshot($creditNote, $full);
+
+            if ($snapshot !== null) {
+                return $snapshot;
+            }
+        }
+
+        $selectedIds = is_array($creditNote->credited_item_ids) && $creditNote->credited_item_ids !== []
+            ? array_values(array_map('intval', $creditNote->credited_item_ids))
+            : null;
+
+        if ($selectedIds !== null) {
+            $positionFigures = self::forItems($invoice, $selectedIds);
+
+            return $amount === $positionFigures->gross
+                ? $positionFigures
+                : $positionFigures->share($amount);
+        }
+
+        $earlier = $invoice->creditNotes
+            ->filter(fn (CreditNote $other) => $creditNote->exists ? $other->id < $creditNote->id : true)
+            ->values();
+        $earlierTotal = (int) $earlier->sum('amount');
+
+        if ($earlier->isNotEmpty() && ($earlierTotal + $amount) === $full->gross) {
+            $remainder = self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $amount);
+
+            if ($remainder !== null) {
+                return $remainder;
+            }
+        }
+
+        return $full->share($amount);
+    }
+
+    /**
+     * @param  Collection<int, CreditNote>  $earlier
+     */
+    private static function remainderFromEarlierCreditNotes(Invoice $invoice, self $full, Collection $earlier, int $expectedGross): ?self
+    {
+        $byRate = [];
+
+        foreach ($full->rates as $line) {
+            $r = (int) $line['rate'];
+            $byRate[$r] ??= ['rate' => $r, 'net' => 0, 'vat' => 0];
+            $byRate[$r]['net'] += (int) $line['net'];
+            $byRate[$r]['vat'] += (int) $line['vat'];
+        }
+
+        foreach ($earlier as $prior) {
+            $prior->setRelation('invoice', $invoice);
+            $priorFigures = self::forCreditNote($prior);
+
+            foreach ($priorFigures->rates as $line) {
+                $r = (int) $line['rate'];
+                $byRate[$r] ??= ['rate' => $r, 'net' => 0, 'vat' => 0];
+                $byRate[$r]['net'] -= (int) $line['net'];
+                $byRate[$r]['vat'] -= (int) $line['vat'];
+            }
+        }
+
+        $rates = [];
+
+        foreach ($byRate as $line) {
+            if ($line['net'] === 0 && $line['vat'] === 0) {
+                continue;
+            }
+
+            if ($line['net'] < 0 || $line['vat'] < 0) {
+                return null;
+            }
+
+            $rates[] = $line;
+        }
+
+        if ($rates === []) {
+            $rates = [['rate' => $full->smallBusiness ? 0 : $full->rate, 'net' => 0, 'vat' => 0]];
+        }
+
+        usort($rates, fn (array $a, array $b) => $b['net'] <=> $a['net']);
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+
+        if (($net + $vat) !== $expectedGross) {
+            return null;
+        }
+
+        $isSmallBusiness = $full->smallBusiness && ! collect($rates)->contains(fn (array $line) => $line['rate'] > 0);
+        $rate = count($rates) === 1 ? $rates[0]['rate'] : ($isSmallBusiness ? 0 : $rates[0]['rate']);
+
+        return new self($net + $vat, $net, $vat, $rate, $isSmallBusiness ? $full->vatNote : null, $rates, $isSmallBusiness);
+    }
+
+    private static function fromStoredCreditNoteSnapshot(CreditNote $creditNote, self $full): ?self
+    {
+        $stored = MergeDataSnapshot::stored((string) $creditNote->pdf_path);
+        $block = is_array($stored['creditNote'] ?? null) ? $stored['creditNote'] : null;
+
+        if ($block === null) {
+            return null;
+        }
+
+        $amount = (int) $creditNote->amount;
+        $smallBusiness = (bool) ($block['smallBusiness'] ?? false);
+        $vatLines = is_array($block['vatLines'] ?? null) ? $block['vatLines'] : [];
+        $rates = [];
+
+        foreach ($vatLines as $line) {
+            if (! is_array($line)) {
+                return null;
+            }
+
+            $rate = self::parseRateBasisPoints((string) ($line['rate'] ?? ''));
+            $net = self::parseEuroCents((string) ($line['net'] ?? ''));
+            $vat = self::parseEuroCents((string) ($line['vat'] ?? ''));
+
+            if ($rate === null || $net === null || $vat === null) {
+                return null;
+            }
+
+            $rates[] = ['rate' => $rate, 'net' => $net, 'vat' => $vat];
+        }
+
+        if ($rates === [] && $smallBusiness) {
+            $rates = [['rate' => 0, 'net' => $amount, 'vat' => 0]];
+        }
+
+        if ($rates === []) {
+            return null;
+        }
+
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+
+        if (($net + $vat) !== $amount) {
+            return null;
+        }
+
+        $rate = count($rates) === 1 ? $rates[0]['rate'] : ($smallBusiness ? 0 : $rates[0]['rate']);
+        $vatNote = $smallBusiness ? (is_string($block['vatNote'] ?? null) && $block['vatNote'] !== '' ? $block['vatNote'] : $full->vatNote) : null;
+
+        return new self($amount, $net, $vat, $rate, $vatNote, $rates, $smallBusiness);
+    }
+
+    private static function parseRateBasisPoints(string $label): ?int
+    {
+        if (preg_match('/(\d+(?:,\d+)?)\s*%/u', trim($label), $m) !== 1) {
+            return null;
+        }
+
+        return (int) round((float) str_replace(',', '.', $m[1]) * 100);
+    }
+
+    private static function parseEuroCents(string $money): ?int
+    {
+        if (preg_match('/(\d[\d.]*),(\d{2})/u', trim($money), $m) !== 1) {
+            return null;
+        }
+
+        return ((int) str_replace('.', '', $m[1])) * 100 + (int) $m[2];
     }
 
     /**
