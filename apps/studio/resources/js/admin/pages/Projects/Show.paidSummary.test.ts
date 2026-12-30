@@ -57,4 +57,23 @@ describe('Projects/Show payment summary (3c-1)', () => {
     expect(root.querySelector('[aria-label="40 %"]')).not.toBeNull()
     app.unmount()
   })
+
+  it('Fund 4: renders Show.stories default fixture with paid 1.410 € (30 %) instead of 0 € / 0 %', async () => {
+    const baseArgs = meta.args as Record<string, unknown>
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(Show, baseArgs as never),
+    })
+
+    app.config.globalProperties.$page = { url: '/projekte/cs-1', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await nextTick()
+
+    expect(root.textContent).toContain('1.410')
+    expect(root.querySelector('[aria-label="30 %"]')).not.toBeNull()
+    expect(root.querySelector('[aria-label="0 %"]')).toBeNull()
+    app.unmount()
+  })
 })
