@@ -1027,6 +1027,7 @@ class InvoiceController extends Controller
         Request $request,
         Invoice $invoice,
         RenderInvoicePdf $render,
+        IssueCreditNote $issue,
     ): HttpResponse {
         self::authorizeProject($invoice->case);
 
@@ -1041,27 +1042,10 @@ class InvoiceController extends Controller
 
         $invoice->load(['case', 'contact', 'installments.plan.case', 'items.installment', 'creditNotes']);
 
-        if ($invoice->creditNotes->contains(fn (CreditNote $note) => $note->isImported())) {
-            throw ValidationException::withMessages(['amount' => IssueCreditNote::importedPaperBlocksOwnMessage($invoice)]);
-        }
-
-        $invoiceFigures = InvoiceFigures::forInvoice($invoice);
-        $hasMixedVat = count($invoiceFigures->rates) > 1;
-        $hasUnallocated = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
-
-        if ($hasMixedVat && $invoice->creditNotes->isNotEmpty()
-            && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
-            throw ValidationException::withMessages(['amount' => IssueCreditNote::remainderTaxUnclearMessage($invoice)]);
-        }
-
         $creditedItemIds = null;
         $amount = (int) ($validated['amount'] ?? 0);
 
         if (isset($validated['positions'])) {
-            if ($hasMixedVat && $hasUnallocated) {
-                throw ValidationException::withMessages(['positions' => __('payments.creditNoteUnallocatedRemainderOnly')]);
-            }
-
             $creditedItemIds = IssueCreditNote::resolvePositionsToItemIds($invoice, $validated['positions']);
             $derivedAmount = InvoiceFigures::forItems($invoice, $creditedItemIds)->gross;
 
@@ -1070,23 +1054,9 @@ class InvoiceController extends Controller
             }
 
             $amount = $derivedAmount;
-        } elseif ($amount > 0) {
-            $alreadyCredited = $invoice->creditedAmount();
-            $remaining = $invoice->paidAmount() - $alreadyCredited;
-            $isCompletingCredit = $amount === $remaining && ($alreadyCredited + $amount) === $invoiceFigures->gross;
-
-            if ($hasMixedVat && (! $isCompletingCredit || IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes))) {
-                throw ValidationException::withMessages([
-                    'positions' => IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes)
-                        ? __('payments.creditNoteItemAlreadyCredited')
-                        : __('payments.creditNoteMixedVatRequiresItems'),
-                ]);
-            }
-
-            if ($hasMixedVat && $isCompletingCredit && $invoice->creditNotes->isNotEmpty() && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $amount) === null) {
-                throw ValidationException::withMessages(['amount' => IssueCreditNote::remainderTaxUnclearMessage($invoice)]);
-            }
         }
+
+        $issue->preflight($invoice, $amount, itemIds: $creditedItemIds, checkStripe: false);
 
         $note = (new CreditNote([
             'number' => __('payments.previewNumber'),
@@ -1097,11 +1067,6 @@ class InvoiceController extends Controller
             'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
         ]))->setRelation('invoice', $invoice)->setRelation('template', null);
-
-        if ($hasMixedVat && $amount > 0 && $invoice->creditNotes->isNotEmpty()
-            && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes, InvoiceFigures::forCreditNote($note))) {
-            throw ValidationException::withMessages(['amount' => IssueCreditNote::remainderTaxUnclearMessage($invoice)]);
-        }
 
         $html = ($validated['format'] ?? 'pdf') === 'mail'
             ? MailPreview::html(new CreditNoteSent($note), self::mailRecipient($invoice, CreditNoteSent::class)->contact ?? (object) [])

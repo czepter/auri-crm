@@ -475,6 +475,34 @@ final class InvoiceFigures
         return new self($gross, $net, $gross - $net, $primaryRate, $this->vatNote, $rates, $this->smallBusiness);
     }
 
+    private static function addFigures(self $a, self $b): self
+    {
+        $byRate = [];
+
+        foreach ([$a->rates, $b->rates] as $list) {
+            foreach ($list as $line) {
+                $r = (int) $line['rate'];
+                $byRate[$r] ??= ['rate' => $r, 'net' => 0, 'vat' => 0];
+                $byRate[$r]['net'] += (int) $line['net'];
+                $byRate[$r]['vat'] += (int) $line['vat'];
+            }
+        }
+
+        $rates = array_values(array_filter($byRate, fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0));
+
+        if ($rates === []) {
+            $zeroRate = $a->smallBusiness ? 0 : $a->rate;
+
+            return new self(0, 0, 0, $zeroRate, $a->vatNote, [['rate' => $zeroRate, 'net' => 0, 'vat' => 0]], $a->smallBusiness);
+        }
+
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+        $primaryRate = count($rates) === 1 ? $rates[0]['rate'] : ($a->smallBusiness ? 0 : $rates[0]['rate']);
+
+        return new self($net + $vat, $net, $vat, $primaryRate, $a->vatNote, $rates, $a->smallBusiness && $b->smallBusiness);
+    }
+
     private static function subtractFigures(self $from, self $used): self
     {
         $usedByRate = [];
@@ -582,18 +610,48 @@ final class InvoiceFigures
             $remainingByRate[$r]['vat'] += (int) $line['vat'];
         }
 
-        $pickedGross = (int) $picked->sum(fn (InvoiceItem $item) => (int) ($item->installment?->amount ?? 0));
-        $ratePortion = $picked->count() > 1
+        [$explicitPicked, $sharedPicked] = $picked->partition(fn (InvoiceItem $item) => $item->vat_rate !== null);
+
+        $explicitFigures = null;
+
+        foreach ($explicitPicked as $item) {
+            $fig = self::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, null);
+            $breakdown[$item->id] = [
+                'gross' => $fig->gross,
+                'net' => $fig->net,
+                'vat' => $fig->vat,
+                'rates' => $fig->rates,
+            ];
+
+            foreach ($fig->rates as $line) {
+                $r = (int) $line['rate'];
+                $remainingByRate[$r] ??= ['net' => 0, 'vat' => 0];
+                $remainingByRate[$r]['net'] -= (int) $line['net'];
+                $remainingByRate[$r]['vat'] -= (int) $line['vat'];
+            }
+
+            $explicitFigures = $explicitFigures === null
+                ? $fig
+                : self::addFigures($explicitFigures, $fig);
+        }
+
+        $sharedGross = (int) $sharedPicked->sum(fn (InvoiceItem $item) => (int) ($item->installment?->amount ?? 0));
+        $ratePortion = $sharedPicked->count() > 1
             ? ($free->isEmpty() ? $full : self::forRatePortion($invoice))
             : null;
-        $canPartitionPicked = $ratePortion !== null
-            && $ratePortion->gross === $pickedGross
+
+        if ($ratePortion !== null && $explicitFigures !== null) {
+            $ratePortion = self::subtractFigures($ratePortion, $explicitFigures);
+        }
+
+        $canPartitionShared = $ratePortion !== null
+            && $ratePortion->gross === $sharedGross
             && ! collect($ratePortion->rates)->contains(fn (array $line) => (int) $line['net'] < 0 || (int) $line['vat'] < 0);
 
-        if ($canPartitionPicked) {
+        if ($canPartitionShared) {
             $remaining = $ratePortion;
 
-            foreach ($picked as $item) {
+            foreach ($sharedPicked as $item) {
                 $itemGross = (int) ($item->installment?->amount ?? 0);
                 $fig = $remaining->share($itemGross);
                 $remaining = self::subtractFigures($remaining, $fig);
@@ -612,7 +670,7 @@ final class InvoiceFigures
                 }
             }
         } else {
-            foreach ($picked as $item) {
+            foreach ($sharedPicked as $item) {
                 $fig = self::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null);
                 $breakdown[$item->id] = [
                     'gross' => $fig->gross,

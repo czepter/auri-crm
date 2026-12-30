@@ -256,6 +256,7 @@ class IssueCreditNote
         int $additionalPlannedOnInvoice = 0,
         array $additionalPlannedItemIds = [],
         ?Collection $simulatedEarlierCreditNotes = null,
+        bool $checkStripe = true,
     ): ?InvoiceFigures {
         if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
@@ -415,18 +416,20 @@ class IssueCreditNote
             $this->assertPriorTaxLinesProvable($invoice, $existingCreditNotes, $proposedFigures);
         }
 
-        [$steps] = $this->planSteps(
-            $installments,
-            $refundInstallment,
-            $amount,
-            $settlementKey ?? 'preflight',
-            $pendingAttempts,
-            lock: false,
-        );
+        if ($checkStripe) {
+            [$steps] = $this->planSteps(
+                $installments,
+                $refundInstallment,
+                $amount,
+                $settlementKey ?? 'preflight',
+                $pendingAttempts,
+                lock: false,
+            );
 
-        foreach ($steps as $planned) {
-            if (PaymentSettings::stripeSecretKeyForSession($planned['session_id'] ?? null) === null) {
-                throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
+            foreach ($steps as $planned) {
+                if (PaymentSettings::stripeSecretKeyForSession($planned['session_id'] ?? null) === null) {
+                    throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
+                }
             }
         }
 
@@ -455,22 +458,16 @@ class IssueCreditNote
      */
     public static function hasSettledPlanRetention(Invoice $invoice, Collection $existingCreditNotes): bool
     {
-        $invoice->loadMissing(['items', 'installments.plan']);
+        $invoice->loadMissing('installments.plan');
 
         foreach ($invoice->installments as $installment) {
             if (! $installment->plan?->isSettled() || (int) $installment->paid_amount <= 0) {
                 continue;
             }
 
-            $item = $invoice->items->firstWhere('payment_installment_id', $installment->id);
-
-            if ($item === null) {
-                continue;
-            }
-
-            $settlementNotes = $existingCreditNotes->filter(fn (CreditNote $note) => $note->settlement_key !== null
-                && is_array($note->credited_item_ids)
-                && in_array((int) $item->id, array_map('intval', $note->credited_item_ids), true));
+            $key = "settle:{$installment->plan->public_id}:{$installment->public_id}";
+            $settlementNotes = $existingCreditNotes->filter(fn (CreditNote $note) => $note->settlement_key === $key
+                || ($note->settlement_key !== null && str_starts_with($note->settlement_key, $key.':part:')));
 
             if ($settlementNotes->isNotEmpty() && (int) $settlementNotes->sum('amount') < (int) $installment->paid_amount) {
                 return true;
