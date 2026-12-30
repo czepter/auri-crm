@@ -22,6 +22,7 @@ use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\DeleteImportedCreditNote;
 use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Actions\IssueCreditNote;
@@ -31,6 +32,7 @@ use App\Payments\Actions\ReadPaymentColumn;
 use App\Payments\Actions\RecordInvoicePayment;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Actions\UndoInstallmentPayment;
+use App\Payments\Actions\UpdateImportedCreditNote;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Data\PortalPaymentPlanData;
@@ -1571,4 +1573,212 @@ it('BB-04 (Fund 4): omits unallocated credit notes from cancelled installments i
         ->and($studioRate1->creditNotes)->toHaveCount(1)
         ->and($studioRate2->status)->toBe('cancelled')
         ->and($studioRate2->creditNotes)->toBe([]);
+});
+
+it('CC-01 (Fund 2): never moves a cancelled rate exclusive position credit note onto a kept sibling rate after SettlePaymentPlan', function () {
+    Notification::fake();
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $project = bookedContactProject();
+    $project->update(['portal_visible' => true]);
+    $contact = $project->primaryContact();
+    $contact->update(['email' => 'cc01.'.uniqid().'@example.test']);
+    Quote::factory()->create([
+        'case_id' => $project->id,
+        'status' => QuoteStatus::Accepted,
+        'accepted_at' => now(),
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+
+    $plan = app(CreatePaymentPlan::class)($project, 80_000, [
+        today()->subDays(20)->toDateString(),
+        today()->addDays(20)->toDateString(),
+    ]);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+    $rates[0]->update(['amount' => 50_000]);
+    $rates[1]->update(['amount' => 30_000]);
+
+    $invoice = app(IssueInvoice::class)([$rates[0], $rates[1]], $admin);
+    app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(15)->toDateString(), 'CC01-1', $admin);
+
+    $rate2Item = $invoice->items()->where('payment_installment_id', $rates[1]->id)->sole();
+    app(IssueCreditNote::class)($invoice->fresh(), null, 'Rate 2 erlassen', $admin, itemIds: [$rate2Item->id]);
+
+    // Before settlement: GS belongs exclusively to Rate 2
+    $beforePortal = PortalPaymentPlanData::forCase($project->fresh());
+    expect(collect($beforePortal->installments)->firstWhere('id', $rates[0]->public_id)->creditNotes)->toBe([])
+        ->and(collect($beforePortal->installments)->firstWhere('id', $rates[1]->public_id)->creditNotes)->toHaveCount(1);
+
+    // Settle plan keeping Rate 1 -> Rate 2 is cancelled via dropOpen()
+    app(SettlePaymentPlan::class)($plan->fresh(), [$rates[0]->public_id => ['action' => 'keep']], $admin);
+
+    $afterPortal = PortalPaymentPlanData::forCase($project->fresh());
+    $afterStudio = PaymentPlanData::fromModel($plan->fresh(['installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments']));
+
+    expect(collect($afterPortal->installments)->firstWhere('id', $rates[0]->public_id)->creditNotes)->toBe([])
+        ->and(collect($afterPortal->installments)->firstWhere('id', $rates[1]->public_id)->creditNotes)->toBe([])
+        ->and(collect($afterStudio->installments)->firstWhere('id', $rates[0]->public_id)->creditNotes)->toBe([])
+        ->and(collect($afterStudio->installments)->firstWhere('id', $rates[1]->public_id)->creditNotes)->toBe([]);
+});
+
+it('CC-02 (Fund 3): reopens Paid installments when imported credit notes are deleted or reduced across single/multi-row and before/after full payment', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $project = bookedContactProject();
+    $contact = $project->primaryContact();
+    $contact->update(['email' => 'cc02.'.uniqid().'@example.test']);
+    $overdueDate = now()->subMonths(2)->startOfMonth()->toDateString();
+
+    // 1) Multi-row, BEFORE full payment: reduce (150 -> 50) then delete (50 -> 0)
+    $multiBefore = app(ImportInvoice::class)([
+        'number' => 'IMP-CC02-MB',
+        'issued_on' => today()->subDays(45)->toDateString(),
+        'due_on' => $overdueDate,
+        'total' => 50_000,
+        'payments' => [
+            ['amount' => 20_000, 'paid_on' => today()->subDays(40)->toDateString(), 'method' => 'transfer'],
+        ],
+        'tax_lines' => [['rate' => 1900, 'net' => 42_017, 'vat' => 7_983]],
+    ], $contact, $project, null, $admin);
+
+    app(UndoInstallmentPayment::class)($multiBefore->installments()->orderBy('sort_order')->first(), $admin);
+    $cnMB = app(ImportCreditNote::class)($multiBefore->fresh(), [
+        'number' => 'GS-CC02-MB',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 15_000,
+        'reason' => 'Nachlass',
+    ], null, $admin);
+
+    // Partial payment 100 € marks row0 Paid (paid_amount 50 €) and row1 Partial (paid_amount 50 €)
+    app(RecordInvoicePayment::class)($multiBefore->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-MB-1', $admin, amount: 10_000);
+    expect($multiBefore->fresh(['installments', 'creditNotes'])->openAmount())->toBe(25_000);
+
+    // Reduce 150 € -> 50 € => 350 € open
+    app(UpdateImportedCreditNote::class)($cnMB->fresh(), [
+        'number' => 'GS-CC02-MB',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 5_000,
+        'reason' => 'Korrigiert',
+    ], null, $admin);
+    expect($multiBefore->fresh(['installments', 'creditNotes'])->openAmount())->toBe(35_000)
+        ->and(app(ReadStartOfDay::class)($admin)['kpis']['open'])->toBe(35_000)
+        ->and(CashFlowForecast::build()['overdue'])->toBe(35_000);
+
+    // Delete remaining 50 € credit => 400 € open, 401 € rejected, 400 € bookable
+    app(DeleteImportedCreditNote::class)($cnMB->fresh(), $admin);
+    expect($multiBefore->fresh(['installments', 'creditNotes'])->openAmount())->toBe(40_000)
+        ->and(app(ReadStartOfDay::class)($admin)['kpis']['open'])->toBe(40_000)
+        ->and(CashFlowForecast::build()['overdue'])->toBe(40_000);
+    expect(fn () => app(RecordInvoicePayment::class)($multiBefore->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-MB-OVER', $admin, amount: 40_100))
+        ->toThrow(ValidationException::class);
+    app(RecordInvoicePayment::class)($multiBefore->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-MB-REST', $admin, amount: 40_000);
+    expect($multiBefore->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0)
+        ->and($multiBefore->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
+
+    // 2) Multi-row, AFTER full payment: reduce then delete
+    $multiAfter = app(ImportInvoice::class)([
+        'number' => 'IMP-CC02-MA',
+        'issued_on' => today()->subDays(45)->toDateString(),
+        'due_on' => $overdueDate,
+        'total' => 50_000,
+        'payments' => [
+            ['amount' => 20_000, 'paid_on' => today()->subDays(40)->toDateString(), 'method' => 'transfer'],
+        ],
+        'tax_lines' => [['rate' => 1900, 'net' => 42_017, 'vat' => 7_983]],
+    ], $contact, $project, null, $admin);
+
+    app(UndoInstallmentPayment::class)($multiAfter->installments()->orderBy('sort_order')->first(), $admin);
+    $cnMA = app(ImportCreditNote::class)($multiAfter->fresh(), [
+        'number' => 'GS-CC02-MA',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 15_000,
+        'reason' => 'Nachlass',
+    ], null, $admin);
+    app(RecordInvoicePayment::class)($multiAfter->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-MA-FULL', $admin, amount: 35_000);
+    expect($multiAfter->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
+
+    app(UpdateImportedCreditNote::class)($cnMA->fresh(), [
+        'number' => 'GS-CC02-MA',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 5_000,
+        'reason' => 'Korrigiert',
+    ], null, $admin);
+    expect($multiAfter->fresh(['installments', 'creditNotes'])->openAmount())->toBe(10_000)
+        ->and($multiAfter->fresh(['installments', 'creditNotes'])->isPaid())->toBeFalse()
+        ->and(CashFlowForecast::build()['overdue'])->toBe(10_000);
+
+    app(DeleteImportedCreditNote::class)($cnMA->fresh(), $admin);
+    expect($multiAfter->fresh(['installments', 'creditNotes'])->openAmount())->toBe(15_000)
+        ->and(CashFlowForecast::build()['overdue'])->toBe(15_000);
+    app(RecordInvoicePayment::class)($multiAfter->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-MA-REST', $admin, amount: 15_000);
+    expect($multiAfter->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0)
+        ->and($multiAfter->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
+
+    // 3) Single-row, BEFORE full payment: reduce then delete
+    $singleBefore = app(ImportInvoice::class)([
+        'number' => 'IMP-CC02-SB',
+        'issued_on' => today()->subDays(45)->toDateString(),
+        'due_on' => $overdueDate,
+        'total' => 50_000,
+        'tax_lines' => [['rate' => 1900, 'net' => 42_017, 'vat' => 7_983]],
+    ], $contact, $project, null, $admin);
+
+    $cnSB = app(ImportCreditNote::class)($singleBefore->fresh(), [
+        'number' => 'GS-CC02-SB',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 15_000,
+        'reason' => 'Nachlass',
+    ], null, $admin);
+    app(RecordInvoicePayment::class)($singleBefore->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-SB-1', $admin, amount: 10_000);
+    expect($singleBefore->fresh(['installments', 'creditNotes'])->openAmount())->toBe(25_000);
+
+    app(UpdateImportedCreditNote::class)($cnSB->fresh(), [
+        'number' => 'GS-CC02-SB',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 5_000,
+        'reason' => 'Korrigiert',
+    ], null, $admin);
+    expect($singleBefore->fresh(['installments', 'creditNotes'])->openAmount())->toBe(35_000)
+        ->and(CashFlowForecast::build()['overdue'])->toBe(35_000);
+
+    app(DeleteImportedCreditNote::class)($cnSB->fresh(), $admin);
+    expect($singleBefore->fresh(['installments', 'creditNotes'])->openAmount())->toBe(40_000)
+        ->and(CashFlowForecast::build()['overdue'])->toBe(40_000);
+    app(RecordInvoicePayment::class)($singleBefore->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-SB-REST', $admin, amount: 40_000);
+    expect($singleBefore->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0)
+        ->and($singleBefore->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
+
+    // 4) Single-row, AFTER full payment: reduce then delete
+    $singleAfter = app(ImportInvoice::class)([
+        'number' => 'IMP-CC02-SA',
+        'issued_on' => today()->subDays(45)->toDateString(),
+        'due_on' => $overdueDate,
+        'total' => 50_000,
+        'tax_lines' => [['rate' => 1900, 'net' => 42_017, 'vat' => 7_983]],
+    ], $contact, $project, null, $admin);
+
+    $cnSA = app(ImportCreditNote::class)($singleAfter->fresh(), [
+        'number' => 'GS-CC02-SA',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 15_000,
+        'reason' => 'Nachlass',
+    ], null, $admin);
+    app(RecordInvoicePayment::class)($singleAfter->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-SA-FULL', $admin, amount: 35_000);
+    expect($singleAfter->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
+
+    app(UpdateImportedCreditNote::class)($cnSA->fresh(), [
+        'number' => 'GS-CC02-SA',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 5_000,
+        'reason' => 'Korrigiert',
+    ], null, $admin);
+    expect($singleAfter->fresh(['installments', 'creditNotes'])->openAmount())->toBe(10_000)
+        ->and($singleAfter->fresh(['installments', 'creditNotes'])->isPaid())->toBeFalse()
+        ->and(CashFlowForecast::build()['overdue'])->toBe(10_000);
+
+    app(DeleteImportedCreditNote::class)($cnSA->fresh(), $admin);
+    expect($singleAfter->fresh(['installments', 'creditNotes'])->openAmount())->toBe(15_000)
+        ->and(CashFlowForecast::build()['overdue'])->toBe(15_000);
+    app(RecordInvoicePayment::class)($singleAfter->fresh(), SettledVia::Transfer, today()->toDateString(), 'CC02-SA-REST', $admin, amount: 15_000);
+    expect($singleAfter->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0)
+        ->and($singleAfter->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
 });
