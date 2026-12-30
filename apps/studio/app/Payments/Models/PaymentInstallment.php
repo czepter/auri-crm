@@ -10,6 +10,7 @@ use App\Models\StudioSettings;
 use App\Payments\Enums\OverdueReason;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteLines;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -209,6 +210,21 @@ class PaymentInstallment extends Model
             : max(0, (int) $this->amount - (int) $this->paid_amount);
     }
 
+    public function attributedCreditedAmount(): int
+    {
+        return InvoiceFigures::attributedCreditForInstallment($this);
+    }
+
+    /** Open amount still owed after unambiguously attributable credit notes. */
+    public function openAmountAfterCredits(): int
+    {
+        if ($this->status === PaymentInstallmentStatus::Paid || $this->isCancelled()) {
+            return 0;
+        }
+
+        return max(0, $this->remaining() - $this->attributedCreditedAmount());
+    }
+
     /** Calendar date "today" in the studio's configured timezone, on the same midnight basis as date columns. */
     public static function studioToday(): CarbonImmutable
     {
@@ -220,6 +236,7 @@ class PaymentInstallment extends Model
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
+            && $this->openAmountAfterCredits() > 0
             && $this->payableOn()->lt(self::studioToday())
             && ! $this->isCoveredByFreeInvoices();
     }
@@ -365,6 +382,7 @@ class PaymentInstallment extends Model
             $this->isCancelled() => 'cancelled',
             $this->status === PaymentInstallmentStatus::Paid => 'paid',
             ! $this->isInvoiced() => 'planned',
+            $this->openAmountAfterCredits() === 0 => 'paid',
             $this->isLate() => 'overdue',
             default => 'open',
         };
@@ -453,6 +471,7 @@ class PaymentInstallment extends Model
             || $this->reminder_automation_paused_at !== null
             || $this->isCancelled()
             || ! in_array($this->status, PaymentInstallmentStatus::open(), true)
+            || $this->openAmountAfterCredits() <= 0
             || $this->hasDiscardedSecondReminderDraft()) {
             return null;
         }
@@ -468,7 +487,8 @@ class PaymentInstallment extends Model
             || $this->reminder_escalated_at !== null
             || $this->reminder_automation_paused_at !== null
             || $this->isCancelled()
-            || ! in_array($this->status, PaymentInstallmentStatus::open(), true)) {
+            || ! in_array($this->status, PaymentInstallmentStatus::open(), true)
+            || $this->openAmountAfterCredits() <= 0) {
             return null;
         }
 

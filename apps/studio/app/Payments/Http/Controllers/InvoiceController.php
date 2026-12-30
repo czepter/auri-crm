@@ -108,7 +108,7 @@ class InvoiceController extends Controller
 
         $invoices = Invoice::query()
             ->where(fn ($query) => $query->whereNull('case_id')->orWhereHas('case', fn ($project) => $project->visibleTo($viewer)))
-            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views'])
+            ->with(['items', 'installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views'])
             ->orderByDesc('issued_at')
             ->orderByDesc('id')
             ->get();
@@ -1121,6 +1121,8 @@ class InvoiceController extends Controller
         abort_if($invoice->isImported(), 404);
 
         $invoice->loadMissing([
+            'items',
+            'creditNotes',
             'installments.plan.case',
             'installments.stripeCheckoutSessions',
             'installments.stripeCheckoutSettlements',
@@ -1134,7 +1136,7 @@ class InvoiceController extends Controller
         $openRates = $invoice->isCancelled()
             ? collect()
             : $invoice->installments
-                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
+                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->openAmountAfterCredits() > 0)
                 ->sortBy(fn (PaymentInstallment $row) => [$row->payableOn()->format('Y-m-d'), $row->sort_order, $row->id])
                 ->values();
 
@@ -1176,7 +1178,7 @@ class InvoiceController extends Controller
         return response()->json([
             'installmentId' => $target?->public_id,
             'installmentLabel' => $target === null ? null : PaymentPlanData::labelForInstallment($target),
-            'installmentRemaining' => $target?->remaining() ?? 0,
+            'installmentRemaining' => $target?->openAmountAfterCredits() ?? 0,
             'amount' => $invoice->amount(),
             'openAmount' => $invoice->openAmount(),
             'dueOn' => $dueOn?->format('Y-m-d'),
@@ -1207,7 +1209,7 @@ class InvoiceController extends Controller
             'installments' => $openRates->map(fn (PaymentInstallment $row) => [
                 'id' => $row->public_id,
                 'label' => PaymentPlanData::labelForInstallment($row),
-                'remaining' => $row->remaining(),
+                'remaining' => $row->openAmountAfterCredits(),
                 'dueOn' => $row->payableOn()->format('Y-m-d'),
                 'reminded' => $isReminded($row),
             ])->values()->all(),

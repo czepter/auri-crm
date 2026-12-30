@@ -71,7 +71,7 @@ class PaymentInstallmentController extends Controller
 
         $updated = DB::transaction(function () use ($installment, $paused): PaymentInstallment {
             $locked = PaymentInstallment::query()
-                ->with(['invoice', 'plan'])
+                ->with(['invoice.items', 'invoice.creditNotes', 'invoice.installments', 'plan'])
                 ->lockForUpdate()
                 ->findOrFail($installment->id);
 
@@ -80,7 +80,7 @@ class PaymentInstallmentController extends Controller
                 || $locked->invoice->isCancelled()
                 || $locked->isCancelled()
                 || ! in_array($locked->status, PaymentInstallmentStatus::open(), true)
-                || $locked->remaining() <= 0
+                || $locked->openAmountAfterCredits() <= 0
                 || $locked->plan?->settled_at !== null
                 || $locked->first_reminder_sent_at === null
                 || $locked->reminder_escalated_at !== null) {

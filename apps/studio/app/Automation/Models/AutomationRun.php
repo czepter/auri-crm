@@ -111,6 +111,7 @@ class AutomationRun extends Model
         return ! $this->anchorable instanceof PaymentInstallment
             || (in_array($this->anchorable->status, PaymentInstallmentStatus::open(), true)
                 && $this->anchorable->isInvoiced()
+                && $this->anchorable->openAmountAfterCredits() > 0
                 && $user->can('managePaymentPlan', $project));
     }
 

@@ -138,14 +138,14 @@ class Invoice extends Model
     {
         return $this->isCancelled() ? 0 : (int) $this->installments
             ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
-            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+            ->sum(fn (PaymentInstallment $row) => $row->openAmountAfterCredits());
     }
 
     public function overdueAmount(): int
     {
         return $this->isCancelled() ? 0 : (int) $this->installments
             ->filter(fn (PaymentInstallment $row) => $row->isLate())
-            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+            ->sum(fn (PaymentInstallment $row) => $row->openAmountAfterCredits());
     }
 
     public function creditedAmount(): int

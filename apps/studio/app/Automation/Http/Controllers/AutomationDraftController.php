@@ -37,6 +37,10 @@ class AutomationDraftController extends Controller
         abort_unless($automationRun->status === AutomationRunStatus::AwaitingApproval, 404);
         $this->authorizeDraft($automationRun);
 
+        if ($automationRun->anchorable instanceof PaymentInstallment && $automationRun->anchorable->openAmountAfterCredits() <= 0) {
+            abort(404);
+        }
+
         $contacts = $automationRun->contacts();
         $mail = $automationRun->anchorable instanceof PaymentInstallment ? PaymentReminderMail::class : AutomationReminder::class;
 
@@ -74,7 +78,7 @@ class AutomationDraftController extends Controller
 
             $installment = $lockedRun->anchorable instanceof PaymentInstallment
                 ? PaymentInstallment::query()
-                    ->with(['invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
+                    ->with(['invoice.items', 'invoice.creditNotes', 'invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
                     ->lockForUpdate()
                     ->find($lockedRun->anchorable_id)
                 : null;
@@ -86,7 +90,7 @@ class AutomationDraftController extends Controller
                 if ($installment->isCancelled()
                     || $installment->invoice?->isCancelled()
                     || ! in_array($installment->status, PaymentInstallmentStatus::open(), true)
-                    || $installment->remaining() <= 0) {
+                    || $installment->openAmountAfterCredits() <= 0) {
                     return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null, 'isSecondReminder' => false, 'previousLastRemindedAt' => null];
                 }
 

@@ -69,8 +69,9 @@ class PaymentPlan extends Model
             ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Invoiced])
             ->whereNotNull('due_on')
             ->invoiced()
-            ->with('invoice')
+            ->with(['invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->get()
+            ->filter(fn (PaymentInstallment $rate) => $rate->openAmountAfterCredits() > 0)
             ->sortBy(fn (PaymentInstallment $rate) => $rate->owedFrom())
             ->first();
     }

@@ -22,14 +22,11 @@ use App\Payments\Actions\RecordInvoicePayment;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PortalPaymentPlanData;
-use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Jobs\RenderInvoiceJob;
-use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
-use App\Payments\Notifications\CreditNoteSent;
 use App\Payments\Notifications\PaymentReminder;
 use App\Payments\Support\InvoiceMergeData;
 use App\Portal\Screens\ReadClientNextStep;
@@ -66,7 +63,7 @@ beforeEach(function () {
 /**
  * Single-VAT #480 combi invoice: 1 paid plan rate (500 €) + 2 unpaid free positions (119 € each = 238 €).
  *
- * @return array{0: ClientCase, 1: Contact, 2: Invoice, 3: PaymentInstallment, 4: PaymentInstallment, 5: \App\Models\User}
+ * @return array{0: ClientCase, 1: Contact, 2: Invoice, 3: PaymentInstallment, 4: PaymentInstallment, 5: User}
  */
 function setupCombiFreeInvoice(bool $settlePlan = true): array
 {
@@ -193,7 +190,7 @@ it('shows the same reduced open amount in 1st reminder, 2nd reminder, preview, a
     app(DraftPaymentReminders::class)();
 
     Notification::assertSentTo($contact, PaymentReminderMail::class, function (PaymentReminderMail $mail) {
-        return str_contains($mail->body, '119,00') && ! str_contains($mail->body, '238,00');
+        return str_contains($mail->body(), '119,00') && ! str_contains($mail->body(), '238,00');
     });
 });
 
@@ -243,13 +240,17 @@ it('blocks 1st reminder, 2nd automatic reminder, escalation, and draft approval 
     // Draft is no longer open for staff
     expect($draft->fresh('anchorable')->paymentDraftOpenFor($admin, $project))->toBeFalse();
 
-    // Approving/sending the draft sends nothing
+    // Draft compose and send are both blocked (403 via draftOpenFor) and send nothing
     $this->actingAs($admin, 'staff')
-        ->post("/posteingang/entwuerfe/{$draft->public_id}/senden", [
+        ->get("/posteingang/entwuerfe/{$draft->public_id}/senden")
+        ->assertForbidden();
+
+    $this->actingAs($admin, 'staff')
+        ->post("/posteingang/entwuerfe/{$draft->public_id}/versenden", [
             'subject' => 'Zweite Erinnerung',
-            'message' => 'Noch 200,00 € offen',
+            'message' => 'Noch 238,00 € offen',
         ])
-        ->assertRedirect('/posteingang/entwuerfe');
+        ->assertForbidden();
 
     Notification::assertNothingSent();
     expect($draft->fresh()->status)->toBe(AutomationRunStatus::AwaitingApproval);

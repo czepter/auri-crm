@@ -185,6 +185,109 @@ final class InvoiceFigures
     }
 
     /**
+     * Credit note amount unambiguously attributable to one installment.
+     * Unallocated partial credit notes on multi-installment invoices return 0
+     * instead of guessing a split.
+     */
+    public static function attributedCreditForInstallment(PaymentInstallment $installment): int
+    {
+        $invoice = $installment->invoice;
+
+        if ($invoice === null || $invoice->isCancelled()) {
+            return 0;
+        }
+
+        $invoice->loadMissing(['creditNotes', 'items', 'installments']);
+
+        if ($invoice->creditNotes->isEmpty()) {
+            return 0;
+        }
+
+        $invoiceAmount = $invoice->amount();
+
+        if ($invoiceAmount <= 0) {
+            return 0;
+        }
+
+        $totalCredited = $invoice->creditedAmount();
+
+        if ($totalCredited >= $invoiceAmount) {
+            return (int) $installment->amount;
+        }
+
+        if ($invoice->installments->count() === 1) {
+            return min((int) $installment->amount, $totalCredited);
+        }
+
+        $allItemIds = $invoice->items->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $ownItemIds = ($installment->payment_plan_id === null
+            ? $invoice->items->whereNull('payment_installment_id')
+            : $invoice->items->where('payment_installment_id', $installment->id))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $settlementPrefix = $installment->payment_plan_id !== null
+            ? "settle:{$installment->payment_plan_id}:{$installment->id}"
+            : null;
+
+        $breakdown = null;
+        $attributed = 0;
+
+        foreach ($invoice->creditNotes as $note) {
+            $noteAmount = (int) $note->amount;
+            $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
+                ? array_values(array_map('intval', $note->credited_item_ids))
+                : null;
+
+            if ($itemIds !== null) {
+                if (count(array_intersect($itemIds, $allItemIds)) !== count($itemIds)) {
+                    continue;
+                }
+
+                $matchedOwn = array_values(array_intersect($itemIds, $ownItemIds));
+
+                if ($matchedOwn === []) {
+                    continue;
+                }
+
+                if (count($matchedOwn) === count($itemIds)) {
+                    $attributed += $noteAmount;
+
+                    continue;
+                }
+
+                $breakdown ??= self::itemBreakdown($invoice);
+                $allMatchedGross = 0;
+                $ownMatchedGross = 0;
+
+                foreach ($itemIds as $itemId) {
+                    $itemGross = (int) ($breakdown[$itemId]['gross'] ?? 0);
+                    $allMatchedGross += $itemGross;
+
+                    if (in_array($itemId, $ownItemIds, true)) {
+                        $ownMatchedGross += $itemGross;
+                    }
+                }
+
+                if ($allMatchedGross > 0 && $noteAmount === $allMatchedGross) {
+                    $attributed += $ownMatchedGross;
+                }
+
+                continue;
+            }
+
+            if ($settlementPrefix !== null
+                && $note->settlement_key !== null
+                && ($note->settlement_key === $settlementPrefix || str_starts_with($note->settlement_key, $settlementPrefix.':part:'))) {
+                $attributed += $noteAmount;
+            }
+        }
+
+        return min((int) $installment->amount, max(0, $attributed));
+    }
+
+    /**
      * Every earlier invoice on the same quote's rates that still stands, with
      * what of it a Schlussrechnung deducts.
      *

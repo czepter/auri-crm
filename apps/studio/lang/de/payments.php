@@ -92,6 +92,7 @@ return [
         'paid' => 'Bezahlt',
         'cancelled' => 'Storniert',
     ],
+    'credited' => 'Gutgeschrieben',
 
     // #409: eine unbezahlte Rechnung wird storniert, nicht gutgeschrieben.
     'creditNoteNotPaid' => 'Nur eine bezahlte Rechnung lässt sich gutschreiben',

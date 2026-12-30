@@ -39,7 +39,7 @@ class SendFirstPaymentReminder
         $tokenKey = $sendToken === null ? null : "invoice-reminder-token:{$invoice->id}:{$sendToken}";
 
         if ($tokenKey !== null && ! Cache::add($tokenKey, true, now()->addMinutes(10))) {
-            $target = $this->resolveTarget($invoice->fresh(['installments']), $installmentPublicId);
+            $target = $this->resolveTarget($invoice->fresh(['installments', 'items', 'creditNotes']), $installmentPublicId);
 
             return ['sent' => false, 'installment' => $target ?? $invoice->installments()->firstOrFail()];
         }
@@ -51,7 +51,7 @@ class SendFirstPaymentReminder
                 }
 
                 $lockedInvoice = Invoice::query()
-                    ->with(['contact', 'case'])
+                    ->with(['contact', 'case', 'items', 'creditNotes'])
                     ->lockForUpdate()
                     ->findOrFail($invoice->id);
 
@@ -202,7 +202,7 @@ class SendFirstPaymentReminder
     private function resolveTarget(Invoice $invoice, ?string $installmentPublicId): ?PaymentInstallment
     {
         $open = $invoice->installments
-            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
+            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->openAmountAfterCredits() > 0)
             ->values();
 
         if ($installmentPublicId !== null) {

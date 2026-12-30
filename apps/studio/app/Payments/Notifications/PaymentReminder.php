@@ -61,7 +61,7 @@ class PaymentReminder
     {
         $project = $this->installment->case();
 
-        $amount = Number::currency($this->installment->remaining() / 100, in: 'EUR', locale: 'de');
+        $amount = Number::currency($this->installment->openAmountAfterCredits() / 100, in: 'EUR', locale: 'de');
         $dueOn = $this->installment->payableOn()->format('d.m.Y');
         $number = $this->installment->invoice?->number ?? '';
         $case = $project !== null ? app(DocumentMergeData::class)->forCase($project) : ['invoice' => []];
@@ -103,7 +103,7 @@ class PaymentReminder
     public function secondDraft(Contact $contact): array
     {
         $project = $this->installment->case();
-        $amount = Number::currency($this->installment->remaining() / 100, in: 'EUR', locale: 'de');
+        $amount = Number::currency($this->installment->openAmountAfterCredits() / 100, in: 'EUR', locale: 'de');
         $dueOn = $this->installment->payableOn()->format('d.m.Y');
         $number = $this->installment->invoice?->number ?? '';
         [$greeting, $formal] = self::greeting($contact);

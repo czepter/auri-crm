@@ -52,7 +52,7 @@ class WorkflowPlaceholders
             'Nachname' => $contact === null ? null : (explode(' ', trim($contact->name), 2)[1] ?? null),
             'Projekttyp' => $case->type?->name,
             'Wunschtermin', 'Shooting-Datum' => $case->primaryShoot?->date?->format('d.m.Y'),
-            'Betrag' => ($installment = $this->nextInstallment($case)) === null ? null : DocumentMergeData::money($installment->remaining()),
+            'Betrag' => ($installment = $this->nextInstallment($case)) === null ? null : DocumentMergeData::money($installment->openAmountAfterCredits()),
             'Fälligkeit' => $this->nextInstallment($case)?->payableOn()->format('d.m.Y'),
             'Galerie-Link' => $case->galleries()->whereNull('unpublished_at')->whereHas('versions')->latest()->first()?->publicUrl(),
             'Galerie-Bild' => GalleryMailImage::for($case),
@@ -92,8 +92,8 @@ class WorkflowPlaceholders
             ->whereNull('cancelled_at')
             ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Partial])
             ->reorder('due_on')
-            ->with(['plan.case', 'quote'])
+            ->with(['plan.case', 'quote', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->get()
-            ->first(fn (PaymentInstallment $row) => ! $row->isCoveredByFreeInvoices());
+            ->first(fn (PaymentInstallment $row) => ! $row->isCoveredByFreeInvoices() && $row->openAmountAfterCredits() > 0);
     }
 }
