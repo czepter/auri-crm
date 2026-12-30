@@ -18,6 +18,7 @@ use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Actions\SettlePaymentPlan;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
@@ -1424,7 +1425,12 @@ it('R-04: reconciles 1-cent VAT rounding when a settle delta completes one posit
     )->fresh(['installments', 'items']);
 
     $freeInstallment = $inv->installments->firstWhere('id', '!=', $r1->id);
-    app(MarkInstallmentPaid::class)($freeInstallment->fresh(), SettledVia::Stripe, '2026-08-03', 'pi_r04_free', checkoutSessionId: 'cs_test_r04_free');
+    $freeInstallment->update([
+        'status' => PaymentInstallmentStatus::Paid,
+        'paid_amount' => 11_900,
+        'paid_on' => '2026-08-03',
+        'settled_via' => SettledVia::Transfer,
+    ]);
 
     StripeCheckoutSettlement::query()->where('payment_installment_id', $r1->id)->delete();
     StripeCheckoutSettlement::query()->create([
@@ -1521,7 +1527,8 @@ it('R-05: MCP save_credit_note_draft schema exposes positions and credit_full_re
         'reason' => 'MCP Entwurf',
     ])]);
 
-    expect($res->isError())->toBeFalse();
+    expect($res->getStructuredContent()['draft']['positions'] ?? null)->toBe([1])
+        ->and($res->getStructuredContent()['draft']['credit_full_remainder'] ?? null)->toBeTrue();
     $draft = CreditNoteDraft::query()->where('invoice_id', $invoice->id)->sole();
     expect($draft->payload['positions'] ?? null)->toBe([1])
         ->and($draft->payload['credit_full_remainder'] ?? null)->toBeTrue();

@@ -340,6 +340,20 @@ class IssueCreditNote
         $hasMixedVat = count($invoiceFigures->rates) > 1;
         $hasUnallocatedCredit = $existingCreditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
 
+        if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
+            $openGross = $invoiceFigures->gross - $alreadyCreditedAmount;
+            $priorTaxUnclear = $hasUnallocatedCredit
+                ? InvoiceFigures::exactRemainderForCreditNote($invoice, $existingCreditNotes, $openGross) === null
+                : ($normalizedItemIds === null && $isCompletingInvoiceCredit && $additionalPlannedOnInvoice === 0
+                    && InvoiceFigures::exactRemainderForCreditNote($invoice, $existingCreditNotes, $amount) === null);
+
+            if ($priorTaxUnclear) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteRemainderTaxUnclear'),
+                ]);
+            }
+        }
+
         if ($hasMixedVat && $hasUnallocatedCredit && $normalizedItemIds !== null) {
             throw ValidationException::withMessages([
                 'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
@@ -350,14 +364,6 @@ class IssueCreditNote
             throw ValidationException::withMessages([
                 'positions' => __('payments.creditNoteMixedVatRequiresItems'),
             ]);
-        }
-
-        if ($normalizedItemIds === null && $hasMixedVat && $isCompletingInvoiceCredit && $existingCreditNotes->isNotEmpty() && $additionalPlannedOnInvoice === 0) {
-            if (InvoiceFigures::exactRemainderForCreditNote($invoice, $existingCreditNotes, $amount) === null) {
-                throw ValidationException::withMessages([
-                    'amount' => __('payments.creditNoteRemainderTaxUnclear'),
-                ]);
-            }
         }
 
         $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
@@ -593,6 +599,20 @@ class IssueCreditNote
             $hasMixedVat = count($invoiceFigures->rates) > 1;
             $hasUnallocatedCredit = $existingCreditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
 
+            if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
+                $openGross = $invoiceFigures->gross - $alreadyCreditedAmount;
+                $priorTaxUnclear = $hasUnallocatedCredit
+                    ? InvoiceFigures::exactRemainderForCreditNote($locked, $existingCreditNotes, $openGross) === null
+                    : ($itemIds === null && $isCompletingInvoiceCredit
+                        && InvoiceFigures::exactRemainderForCreditNote($locked, $existingCreditNotes, $amount) === null);
+
+                if ($priorTaxUnclear) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.creditNoteRemainderTaxUnclear'),
+                    ]);
+                }
+            }
+
             if ($hasMixedVat && $hasUnallocatedCredit && $itemIds !== null) {
                 throw ValidationException::withMessages([
                     'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
@@ -603,14 +623,6 @@ class IssueCreditNote
                 throw ValidationException::withMessages([
                     'positions' => __('payments.creditNoteMixedVatRequiresItems'),
                 ]);
-            }
-
-            if ($itemIds === null && $hasMixedVat && $isCompletingInvoiceCredit && $existingCreditNotes->isNotEmpty()) {
-                if (InvoiceFigures::exactRemainderForCreditNote($locked, $existingCreditNotes, $amount) === null) {
-                    throw ValidationException::withMessages([
-                        'amount' => __('payments.creditNoteRemainderTaxUnclear'),
-                    ]);
-                }
             }
 
             $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
@@ -927,6 +939,9 @@ class IssueCreditNote
 
             $succeededAmount = array_sum(array_map(fn (array $row): int => (int) $row['amount'], $succeededSteps));
             $isSettle = str_starts_with($pending->request_token, 'settle:');
+            $partialItemIds = $isSettle && is_array($pending->credited_item_ids) && count($pending->credited_item_ids) === 1
+                ? array_values(array_map('intval', $pending->credited_item_ids))
+                : null;
             $partialNote = $this->finalizeAttempt(
                 $invoice,
                 $pending,
@@ -940,7 +955,7 @@ class IssueCreditNote
                 template: $template,
                 settlementKey: $isSettle ? $pending->request_token : null,
                 hasStripe: true,
-                creditedItemIds: null,
+                creditedItemIds: $partialItemIds,
             );
 
             if ($sameToken) {

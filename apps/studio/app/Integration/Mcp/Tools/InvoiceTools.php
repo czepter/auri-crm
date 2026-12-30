@@ -315,6 +315,8 @@ final class InvoiceTools
                     'reason' => $schema->string()->max(1000)->nullable(),
                     'send' => $schema->boolean(),
                     'taken' => $schema->array()->items($schema->boolean())->description('Per invoice position, in order: whether the Gutschrift takes it back.'),
+                    'positions' => $schema->array()->items($schema->integer()->min(1))->description('1-based invoice position numbers to credit.'),
+                    'credit_full_remainder' => $schema->boolean()->description('Save draft for crediting the complete open remainder without individual positions.'),
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,

@@ -226,18 +226,50 @@ class SettlePaymentPlan
     private function resolveCreditPlan(PaymentPlan $plan, PaymentInstallment $installment, int $confirmedAmount): array
     {
         $invoice = $installment->invoice;
-        $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan.case']);
+        $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.stripeCheckoutSettlements', 'installments.plan.case']);
 
         if ($invoice->creditNotes->contains('refund_allocation_unclear', true)) {
             throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);
         }
 
         $documentedOnInvoice = (int) $invoice->creditNotes->sum('amount');
-        $stripeRefunded = (int) $installment->stripeCheckoutSettlements
+        $documentedStripeOnInvoice = (int) $invoice->creditNotes
+            ->filter(fn (CreditNote $note) => filled($note->stripe_refund_id) || $note->stripe_refund_skipped_at !== null)
+            ->sum('amount');
+        $totalInvoiceStripeRefunded = (int) $invoice->installments
+            ->flatMap(fn (PaymentInstallment $row) => $row->stripeCheckoutSettlements)
             ->where('applied', true)
             ->sum('refunded_amount');
 
-        if ($stripeRefunded > $documentedOnInvoice) {
+        if ($totalInvoiceStripeRefunded > $documentedStripeOnInvoice) {
+            throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);
+        }
+
+        $stripeRefunded = (int) $installment->stripeCheckoutSettlements
+            ->where('applied', true)
+            ->sum('refunded_amount');
+        $key = $this->settlementKey($plan, $installment);
+        $rateItemIds = $this->rateItemIds($installment);
+        $rateItemId = $rateItemIds[0] ?? null;
+        $documentedStripeForInstallment = (int) $invoice->creditNotes
+            ->filter(function (CreditNote $note) use ($key, $rateItemId): bool {
+                if (! filled($note->stripe_refund_id) && $note->stripe_refund_skipped_at === null) {
+                    return false;
+                }
+
+                if ($note->settlement_key === $key || ($note->settlement_key !== null && str_starts_with($note->settlement_key, $key.':part:'))) {
+                    return true;
+                }
+
+                if ($note->credited_item_ids === null) {
+                    return true;
+                }
+
+                return $rateItemId !== null && in_array($rateItemId, array_map('intval', $note->credited_item_ids), true);
+            })
+            ->sum('amount');
+
+        if ($stripeRefunded > $documentedStripeForInstallment) {
             throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);
         }
 
@@ -250,7 +282,6 @@ class SettlePaymentPlan
             ]);
         }
 
-        $key = $this->settlementKey($plan, $installment);
         $delta = $confirmedAmount - $already;
 
         if ($delta === 0) {

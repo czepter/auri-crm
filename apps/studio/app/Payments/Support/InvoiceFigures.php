@@ -9,6 +9,7 @@ use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Models\Quote;
+use App\Quotes\Support\DiscountCalculator;
 use App\Quotes\Support\VatLines;
 use Illuminate\Support\Collection;
 
@@ -723,6 +724,20 @@ final class InvoiceFigures
                 return $positionFigures;
             }
 
+            $sameSelectionEarlier = $earlier
+                ->filter(fn (CreditNote $other) => is_array($other->credited_item_ids)
+                    && array_values(array_map('intval', $other->credited_item_ids)) === $selectedIds)
+                ->values();
+
+            if ($sameSelectionEarlier->isNotEmpty()
+                && ((int) $sameSelectionEarlier->sum('amount') + $amount) === $positionFigures->gross) {
+                $remainder = self::remainderFromEarlierCreditNotes($invoice, $positionFigures, $sameSelectionEarlier, $amount);
+
+                if ($remainder !== null) {
+                    return $remainder;
+                }
+            }
+
             if ($earlier->isNotEmpty() && ($earlierTotal + $amount) === $full->gross) {
                 $remainder = self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $amount);
 
@@ -761,13 +776,13 @@ final class InvoiceFigures
         $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
         $full = self::forInvoice($invoice);
 
-        return self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $expectedGross);
+        return self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $expectedGross, strict: true);
     }
 
     /**
      * @param  Collection<int, CreditNote>  $earlier
      */
-    private static function remainderFromEarlierCreditNotes(Invoice $invoice, self $full, Collection $earlier, int $expectedGross): ?self
+    private static function remainderFromEarlierCreditNotes(Invoice $invoice, self $full, Collection $earlier, int $expectedGross, bool $strict = false): ?self
     {
         $byRate = [];
 
@@ -780,7 +795,13 @@ final class InvoiceFigures
 
         foreach ($earlier as $prior) {
             $prior->setRelation('invoice', $invoice);
-            $priorFigures = self::forCreditNote($prior);
+            $priorFigures = $strict
+                ? self::provenCreditNoteFigures($invoice, $full, $prior)
+                : self::forCreditNote($prior);
+
+            if ($priorFigures === null) {
+                return null;
+            }
 
             foreach ($priorFigures->rates as $line) {
                 $r = (int) $line['rate'];
@@ -856,6 +877,8 @@ final class InvoiceFigures
         }
 
         // Pre-v0.27.2 snapshots froze single-rate net/vatRate/vat/vatNote without vatLines or smallBusiness.
+        // Reject legacy snapshots whose VAT does not match the single stated rate (mixed-VAT docs froze combined
+        // net/VAT next to only the first rate and cannot prove the per-rate split).
         if ($rates === []) {
             $legacyNet = self::parseEuroCents((string) ($block['net'] ?? ''));
             $legacyVat = self::parseEuroCents((string) ($block['vat'] ?? ''));
@@ -864,11 +887,18 @@ final class InvoiceFigures
             if ($smallBusiness) {
                 $netVal = $legacyNet ?? $amount;
 
-                if ($netVal === $amount) {
+                if ($netVal === $amount && ($legacyVat ?? 0) === 0) {
                     $rates = [['rate' => 0, 'net' => $amount, 'vat' => 0]];
                 }
             } elseif ($legacyRate !== null && $legacyNet !== null && $legacyVat !== null && ($legacyNet + $legacyVat) === $amount) {
-                $rates = [['rate' => $legacyRate, 'net' => $legacyNet, 'vat' => $legacyVat]];
+                $rateMatches = $legacyRate === 0
+                    ? $legacyVat === 0
+                    : (abs($legacyVat - VatLines::fromGross($amount, $legacyRate)['vat']) <= 1
+                        || abs($legacyVat - DiscountCalculator::resolve($legacyNet, DiscountType::Percentage, $legacyRate)) <= 1);
+
+                if ($rateMatches) {
+                    $rates = [['rate' => $legacyRate, 'net' => $legacyNet, 'vat' => $legacyVat]];
+                }
             }
         }
 
@@ -887,6 +917,46 @@ final class InvoiceFigures
         $vatNote = $smallBusiness ? ($vatNoteText !== '' ? $vatNoteText : $full->vatNote) : null;
 
         return new self($amount, $net, $vat, $rate, $vatNote, $rates, $smallBusiness);
+    }
+
+    /**
+     * Returns tax figures for a prior credit note ONLY when they are provably
+     * documented (stored snapshot or exact position/single-rate derivation).
+     * Never falls back to pro-rata share() on a mixed-VAT invoice.
+     */
+    private static function provenCreditNoteFigures(Invoice $invoice, self $full, CreditNote $prior): ?self
+    {
+        if ($prior->isImported()) {
+            return null;
+        }
+
+        if ($prior->pdf_path !== null) {
+            return self::fromStoredCreditNoteSnapshot($prior, $full);
+        }
+
+        $selectedIds = is_array($prior->credited_item_ids) && $prior->credited_item_ids !== []
+            ? array_values(array_map('intval', $prior->credited_item_ids))
+            : null;
+
+        if ($selectedIds !== null) {
+            $positionFigures = self::forItems($invoice, $selectedIds);
+
+            if ((int) $prior->amount === $positionFigures->gross) {
+                return $positionFigures;
+            }
+
+            if (count($positionFigures->rates) === 1) {
+                return $positionFigures->share((int) $prior->amount);
+            }
+
+            return null;
+        }
+
+        if (count($full->rates) <= 1) {
+            return $full->share((int) $prior->amount);
+        }
+
+        return null;
     }
 
     private static function parseRateBasisPoints(string $label): ?int

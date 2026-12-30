@@ -901,7 +901,7 @@ class InvoiceController extends Controller
 
         if ($hasImportedCreditNote) {
             $ownCreditBlockedMessage = __('payments.creditNoteImportedPaperBlocksOwn');
-        } elseif ($remainderOnly && $canCreditFullRemainder && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $creditable) === null) {
+        } elseif ($remainderOnly && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $detail->gross - $invoice->creditedAmount()) === null) {
             $ownCreditBlockedMessage = __('payments.creditNoteRemainderTaxUnclear');
         }
 
@@ -1045,6 +1045,10 @@ class InvoiceController extends Controller
         $invoiceFigures = InvoiceFigures::forInvoice($invoice);
         $hasMixedVat = count($invoiceFigures->rates) > 1;
         $hasUnallocated = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
+
+        if ($hasMixedVat && $hasUnallocated && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $invoiceFigures->gross - $invoice->creditedAmount()) === null) {
+            throw ValidationException::withMessages(['amount' => __('payments.creditNoteRemainderTaxUnclear')]);
+        }
 
         $creditedItemIds = null;
         $amount = (int) ($validated['amount'] ?? 0);
