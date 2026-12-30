@@ -9,7 +9,6 @@ use App\Crm\Models\Lead;
 use App\Crm\Models\Task;
 use App\Crm\Models\Voucher;
 use App\Engagement\Actions\PostMessage;
-use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Actions\StartThread;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\ThreadParticipant;
@@ -442,8 +441,9 @@ it('N-4b: keeps same-second ReplyToInquiry staff reply visible after merging sur
 
     $this->travelTo('2026-08-20 10:00:10');
     $case->attachContact($duplicate, CaseContactRole::Primary);
-    // ReplyToInquiry creates duplicate's ThreadParticipant AND the staff reply in the exact same second.
-    app(ReplyToInquiry::class)($case, $staff, 'Re: Hochzeit', 'Antwort ans Duplikat');
+    // Duplicate joins the thread and receives a staff reply in the exact same second.
+    $thread->participants()->firstOrCreate(['contact_id' => $duplicate->id]);
+    app(PostMessage::class)($thread, $staff, 'Antwort ans Duplikat');
 
     app(MergeContacts::class)($survivor, $duplicate, []);
 

@@ -45,6 +45,7 @@ class CreditNoteController extends Controller
             'amount' => ['required', 'integer', 'min:1'],
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
+            'without_stripe_refund' => ['sometimes', 'boolean'],
         ]);
 
         $principal = $request->user('api');
@@ -62,6 +63,7 @@ class CreditNoteController extends Controller
             InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
             idempotencyKey: $refundToken,
+            skipStripeRefund: $request->boolean('without_stripe_refund'),
         );
 
         $invoice->creditNoteDraft()->delete();

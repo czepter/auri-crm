@@ -893,6 +893,7 @@
     "reason": "Grund",
     "submit": "Gutschrift erstellen",
     "send": "Per E-Mail senden",
+    "withoutStripeRefund": "Ohne Stripe-Erstattung",
     "exceeds": "Höchstens {amount}"
   },
   "invoiceDetail": {
@@ -908,7 +909,9 @@
     "gross": "Gesamt",
     "quote": "Angebot",
     "quoteOpen": "Ansehen",
-    "project": "Projekt"
+    "project": "Projekt",
+    "stripeRefundReviewTitle": "Stripe-Erstattung prüfen",
+    "stripeRefundReviewBody": "Frühere Gutschrift keiner Stripe-Rate eindeutig zuzuordnen."
   },
   "timeline": {
     "created": "Erstellt",

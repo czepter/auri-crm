@@ -11,6 +11,8 @@ use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\PaymentSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\InvalidRequestException;
 use Stripe\StripeClient;
 use Throwable;
 
@@ -44,7 +46,17 @@ class CreateInstallmentCheckoutSession
 {
     public function __invoke(PaymentInstallment $installment, string $successUrl, string $cancelUrl): string
     {
-        $client = new StripeClient(PaymentSettings::activeStripeSecretKey());
+        $activeSecret = PaymentSettings::activeStripeSecretKey();
+
+        if ($activeSecret === null) {
+            throw ValidationException::withMessages(['installment' => __('payments.stripeCheckoutUnavailable')]);
+        }
+
+        $client = new StripeClient($activeSecret);
+        $activeIsLive = str_starts_with($activeSecret, 'sk_live_') || str_starts_with($activeSecret, 'rk_live_');
+        $liveSecret = PaymentSettings::liveStripeSecretKey();
+        $liveIsLive = $liveSecret !== null && (str_starts_with($liveSecret, 'sk_live_') || str_starts_with($liveSecret, 'rk_live_'));
+        $liveClient = ! $liveIsLive ? null : ($liveSecret === $activeSecret ? $client : new StripeClient($liveSecret));
 
         [$locked, $payable] = $this->lockAndAuthorize($installment);
 
@@ -69,7 +81,7 @@ class CreateInstallmentCheckoutSession
 
         foreach ($tracked as $sessionId => $record) {
             if ($record->expired_at === null && $record->failed_at === null && ! isset($settledIds[$sessionId])) {
-                $candidateIds[$sessionId] = true;
+                $candidateIds[$sessionId] = $record->created_at;
             }
         }
 
@@ -83,13 +95,63 @@ class CreateInstallmentCheckoutSession
                 'amount' => $locked->amount,
                 'created_at' => now(),
             ]);
-            $candidateIds[$locked->stripe_checkout_session_id] = true;
+            $candidateIds[$locked->stripe_checkout_session_id] = $locked->updated_at ?? $locked->created_at;
         }
 
         $reusableUrl = null;
 
-        foreach (array_keys($candidateIds) as $sessionId) {
-            $existing = $client->checkout->sessions->retrieve($sessionId);
+        foreach ($candidateIds as $sessionId => $createdAt) {
+            $isTestSession = str_starts_with($sessionId, 'cs_test_');
+            $isLiveSession = str_starts_with($sessionId, 'cs_live_');
+
+            if ($activeIsLive && $isTestSession) {
+                StripeCheckoutSession::query()
+                    ->where('session_id', $sessionId)
+                    ->whereNull('expired_at')
+                    ->update(['expired_at' => now()]);
+
+                continue;
+            }
+
+            $retrieveClient = $isLiveSession ? $liveClient : $client;
+
+            if ($retrieveClient === null) {
+                $isStale = $createdAt !== null && $createdAt->lte(now()->subHours(25));
+
+                if ($isStale) {
+                    StripeCheckoutSession::query()
+                        ->where('session_id', $sessionId)
+                        ->whereNull('expired_at')
+                        ->update(['expired_at' => now()]);
+
+                    continue;
+                }
+
+                throw ValidationException::withMessages(['installment' => __('payments.stripeProcessing')]);
+            }
+
+            try {
+                $existing = $retrieveClient->checkout->sessions->retrieve($sessionId);
+            } catch (InvalidRequestException $e) {
+                $missing = $e->getHttpStatus() === 404 || $e->getStripeCode() === 'resource_missing';
+
+                if ($missing && $isTestSession) {
+                    StripeCheckoutSession::query()
+                        ->where('session_id', $sessionId)
+                        ->whereNull('expired_at')
+                        ->update(['expired_at' => now()]);
+
+                    continue;
+                }
+
+                report($e);
+
+                throw ValidationException::withMessages(['installment' => __('payments.stripeCheckoutUnavailable')]);
+            } catch (ApiErrorException $e) {
+                report($e);
+
+                throw ValidationException::withMessages(['installment' => __('payments.stripeCheckoutUnavailable')]);
+            }
 
             if ($existing->status === 'complete') {
                 if ($existing->payment_status !== 'paid') {
@@ -108,10 +170,15 @@ class CreateInstallmentCheckoutSession
                 continue;
             }
 
-            if ($existing->status === 'open'
-                && $sessionId === $locked->stripe_checkout_session_id
-                && $existing->amount_total === $payable) {
-                $reusableUrl = $existing->url;
+            if ($existing->status === 'open') {
+                if (! $activeIsLive && $isLiveSession) {
+                    throw ValidationException::withMessages(['installment' => __('payments.stripeProcessing')]);
+                }
+
+                if ($sessionId === $locked->stripe_checkout_session_id
+                    && $existing->amount_total === $payable) {
+                    $reusableUrl = $existing->url;
+                }
             }
         }
 
@@ -124,21 +191,27 @@ class CreateInstallmentCheckoutSession
             ? "{$locked->public_id}:{$payable}"
             : "{$locked->public_id}:{$payable}:{$previous}";
 
-        $session = $client->checkout->sessions->create([
-            'mode' => 'payment',
-            'line_items' => [[
-                'price_data' => [
-                    'currency' => 'eur',
-                    'unit_amount' => $payable,
-                    'product_data' => ['name' => $this->description($locked)],
-                ],
-                'quantity' => 1,
-            ]],
-            'success_url' => $successUrl,
-            'cancel_url' => $cancelUrl,
-        ], [
-            'idempotency_key' => $idempotencyKey,
-        ]);
+        try {
+            $session = $client->checkout->sessions->create([
+                'mode' => 'payment',
+                'line_items' => [[
+                    'price_data' => [
+                        'currency' => 'eur',
+                        'unit_amount' => $payable,
+                        'product_data' => ['name' => $this->description($locked)],
+                    ],
+                    'quantity' => 1,
+                ]],
+                'success_url' => $successUrl,
+                'cancel_url' => $cancelUrl,
+            ], [
+                'idempotency_key' => $idempotencyKey,
+            ]);
+        } catch (ApiErrorException $e) {
+            report($e);
+
+            throw ValidationException::withMessages(['installment' => __('payments.stripeCheckoutUnavailable')]);
+        }
 
         try {
             DB::transaction(function () use ($installment, $session, $payable): void {

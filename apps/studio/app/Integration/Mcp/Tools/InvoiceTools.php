@@ -215,6 +215,7 @@ final class InvoiceTools
                     'intro' => $schema->string()->nullable(),
                     'outro' => $schema->string()->nullable(),
                     'send' => $schema->boolean()->description('Mail the Gutschrift to the invoice\'s contact.'),
+                    'without_stripe_refund' => $schema->boolean()->description('Record the Gutschrift without issuing a Stripe refund (for charges already refunded directly in Stripe).'),
                     'request_token' => $schema->string()->max(128)->nullable()->description('Optional token to trigger a deliberately separate Gutschrift with identical amount and reason.'),
                 ],
                 annotations: ToolDefinition::OVERWRITES,

@@ -203,9 +203,10 @@ class MergeContacts
             return;
         }
 
+        $tenantId = config('tenancy.tenant_id');
         $normalize = fn (string $email) => mb_strtolower(trim($email));
         $target = $normalize($surviving);
-        $signups = fn () => DB::table('gallery_prerelease_signups')->where('tenant_id', config('tenancy.tenant_id'));
+        $signups = fn () => DB::table('gallery_prerelease_signups')->where('tenant_id', $tenantId);
 
         foreach (collect($held)->filter()->map($normalize)->unique()->reject($target) as $address) {
             $signups()->where('email', $address)
@@ -213,6 +214,84 @@ class MergeContacts
                 ->delete();
 
             $signups()->where('email', $address)->update(['email' => $target]);
+
+            DB::table('gallery_email_verifications')
+                ->where('tenant_id', $tenantId)
+                ->whereRaw('lower(trim(email)) = ?', [$address])
+                ->update(['email' => $target]);
+
+            $oldGuests = DB::table('gallery_guests')
+                ->where('tenant_id', $tenantId)
+                ->whereRaw('lower(trim(email)) = ?', [$address])
+                ->get(['id', 'gallery_id', 'identifier', 'name', 'confirmed_at']);
+
+            foreach ($oldGuests as $oldGuest) {
+                $galleryPublicId = (string) DB::table('galleries')->where('id', $oldGuest->gallery_id)->value('public_id');
+                $newIdentifier = hash_hmac('sha256', $target, $galleryPublicId);
+
+                DB::table('asset_comments')
+                    ->where('tenant_id', $tenantId)
+                    ->where('guest_identifier', $oldGuest->identifier)
+                    ->update(['guest_identifier' => $newIdentifier]);
+
+                DB::table('asset_favorites')
+                    ->where('tenant_id', $tenantId)
+                    ->where('guest_identifier', $oldGuest->identifier)
+                    ->whereExists(fn ($kept) => $kept->from('asset_favorites as kept')
+                        ->where('kept.tenant_id', $tenantId)
+                        ->where('kept.guest_identifier', $newIdentifier)
+                        ->whereColumn('kept.gallery_version_id', 'asset_favorites.gallery_version_id')
+                        ->whereColumn('kept.asset_key', 'asset_favorites.asset_key'))
+                    ->delete();
+
+                DB::table('asset_favorites')
+                    ->where('tenant_id', $tenantId)
+                    ->where('guest_identifier', $oldGuest->identifier)
+                    ->update(['guest_identifier' => $newIdentifier]);
+
+                $existingTarget = DB::table('gallery_guests')
+                    ->where('tenant_id', $tenantId)
+                    ->where('gallery_id', $oldGuest->gallery_id)
+                    ->whereRaw('lower(trim(email)) = ?', [$target])
+                    ->first(['id', 'name', 'confirmed_at']);
+
+                if ($existingTarget !== null) {
+                    DB::table('gallery_download_links')
+                        ->where('gallery_guest_id', $oldGuest->id)
+                        ->update(['gallery_guest_id' => $existingTarget->id]);
+
+                    DB::table('zip_build_waiters')
+                        ->where('tenant_id', $tenantId)
+                        ->where('gallery_guest_id', $oldGuest->id)
+                        ->whereExists(fn ($kept) => $kept->from('zip_build_waiters as kept')
+                            ->where('kept.tenant_id', $tenantId)
+                            ->where('kept.gallery_guest_id', $existingTarget->id)
+                            ->whereColumn('kept.zip_build_id', 'zip_build_waiters.zip_build_id'))
+                        ->delete();
+
+                    DB::table('zip_build_waiters')
+                        ->where('tenant_id', $tenantId)
+                        ->where('gallery_guest_id', $oldGuest->id)
+                        ->update(['gallery_guest_id' => $existingTarget->id]);
+
+                    $patch = [];
+                    if ($existingTarget->name === null && $oldGuest->name !== null) {
+                        $patch['name'] = $oldGuest->name;
+                    }
+                    if ($existingTarget->confirmed_at === null && $oldGuest->confirmed_at !== null) {
+                        $patch['confirmed_at'] = $oldGuest->confirmed_at;
+                    }
+                    if ($patch !== []) {
+                        DB::table('gallery_guests')->where('id', $existingTarget->id)->update($patch);
+                    }
+
+                    DB::table('gallery_guests')->where('id', $oldGuest->id)->delete();
+                } else {
+                    DB::table('gallery_guests')
+                        ->where('id', $oldGuest->id)
+                        ->update(['email' => $target, 'identifier' => $newIdentifier]);
+                }
+            }
         }
     }
 

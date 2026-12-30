@@ -87,6 +87,7 @@ const props = withDefaults(defineProps<{
     partialReply?: { token: string; subject: string; body: string } | null;
     replyBlocker?: string | null;
     replyPartialPending?: boolean;
+    replyLatestMessageId?: string | null;
     booking?: BookingPreview | null;
 }>(), {
     mailTemplates: () => [],
@@ -94,6 +95,7 @@ const props = withDefaults(defineProps<{
     partialReply: null,
     replyBlocker: null,
     replyPartialPending: false,
+    replyLatestMessageId: undefined,
     booking: null,
 });
 
@@ -602,7 +604,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                     :partial-reply="partialReply"
                     :reply-blocker="replyBlocker"
                     :reply-partial-pending="replyPartialPending"
-                    :latest-message-id="latestMessageId"
+                    :latest-message-id="replyLatestMessageId !== undefined ? replyLatestMessageId : latestMessageId"
                     :can-manage-messages="header.canManageMessages"
                     :can-manage-quotes="header.canManageQuotes"
                     :can-manage-shoots="header.canManageShoots"

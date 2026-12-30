@@ -7,6 +7,7 @@ import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import Page from '@/ui/page/Page.vue'
 import PageHead from '@/ui/page/PageHead.vue'
 import Chip from '@/ui/page/Chip.vue'
+import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
@@ -122,6 +123,10 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
         </PageHead>
 
         <div class="px-6 pt-6 pb-8">
+          <Alert v-if="invoice.stripeRefundReviewNeeded" variant="warning" class="mb-4">
+            <AlertTitle>{{ $t('invoiceDetail.stripeRefundReviewTitle') }}</AlertTitle>
+            <AlertDescription>{{ $t('invoiceDetail.stripeRefundReviewBody') }}</AlertDescription>
+          </Alert>
           <DocumentLayout :stand="stand" :subject-title="$t('quotes.payment')">
             <section v-if="!row.imported || row.hasDocument" class="surface-card px-6 py-4 max-[640px]:p-4">
               <StoredSheetPane :key="row.id" :url="`/rechnungen/${row.id}/${row.imported ? 'datei' : 'vorschau'}`" />

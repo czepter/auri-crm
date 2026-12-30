@@ -202,6 +202,7 @@ class LeadController extends Controller
         $validated = $request->validate([
             'subject' => ['required', 'string', 'max:255', 'not_regex:/\{\{.*\}\}/s'],
             'body' => ['required', 'string', 'max:5000', 'not_regex:/\{\{.*\}\}/s'],
+            'send_token' => ['nullable', 'string', 'max:64'],
             'expected_latest_message_id' => ['nullable', 'string', 'max:64'],
         ], [
             'subject.not_regex' => 'Der Betreff enthält ein nicht aufgelöstes Feld.',
@@ -214,10 +215,13 @@ class LeadController extends Controller
             throw ValidationException::withMessages(['actor' => 'Nachrichten senden braucht einen Zugang mit Mitarbeiter.']);
         }
 
+        $explicitToken = trim((string) ($validated['send_token'] ?? ''));
         $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
-        $sendToken = $idempotencyKey === ''
-            ? null
-            : 'api:'.hash('sha256', $actor->getKey().'|'.$idempotencyKey);
+        $sendToken = $explicitToken !== ''
+            ? $explicitToken
+            : ($idempotencyKey === ''
+                ? null
+                : 'api:'.hash('sha256', $actor->getKey().'|'.$idempotencyKey));
 
         $findBySendToken = fn (string $token): ?Message => Message::query()
             ->whereHas('thread', fn (Builder $q) => $q->where('case_id', $case->id))
@@ -251,6 +255,7 @@ class LeadController extends Controller
             return response()->json([
                 'message' => $e->getMessage(),
                 'errors' => ['mail' => [$e->getMessage()]],
+                ...($sendToken !== null ? ['send_token' => $sendToken] : []),
             ], 502);
         }
 

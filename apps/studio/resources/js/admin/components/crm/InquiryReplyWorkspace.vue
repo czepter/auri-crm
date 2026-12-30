@@ -93,9 +93,16 @@ function selectExtraTemplate(id: unknown) {
 watch(
   () => props.lead.id,
   () => {
-    const picked = initialTemplate()
     extraTemplateId.value = ''
     inFlight.value = false
+    if (props.partialReply) {
+      activeTemplateId.value = null
+      form.subject = props.partialReply.subject
+      form.body = props.partialReply.body
+      form.clearErrors()
+      return
+    }
+    const picked = initialTemplate()
     if (picked) {
       applyTemplate(picked)
     } else {

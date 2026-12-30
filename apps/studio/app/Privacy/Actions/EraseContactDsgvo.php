@@ -180,10 +180,31 @@ class EraseContactDsgvo
             }
 
             if ($policy->messages) {
+                $projectlessThreadIds = Thread::query()
+                    ->whereNull('case_id')
+                    ->whereHas('participants', fn (Builder $q) => $q->where('contact_id', $contact->id))
+                    ->pluck('id');
+
                 Task::where('contact_id', $contact->id)->update(['contact_id' => null]);
                 MessageDelivery::where('contact_id', $contact->id)->delete();
                 Message::where('contact_id', $contact->id)->delete();
                 ThreadParticipant::where('contact_id', $contact->id)->delete();
+
+                if ($projectlessThreadIds->isNotEmpty()) {
+                    $orphanedThreadIds = Thread::query()
+                        ->whereIn('id', $projectlessThreadIds)
+                        ->whereNull('case_id')
+                        ->whereDoesntHave('participants', fn (Builder $q) => $q->whereNotNull('contact_id'))
+                        ->pluck('id');
+
+                    if ($orphanedThreadIds->isNotEmpty()) {
+                        Task::whereIn('thread_id', $orphanedThreadIds)->update(['thread_id' => null]);
+                        Message::whereIn('thread_id', $orphanedThreadIds)->delete();
+                        ThreadParticipant::whereIn('thread_id', $orphanedThreadIds)->delete();
+                        Thread::whereIn('id', $orphanedThreadIds)->delete();
+                    }
+                }
+
                 $inbound = InboundMessage::query()
                     ->where(fn ($q) => $q->where('contact_id', $contact->id)
                         ->when($contact->email, fn ($q, $email) => $q->orWhereRaw('lower(from_address) = ?', [mb_strtolower($email)])));
@@ -233,6 +254,7 @@ class EraseContactDsgvo
                         [mb_strtolower(trim($contact->email))]
                     )))
                 ->delete();
+            $this->purgeUnlinkedInvoiceDrafts($contact);
             $this->scrubCreditNoteDrafts($contact);
 
             $this->purgeLegacyDocuments($contact);
@@ -664,6 +686,54 @@ class EraseContactDsgvo
                 ->whereIn('gallery_version_id', $versionIds)
                 ->where('requester_identifier', $identifier)
                 ->update(['requester_identifier' => '[gelöscht]', 'ip' => null]);
+        }
+    }
+
+    private function purgeUnlinkedInvoiceDrafts(Contact $contact): void
+    {
+        $normalizedName = mb_strtolower(trim((string) $contact->name));
+
+        if ($normalizedName === '') {
+            return;
+        }
+
+        $nameShared = Contact::query()
+            ->whereRaw('lower(trim(name)) = ?', [$normalizedName])
+            ->whereKeyNot($contact->id)
+            ->whereNull('dsgvo_erased_at')
+            ->exists();
+
+        $drafts = InvoiceDraft::query()
+            ->whereNull('contact_id')
+            ->whereNull('case_id')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($drafts as $draft) {
+            $draftContact = is_array($draft->payload['contact'] ?? null) ? $draft->payload['contact'] : null;
+
+            if ($draftContact === null) {
+                continue;
+            }
+
+            $draftEmail = trim((string) ($draftContact['email'] ?? ''));
+
+            if ($draftEmail !== '') {
+                continue;
+            }
+
+            $draftName = mb_strtolower(trim((string) ($draftContact['name'] ?? '')));
+
+            if ($draftName !== $normalizedName) {
+                continue;
+            }
+
+            $addressMatches = filled($contact->street)
+                && mb_strtolower(trim((string) ($draftContact['street'] ?? ''))) === mb_strtolower(trim((string) $contact->street));
+
+            if (! $nameShared || $addressMatches) {
+                $draft->delete();
+            }
         }
     }
 

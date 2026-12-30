@@ -424,20 +424,25 @@ describe('InquiryReplyWorkspace', () => {
       replyToken: 'fresh-tok-2',
       partialReply: {
         token: 'partial-tok-1',
-        subject: 'Euer Termin am 12.06.2027 ist noch frei',
-        body: 'Hallo Charlotte, der 12.06.2027 ist bei uns noch frei.',
+        subject: 'Mein zuletzt abgeschickter Betreff',
+        body: 'Mein zuletzt abgeschickter Text.',
       },
     } as never)
     await nextTick()
 
-    // Unchanged template matching the open partial delivery reuses partialReply.token
+    // F-03: On reload / reopen with an open partial delivery, the last sent text is prefilled.
+    const subjectInput = root.querySelector<HTMLInputElement>('input[name="subject"]')!
+    const bodyInput = root.querySelector<HTMLTextAreaElement>('textarea[name="body"]')!
+    expect(subjectInput.value).toBe('Mein zuletzt abgeschickter Betreff')
+    expect(bodyInput.value).toBe('Mein zuletzt abgeschickter Text.')
+
+    // Unchanged text matching the open partial delivery reuses partialReply.token
     findButton(root, 'Antwort senden')!.click()
     await nextTick()
     expect(postCalls).toHaveLength(1)
     expect(postCalls[0].data.send_token).toBe('partial-tok-1')
 
-    // Deliberately changed body after reload uses fresh replyToken (no deadlock)
-    const bodyInput = root.querySelector<HTMLTextAreaElement>('textarea[name="body"]')!
+    // Deliberately changed body after reload uses fresh replyToken (new message stays possible)
     bodyInput.value = 'Komplett neue Nachricht.'
     bodyInput.dispatchEvent(new Event('input'))
     await nextTick()

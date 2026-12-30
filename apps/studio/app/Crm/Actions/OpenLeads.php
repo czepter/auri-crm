@@ -55,6 +55,8 @@ class OpenLeads
     {
         if ($this->viewer?->id !== $viewer?->id) {
             $this->viewer = $viewer;
+            $this->leads = null;
+            $this->cards = null;
             $this->bookedLeads = null;
             $this->bookedCards = null;
             $this->conflicts = null;
@@ -132,7 +134,13 @@ class OpenLeads
     /** The sidebar's badge, which needs the number and none of the rows. */
     public function count(): int
     {
-        return Lead::query()->open()->unbooked()->count();
+        $viewer = $this->viewer ?? auth('staff')->user();
+
+        return Lead::query()
+            ->open()
+            ->unbooked()
+            ->when($viewer !== null, fn ($q) => $q->whereHas('case', fn ($case) => $case->visibleTo($viewer)))
+            ->count();
     }
 
     /** @return list<array{key: string, rows: list<mixed>}> */
@@ -176,9 +184,12 @@ class OpenLeads
     /** @return Collection<int, Lead> */
     private function leads(): Collection
     {
+        $viewer = $this->viewer ?? auth('staff')->user();
+
         return $this->leads ??= Lead::query()
             ->open()
             ->unbooked()
+            ->when($viewer !== null, fn ($q) => $q->whereHas('case', fn ($case) => $case->visibleTo($viewer)))
             ->with(['case.contacts', 'case.shoots', 'case.primaryShoot', 'case.currentQuote'])
             ->orderBy('stage_entered_at')
             ->orderBy('captured_at')
@@ -255,7 +266,8 @@ class OpenLeads
                 ->filter()
                 ->unique()
                 ->values()
-                ->all()
+                ->all(),
+            viewer: $this->viewer ?? auth('staff')->user(),
         );
     }
 }

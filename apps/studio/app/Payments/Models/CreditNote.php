@@ -29,11 +29,16 @@ class CreditNote extends Model
     protected $fillable = [
         'invoice_id', 'number', 'issued_at', 'amount',
         'reason', 'intro', 'outro', 'pdf_path', 'template_id', 'stripe_refund_id', 'settlement_key',
+        'refund_allocation_unclear',
     ];
 
     protected function casts(): array
     {
-        return ['issued_at' => 'immutable_datetime', 'imported_at' => 'immutable_datetime'];
+        return [
+            'issued_at' => 'immutable_datetime',
+            'imported_at' => 'immutable_datetime',
+            'refund_allocation_unclear' => 'boolean',
+        ];
     }
 
     public function invoice(): BelongsTo

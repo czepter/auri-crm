@@ -29,6 +29,7 @@ final class MessageTools
                     'case' => $schema->string()->description('The case public id')->required(),
                     'subject' => $schema->string()->max(255)->required(),
                     'body' => $schema->string()->max(5000)->required(),
+                    'send_token' => $schema->string()->max(64)->nullable()->description('Optional resume token from openPartialReply to finish an incomplete delivery without double-sending.'),
                     'expected_latest_message_id' => $schema->string()->nullable()->description('Optional optimistic lock: latest message public id (or null if none) when the inquiry was read.'),
                 ],
                 annotations: ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],

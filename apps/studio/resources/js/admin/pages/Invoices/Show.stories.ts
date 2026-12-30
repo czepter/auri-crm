@@ -67,6 +67,8 @@ const meta = {
       editableTicks: [],
       undoablePayments: [],
       portalUrl: null,
+      stripeRefundReviewNeeded: false,
+      hasStripePayment: false,
     },
   },
 } satisfies Meta<typeof Show>

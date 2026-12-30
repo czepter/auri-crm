@@ -82,6 +82,8 @@ const meta = {
       editableTicks: [],
       undoablePayments: [],
       portalUrl: null,
+      stripeRefundReviewNeeded: false,
+      hasStripePayment: false,
     },
     creditable: 68_500,
     draft: null,

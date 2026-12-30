@@ -21,6 +21,7 @@ class LeadStageController extends Controller
 {
     public function update(Request $request, ClientCase $case, AdvanceLeadStage $advance, CrmVocabulary $stages, AcceptQuoteAndBook $acceptAndBook): RedirectResponse
     {
+        $this->authorize('view', $case);
         $lead = $case->lead()->firstOrFail();
         $this->authorize('update', $lead);
 
@@ -61,6 +62,7 @@ class LeadStageController extends Controller
      */
     public function close(Request $request, ClientCase $case, AdvanceLeadStage $advance): RedirectResponse
     {
+        $this->authorize('view', $case);
         $lead = $case->lead()->firstOrFail();
         $this->authorize('update', $lead);
 
@@ -86,6 +88,7 @@ class LeadStageController extends Controller
     /** Das Gegenstück zu close(): eine irrtümlich geschlossene Anfrage steht wieder in ihrer Stufe. */
     public function reopen(ClientCase $case, AdvanceLeadStage $advance): RedirectResponse
     {
+        $this->authorize('view', $case);
         $lead = $case->lead()->firstOrFail();
         $this->authorize('update', $lead);
 

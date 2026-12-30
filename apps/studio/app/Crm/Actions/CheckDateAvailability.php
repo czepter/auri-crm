@@ -6,8 +6,10 @@ use App\Crm\Data\DateConflictData;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ExternalBusyRange;
 use App\Crm\Models\Shoot;
+use App\Enums\Capability;
 use App\Models\Absence;
 use App\Models\StudioClosure;
+use App\Models\User;
 
 /**
  * Vision §7: availability scans shoots.date for projects whose lead is not
@@ -34,20 +36,20 @@ use App\Models\StudioClosure;
 class CheckDateAvailability
 {
     /** @return list<DateConflictData> */
-    public function forDate(?string $date, ?ClientCase $except = null): array
+    public function forDate(?string $date, ?ClientCase $except = null, ?User $viewer = null): array
     {
         if ($date === null) {
             return [];
         }
 
-        return $this->forDates([$date], $except)[$date] ?? [];
+        return $this->forDates([$date], $except, $viewer)[$date] ?? [];
     }
 
     /**
      * @param  list<string>  $dates  Y-m-d
      * @return array<string, list<DateConflictData>> only dates that collide
      */
-    public function forDates(array $dates, ?ClientCase $except = null): array
+    public function forDates(array $dates, ?ClientCase $except = null, ?User $viewer = null): array
     {
         $dates = array_values(array_unique(array_filter($dates)));
 
@@ -62,6 +64,10 @@ class CheckDateAvailability
             ->whereIn('date', $dates)
             ->uncancelled()
             ->whereHas('case.lead', fn ($lead) => $lead->open())
+            ->when(
+                $viewer !== null && ! $viewer->can(Capability::ViewAllCases->value),
+                fn ($query) => $query->whereHas('case', fn ($case) => $case->visibleTo($viewer)),
+            )
             ->when($except, fn ($query) => $query->where('case_id', '!=', $except->id))
             ->get();
 

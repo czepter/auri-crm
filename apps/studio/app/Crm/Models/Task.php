@@ -7,6 +7,7 @@ use App\Concerns\HasPublicId;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Support\TaskAnchors;
 use App\Engagement\Models\Thread;
+use App\Enums\Capability;
 use App\Gallery\Models\GalleryList;
 use App\Models\User;
 use Database\Factories\Crm\TaskFactory;
@@ -145,12 +146,16 @@ class Task extends Model
         $query->whereNull('completed_at');
     }
 
-    /** Studio tasks belong to no project and are every staff member's to see. */
+    /** Studio tasks belong to no project: visible to ViewAllCases roles or their own assignee. */
     public function scopeVisibleTo(Builder $query, User $viewer): void
     {
+        if ($viewer->can(Capability::ViewAllCases->value)) {
+            return;
+        }
+
         $query->where(fn (Builder $query) => $query
-            ->whereNull('case_id')
-            ->orWhereIn('case_id', ClientCase::query()->visibleTo($viewer)->select('cases.id')));
+            ->whereIn('case_id', ClientCase::query()->visibleTo($viewer)->select('cases.id'))
+            ->orWhere(fn (Builder $studio) => $studio->whereNull('case_id')->where('assignee_id', $viewer->id)));
     }
 
     /** What a notification names the task by: its project, its contact, or nothing. */

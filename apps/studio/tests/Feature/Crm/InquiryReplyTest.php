@@ -3609,3 +3609,188 @@ it('Nachfix Fund 2: searches only the active target thread and never jumps back 
         ->not->toContain('STRENG VERTRAULICH VON B1')
         ->toContain('Hallo, ich bin B3.');
 });
+
+it('F-01: opens a fresh thread for new primary and partner after old contacts were removed or erased without leaking old history in portal or DSGVO', function () {
+    // 1. Removed contact path: T1 belongs solely to removed contact -> new primary + partner get fresh T2, both receive mail, T1 stays for studio and never leaks.
+    [$case, , $oldContact] = openInquiry(email: 'f01-old@example.test');
+    $sentEmails = [];
+    $mock = $this->mock(NotificationService::class);
+    $mock->shouldReceive('send')->zeroOrMoreTimes();
+    $mock->shouldReceive('sendNow')->andReturnUsing(function (Contact $contact) use (&$sentEmails) {
+        $sentEmails[] = $contact->email;
+    });
+
+    $t1 = app(StartThread::class)($case, $oldContact, 'Altes Gespräch', 'GEHEIME ALTNACHRICHT VON OLD');
+
+    $newPrimary = Contact::factory()->create(['name' => 'Neue Hauptperson', 'email' => 'f01-new-primary@example.test']);
+    $newPartner = Contact::factory()->create(['name' => 'Neuer Partner', 'email' => 'f01-new-partner@example.test']);
+    $case->attachContact($newPrimary, CaseContactRole::Partner);
+    app(SetPrimaryContact::class)($case, $newPrimary);
+    app(RemoveCaseContact::class)($case, $oldContact);
+    $case->attachContact($newPartner, CaseContactRole::Partner);
+
+    $showProps = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $previewProps = $this->actingAs($this->staff, 'staff')
+        ->getJson("/anfragen/{$case->public_id}/antwort-vorschau")
+        ->assertOk()
+        ->json();
+
+    // Studio keeps T1 history in conversation while replyLatestMessageId is null because a fresh thread will open.
+    expect($showProps['conversation']['id'] ?? null)->toBe($t1->public_id)
+        ->and(array_key_exists('replyLatestMessageId', $showProps))->toBeTrue()
+        ->and($showProps['replyLatestMessageId'])->toBeNull()
+        ->and($previewProps['latestMessageId'])->toBeNull();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case->public_id}")
+        ->post("/anfragen/{$case->public_id}/antworten", [
+            'subject' => 'Willkommen neues Paar',
+            'body' => 'Hallo ihr beiden, schön dass ihr schreibt.',
+            'send_token' => $showProps['replyToken'],
+            'expected_latest_message_id' => $showProps['replyLatestMessageId'] ?? null,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $threads = $case->threads()->orderBy('id')->get();
+    expect($threads)->toHaveCount(2)
+        ->and($t1->fresh()->messages()->pluck('body')->all())->toContain('GEHEIME ALTNACHRICHT VON OLD')
+        ->and($sentEmails)->toEqualCanonicalizing(['f01-new-primary@example.test', 'f01-new-partner@example.test']);
+
+    StudioSettings::query()->update(['portal_messaging_mode' => 'any']);
+    StudioSettings::forgetCurrent();
+    useSurface(Surface::PORTAL);
+
+    foreach ([$newPrimary, $newPartner] as $recipient) {
+        $portal = $this->actingAs($recipient, 'portal')
+            ->get('/nachrichten')
+            ->assertOk()
+            ->viewData('page')['props'];
+        $portalJson = json_encode($portal, JSON_UNESCAPED_UNICODE);
+        $dsgvoJson = json_encode((new ExportContactDsgvoData)($recipient), JSON_UNESCAPED_UNICODE);
+
+        expect($portalJson)->not->toContain('GEHEIME ALTNACHRICHT VON OLD')
+            ->toContain('Hallo ihr beiden, schön dass ihr schreibt.')
+            ->and($dsgvoJson)->not->toContain('GEHEIME ALTNACHRICHT VON OLD')
+            ->toContain('Hallo ihr beiden, schön dass ihr schreibt.');
+    }
+
+    // 2. DSGVO-erased contact path (participant row still present without gap, contact erased) -> also opens fresh thread.
+    useSurface(Surface::ADMIN);
+    [$case2, , $erasedContact] = openInquiry(email: 'f01-erased@example.test');
+    $tOld2 = app(StartThread::class)($case2, $erasedContact, 'Gelöschter Verlauf', 'GEHEIME GELÖSCHTE NACHRICHT');
+    $erasedContact->forceFill(['dsgvo_erased_at' => now(), 'email' => null, 'name' => '[gelöscht]'])->save();
+
+    $freshPrimary = Contact::factory()->create(['name' => 'Frisch Primär', 'email' => 'f01-fresh-1@example.test']);
+    $freshPartner = Contact::factory()->create(['name' => 'Frisch Partner', 'email' => 'f01-fresh-2@example.test']);
+    $case2->attachContact($freshPrimary, CaseContactRole::Partner);
+    app(SetPrimaryContact::class)($case2, $freshPrimary);
+    $case2->attachContact($freshPartner, CaseContactRole::Partner);
+
+    $sentEmails = [];
+    app(ReplyToInquiry::class)($case2, $this->staff, 'Neustart', 'Hallo nach Löschung.', 'f01-erased-tok');
+
+    expect($case2->threads()->count())->toBe(2)
+        ->and($sentEmails)->toEqualCanonicalizing(['f01-fresh-1@example.test', 'f01-fresh-2@example.test'])
+        ->and(json_encode((new ExportContactDsgvoData)($freshPrimary), JSON_UNESCAPED_UNICODE))
+        ->not->toContain('GEHEIME GELÖSCHTE NACHRICHT');
+});
+
+it('F-03: prevents double-send on sending-crash retry alongside an older visible thread and supports cross-surface API/MCP resume via openPartialReply.sendToken', function () {
+    // 1. Sending crash on newer active thread T2 alongside older visible thread T1 (with active contact): retry with same send_token MUST resume T2 without double-sending to c1.
+    [$case1, , $c1] = openInquiry(email: 'f03-c1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f03-c2@example.test']);
+    $case1->attachContact($c2, CaseContactRole::Partner);
+
+    $t1 = app(StartThread::class)($case1, $c1, 'Älterer Thread', 'Erste Frage');
+    $t2 = $case1->openThreadForActiveContacts();
+    expect($t2)->not->toBeNull();
+
+    // Put M1 directly on T2 via a sending crash after delivering to c1 (T2 becomes unsent-only while T1 is still visible).
+    $sent1 = [];
+    $crashed = false;
+    $mock1 = $this->mock(NotificationService::class);
+    $mock1->shouldReceive('send')->zeroOrMoreTimes();
+    $mock1->shouldReceive('sendNow')->andReturnUsing(function (Contact $contact) use (&$sent1, &$crashed, $c2) {
+        if ($contact->id === $c2->id && ! $crashed) {
+            $crashed = true;
+            Fiber::suspend();
+        }
+        $sent1[] = $contact->id;
+    });
+
+    // Manually seed the T2 crash scenario (T1 visible with active contact, T2 newer active thread with sending M1 + delivery to c1).
+    $m1 = $t2->messages()->create([
+        'author_id' => $this->staff->id,
+        'subject' => 'T2 Absturz',
+        'body' => 'Hallo auf T2.',
+    ]);
+    $m1->forceFill(['delivery_state' => 'sending', 'send_tokens' => ['f03-t2-crash-tok']])->save();
+    MessageDelivery::query()->create(['message_id' => $m1->id, 'contact_id' => $c1->id, 'delivered_at' => now()]);
+    $sent1 = [$c1->id];
+    $crashed = true;
+
+    app(ReplyToInquiry::class)($case1, $this->staff, 'T2 Absturz', 'Hallo auf T2.', 'f03-t2-crash-tok');
+
+    expect($sent1)->toBe([$c1->id, $c2->id])
+        ->and($m1->fresh()->delivery_state)->toBe('sent')
+        ->and($t1->messages()->count())->toBe(1);
+
+    // 2. Cross-surface resume: partial failure on Web -> GET /api/cases/{case} exposes openPartialReply -> API & MCP resume via send_token without double-sending.
+    [$case2, , $w1] = openInquiry(email: 'f03-w1@example.test');
+    $w2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f03-w2@example.test']);
+    $case2->attachContact($w2, CaseContactRole::Partner);
+
+    $sent2 = [];
+    $failW2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sent2, &$failW2Once, $w2) {
+            if ($contact->id === $w2->id && $failW2Once) {
+                $failW2Once = false;
+                throw new RuntimeException('SMTP refused w2');
+            }
+            $sent2[] = $contact->id;
+        });
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Web Teilversand',
+            'body' => 'Hallo aus dem Studio.',
+            'send_token' => 'f03-web-tok',
+        ])
+        ->assertSessionHasErrors('mail');
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('f03-api', [
+        Capability::ViewAllCases->value,
+        Capability::ManageLeads->value,
+        Capability::ManageMessages->value,
+    ])->plainTextToken;
+
+    $caseDetail = $this->withHeader('Authorization', $bearer)
+        ->getJson("/api/cases/{$case2->public_id}")
+        ->assertOk()
+        ->json('data');
+
+    expect($caseDetail['openPartialReply'] ?? null)->toBe([
+        'sendToken' => 'f03-web-tok',
+        'subject' => 'Web Teilversand',
+        'body' => 'Hallo aus dem Studio.',
+    ]);
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f03-api-resume-web')
+        ->postJson("/api/cases/{$case2->public_id}/lead/reply", [
+            'subject' => 'Web Teilversand',
+            'body' => 'Hallo aus dem Studio.',
+            'send_token' => $caseDetail['openPartialReply']['sendToken'],
+        ])
+        ->assertCreated();
+
+    expect($sent2)->toBe([$w1->id, $w2->id])
+        ->and(Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case2->id))->count())->toBe(1);
+});

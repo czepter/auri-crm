@@ -6,6 +6,7 @@ import FormShell from '@/ui/page/FormShell.vue'
 import DocumentPaper from '@/admin/components/document/DocumentPaper.vue'
 import InvoicePreviewPane from '@/admin/components/payments/InvoicePreviewPane.vue'
 import LetterField from '@/admin/components/quote/LetterField.vue'
+import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { ChoiceGroup } from '@/ui/choice-group'
@@ -30,6 +31,7 @@ const form = useForm({
   intro: props.draft?.intro ?? '',
   outro: props.draft?.outro ?? '',
   send: props.draft?.send ?? true,
+  without_stripe_refund: false,
 })
 const payload = computed(() => ({ amount: amount.value, issued_on: form.issued_on || null, reason: form.reason, intro: form.intro, outro: form.outro }))
 
@@ -61,6 +63,11 @@ function saveDraft() {
         <Button type="button" variant="outline" :disabled="form.processing" @click="saveDraft">{{ $t('invoicesCreate.saveDraft') }}</Button>
         <Button type="submit" form="credit-note" :disabled="form.processing">{{ $t('creditNoteBuilder.submit') }}</Button>
       </template>
+
+      <Alert v-if="invoice.stripeRefundReviewNeeded" variant="warning" class="mb-4">
+        <AlertTitle>{{ $t('invoiceDetail.stripeRefundReviewTitle') }}</AlertTitle>
+        <AlertDescription>{{ $t('invoiceDetail.stripeRefundReviewBody') }}</AlertDescription>
+      </Alert>
 
       <InvoicePreviewPane v-if="previewing" class="mx-auto max-w-[900px]" :payload="payload" :url="`/rechnungen/${row.id}/gutschrift/vorschau`" :portal="false" />
 
@@ -122,6 +129,11 @@ function saveDraft() {
           <label class="flex items-center gap-2">
             <Checkbox v-model="form.send" />
             {{ $t('creditNoteBuilder.send') }}
+          </label>
+
+          <label v-if="invoice.hasStripePayment" class="flex items-center gap-2">
+            <Checkbox v-model="form.without_stripe_refund" />
+            {{ $t('creditNoteBuilder.withoutStripeRefund') }}
           </label>
         </form>
       </DocumentPaper>

@@ -99,11 +99,12 @@ class LeadCaseController extends Controller
 
         $case->load(['contacts', 'shoots.crew.user', 'primaryShoot', 'tasks.case', 'tasks.assignee', 'notes.author']);
         $primary = $case->primaryShoot;
-        $conversation = $case->visibleActiveThread()
+        $activeConversation = $case->visibleActiveThread();
+        $conversation = $activeConversation
             ?? $case->threads()->visible()->reorder('id', 'desc')->first();
         $conversation?->load(['messages.contact', 'messages.author']);
 
-        $targetThread = $conversation ?? $case->latestThread()->first();
+        $targetThread = $activeConversation ?? $case->activeThread()->first();
 
         $oldToken = request()->old('send_token');
         $errors = request()->session()->get('errors');
@@ -146,7 +147,7 @@ class LeadCaseController extends Controller
             'header' => LiveUpdate::live(CaseHeaderData::fromCase($case, app(DeriveCasePosition::class)($case), queue: false)),
             'conversation' => LiveUpdate::live($conversation === null ? null : ThreadData::fromModel($conversation)),
             ...array_map(LiveUpdate::live(...), $tab === 'quotes' ? app(ReadQuoteList::class)($case) : ['quotes' => [], 'payments' => null]),
-            'queue' => LiveUpdate::live($this->leads->queue($lead)),
+            'queue' => LiveUpdate::live($this->leads->forViewer(auth('staff')->user())->queue($lead)),
             'lead' => LiveUpdate::live([
                 'id' => $case->public_id,
                 'projectId' => $case->public_id,
@@ -193,7 +194,7 @@ class LeadCaseController extends Controller
                 'source' => OtherSuggestions::for('source'),
             ],
             'week' => LiveUpdate::live($this->week($case, $primary?->date?->format('Y-m-d'))),
-            'conflicts' => LiveUpdate::live($this->availability->forDate($primary?->date?->format('Y-m-d'), $case)),
+            'conflicts' => LiveUpdate::live($this->availability->forDate($primary?->date?->format('Y-m-d'), $case, auth('staff')->user())),
             'stages' => LiveUpdate::live(app(CrmVocabulary::class)->ordered(StagePipeline::Lead)
                 ->filter(fn (Stage $stage) => $stage->is_active)
                 ->map(fn (Stage $stage) => ['value' => $stage->key, 'label' => $stage->name, 'anchor' => $stage->anchor?->value])->values()->all()),
@@ -204,6 +205,7 @@ class LeadCaseController extends Controller
             'replyToken' => is_string($retryToken) && $retryToken !== '' ? $retryToken : (string) Str::uuid(),
             'partialReply' => $this->openPartialReply($targetThread),
             'replyPartialPending' => $isPartialChangeError,
+            'replyLatestMessageId' => LiveUpdate::live($activeConversation?->latestMessage()->first()?->public_id),
             'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
             'booking' => LiveUpdate::live(
                 auth('staff')->user()?->can('book', $case)
@@ -223,10 +225,8 @@ class LeadCaseController extends Controller
         $primary = $case->primaryShoot;
         $viewer = $request->user('staff');
 
-        $conversation = $case->visibleActiveThread()
-            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
-        $conversation?->load('messages');
-        $targetThread = $conversation ?? $case->latestThread()->first();
+        $activeConversation = $case->visibleActiveThread();
+        $targetThread = $activeConversation ?? $case->activeThread()->first();
 
         $primaryContact = $case->primaryContact();
         if ($primaryContact !== null && $primaryContact->isDsgvoErased()) {
@@ -257,7 +257,7 @@ class LeadCaseController extends Controller
             ],
             'conflicts' => array_map(
                 fn ($conflict) => $conflict->toArray(),
-                $this->availability->forDate($primary?->date?->format('Y-m-d'), $case),
+                $this->availability->forDate($primary?->date?->format('Y-m-d'), $case, $viewer),
             ),
             'week' => $this->week($case, $primary?->date?->format('Y-m-d')),
             'mailTemplates' => array_map(
@@ -267,7 +267,7 @@ class LeadCaseController extends Controller
             'replyToken' => (string) Str::uuid(),
             'partialReply' => $this->openPartialReply($targetThread),
             'replyBlocker' => MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker,
-            'latestMessageId' => $conversation?->messages?->reject(fn (Message $message) => $message->delivery_state === 'sending')->last()?->public_id,
+            'latestMessageId' => $activeConversation?->latestMessage()->first()?->public_id,
             'canManageMessages' => $viewer->can('manageMessages', $case) && $viewer->can('update', $lead),
             'canManageQuotes' => $viewer->can('manageQuotes', $case),
             'canManageShoots' => $viewer->can('manageShoots', $case),
@@ -505,10 +505,12 @@ class LeadCaseController extends Controller
         }
 
         $from = CarbonImmutable::parse($date)->subDays(3);
+        $viewer = auth('staff')->user();
 
         return Shoot::query()
             ->with('case')
             ->whereKeyNot($case->shoots->pluck('id')->all() ?: [0])
+            ->when($viewer !== null, fn ($q) => $q->whereHas('case', fn ($caseQuery) => $caseQuery->visibleTo($viewer)))
             ->uncancelled()
             ->whereDate('date', '>=', $from->toDateString())
             ->whereDate('date', '<=', $from->addDays(6)->toDateString())

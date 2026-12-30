@@ -2,6 +2,7 @@
 
 use App\Contracts\Models\Contract;
 use App\Contracts\Models\ContractSignature;
+use App\Crm\Actions\MergeContacts;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
@@ -21,6 +22,7 @@ use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryEmailVerification;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryVersion;
 use App\Media\Models\Asset;
@@ -29,9 +31,11 @@ use App\Models\User;
 use App\Payments\Actions\ImportCreditNote;
 use App\Payments\Actions\ImportInvoice;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\InvoiceDraft;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Portal\Models\ClientAccess;
+use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Privacy\Models\DsgvoRequest;
 use App\Quotes\Actions\ImportQuote;
 use App\Quotes\Http\Controllers\QuoteImportController;
@@ -451,4 +455,116 @@ it('deletes gallery email verifications with pending_name for the erased contact
         ->and(GalleryEmailVerification::withoutGlobalScope('tenant')->find($ownMixed->id))->toBeNull()
         ->and(GalleryEmailVerification::withoutGlobalScope('tenant')->find($otherEmail->id))->not->toBeNull()
         ->and(GalleryEmailVerification::withoutGlobalScope('tenant')->find($otherTenant->id))->not->toBeNull();
+});
+
+it('F-05: erases projectless threads with staff replies, free InvoiceDrafts without email, and merged gallery guest traces while keeping issued invoices', function () {
+    $survivor = Contact::factory()->create([
+        'name' => 'Clara Muster',
+        'email' => 'clara.neu@example.test',
+        'street' => 'Musterweg 1',
+        'postcode' => '12345',
+        'city' => 'Berlin',
+    ]);
+    $duplicate = Contact::factory()->create([
+        'name' => 'Clara Alt',
+        'email' => 'clara.alt@example.test',
+    ]);
+
+    // 1. Projectless thread (case_id = null) with subject containing name and a studio staff reply.
+    $projectless = Thread::factory()->create(['case_id' => null, 'subject' => 'Anfrage Clara Muster']);
+    $projectless->participants()->create(['contact_id' => $survivor->id]);
+    $projectless->participants()->create(['user_id' => $this->owner->id]);
+    $projectless->messages()->create(['contact_id' => $survivor->id, 'body' => 'Hallo Studio!']);
+    $staffReply = $projectless->messages()->create(['author_id' => $this->owner->id, 'body' => 'Hallo Clara Muster, ruf unter +49 170 11122233 an.']);
+
+    // 2. Free InvoiceDraft without contact_id and without email, plus unrelated draft and an issued invoice (must survive!).
+    $freeOwnDraft = InvoiceDraft::create([
+        'case_id' => null,
+        'contact_id' => null,
+        'created_by' => $this->owner->id,
+        'payload' => [
+            'contact' => [
+                'name' => 'Clara Muster',
+                'email' => null,
+                'street' => 'Musterweg 1',
+                'postcode' => '12345',
+                'city' => 'Berlin',
+            ],
+            'items' => [['title' => 'Shooting', 'quantity' => 1, 'unit_price' => 50_000]],
+        ],
+    ]);
+    $freeOtherDraft = InvoiceDraft::create([
+        'case_id' => null,
+        'contact_id' => null,
+        'created_by' => $this->owner->id,
+        'payload' => [
+            'contact' => [
+                'name' => 'Max Unbeteiligt',
+                'email' => null,
+                'street' => 'Fremdweg 9',
+                'postcode' => '20095',
+                'city' => 'Hamburg',
+            ],
+        ],
+    ]);
+    $retainedInvoice = Invoice::create([
+        'case_id' => null,
+        'contact_id' => $survivor->id,
+        'number' => 'RE-F05-KEEP',
+        'issued_at' => now(),
+    ]);
+
+    // 3. Gallery guest traces on duplicate's old email BEFORE MergeContacts.
+    $otherProject = ClientCase::factory()->create(['name' => 'Fremde Hochzeit']);
+    $gallery = Gallery::factory()->for($otherProject, 'case')->create();
+    $version = GalleryVersion::factory()->for($gallery)->create();
+    $oldIdentifier = GalleryGuest::identifierFor($gallery, 'clara.alt@example.test');
+
+    $guest = GalleryGuest::create([
+        'gallery_id' => $gallery->id,
+        'email' => 'clara.alt@example.test',
+        'name' => 'Clara Alt',
+        'identifier' => $oldIdentifier,
+        'confirmed_at' => now(),
+    ]);
+    $comment = AssetComment::create([
+        'gallery_version_id' => $version->id,
+        'asset_key' => 'img-1',
+        'guest_identifier' => $oldIdentifier,
+        'author_name' => 'Clara Alt',
+        'body' => 'Tolles Bild von Clara!',
+    ]);
+    $fav = AssetFavorite::create([
+        'gallery_version_id' => $version->id,
+        'asset_key' => 'img-1',
+        'guest_identifier' => $oldIdentifier,
+    ]);
+    $verification = GalleryEmailVerification::create([
+        'gallery_id' => $gallery->id,
+        'email' => 'clara.alt@example.test',
+        'pending_name' => 'Clara Alt',
+        'token_hash' => GalleryEmailVerification::hash('f05-merge-verif'),
+        'expires_at' => now()->addMinutes(30),
+    ]);
+
+    app(MergeContacts::class)($survivor, $duplicate, [], $this->owner);
+
+    // Export of survivor after merge MUST find the migrated gallery guest traces.
+    $exportJson = json_encode((new ExportContactDsgvoData)($survivor->fresh()), JSON_UNESCAPED_UNICODE);
+    expect($exportJson)->toContain('Tolles Bild von Clara!');
+
+    // Erase survivor -> projectless thread + staff reply, free InvoiceDraft, and all merged gallery guest traces MUST be gone; issued invoice & unrelated draft MUST remain.
+    $this->actingAs($this->owner, 'staff')
+        ->post("/kontakte/{$survivor->public_id}/dsgvo/loeschen")
+        ->assertRedirect('/kontakte');
+
+    expect(Thread::find($projectless->id))->toBeNull()
+        ->and(Message::find($staffReply->id))->toBeNull()
+        ->and(InvoiceDraft::find($freeOwnDraft->id))->toBeNull()
+        ->and(InvoiceDraft::find($freeOtherDraft->id))->not->toBeNull()
+        ->and(Invoice::find($retainedInvoice->id))->not->toBeNull()
+        ->and(GalleryGuest::find($guest->id))->toBeNull()
+        ->and(AssetComment::find($comment->id))->toBeNull()
+        ->and(AssetFavorite::find($fav->id))->toBeNull()
+        ->and(GalleryEmailVerification::find($verification->id))->toBeNull();
 });

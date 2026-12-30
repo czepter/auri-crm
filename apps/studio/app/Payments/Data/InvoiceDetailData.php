@@ -44,6 +44,8 @@ class InvoiceDetailData extends Data
         public array $editableTicks = [],
         /** @var list<array{id: string, label: string, paidAmount: int, paidOn: ?string}> */
         public array $undoablePayments = [],
+        public bool $stripeRefundReviewNeeded = false,
+        public bool $hasStripePayment = false,
     ) {}
 
     /**
@@ -114,6 +116,8 @@ class InvoiceDetailData extends Data
                 'paidAmount' => (int) $row->paid_amount,
                 'paidOn' => $row->paid_on?->format('Y-m-d'),
             ])->all(),
+            stripeRefundReviewNeeded: $invoice->creditNotes->contains('refund_allocation_unclear', true),
+            hasStripePayment: $invoice->installments->contains(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled()),
         );
     }
 

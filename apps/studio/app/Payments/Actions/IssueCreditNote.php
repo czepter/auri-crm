@@ -56,6 +56,7 @@ class IssueCreditNote
         ?string $idempotencyKey = null,
         ?string $settlementKey = null,
         ?PaymentInstallment $refundInstallment = null,
+        bool $skipStripeRefund = false,
     ): CreditNote {
         if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
@@ -94,6 +95,7 @@ class IssueCreditNote
                 $requestToken,
                 $settlementKey,
                 $refundInstallment,
+                $skipStripeRefund,
             );
         } finally {
             DB::selectOne('select pg_advisory_unlock(?, ?)', [self::ADVISORY_LOCK_NAMESPACE, $invoice->id]);
@@ -112,6 +114,7 @@ class IssueCreditNote
         string $requestToken,
         ?string $settlementKey,
         ?PaymentInstallment $refundInstallment,
+        bool $skipStripeRefund,
     ): CreditNote {
         $existingCompleted = $this->findCompletedReplay($invoice, $requestToken, $amount, $settlementKey, $refundInstallment);
 
@@ -155,6 +158,7 @@ class IssueCreditNote
             $requestToken,
             $settlementKey,
             $refundInstallment,
+            $skipStripeRefund,
         ): array {
             if ($invoice->case_id !== null) {
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
@@ -238,13 +242,15 @@ class IssueCreditNote
                 ]);
             }
 
-            [$steps, $hasStripe] = $this->planSteps(
-                $installments,
-                $refundInstallment,
-                $amount,
-                $requestToken,
-                $otherPendingAttempts,
-            );
+            [$steps, $hasStripe] = $skipStripeRefund
+                ? [[], false]
+                : $this->planSteps(
+                    $installments,
+                    $refundInstallment,
+                    $amount,
+                    $requestToken,
+                    $otherPendingAttempts,
+                );
 
             if ($steps === []) {
                 $note = $this->createCreditNote(
@@ -281,8 +287,10 @@ class IssueCreditNote
                 ];
             }
 
-            if (PaymentSettings::activeStripeSecretKey() === null) {
-                throw ValidationException::withMessages(['amount' => __('payments.creditNoteRefundReconcileFailed')]);
+            foreach ($steps as $planned) {
+                if (PaymentSettings::stripeSecretKeyForSession($planned['session_id'] ?? null) === null) {
+                    throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
+                }
             }
 
             $attempt = CreditNoteRefundAttempt::query()->create([
@@ -402,7 +410,8 @@ class IssueCreditNote
             return null;
         }
 
-        $client = null;
+        /** @var array<string, StripeClient> $clients */
+        $clients = [];
         $matchedNote = null;
 
         foreach ($pendingAttempts as $pending) {
@@ -414,15 +423,7 @@ class IssueCreditNote
                     continue;
                 }
 
-                if ($client === null) {
-                    $secret = PaymentSettings::activeStripeSecretKey();
-
-                    if ($secret === null) {
-                        throw ValidationException::withMessages(['amount' => __('payments.creditNoteRefundReconcileFailed')]);
-                    }
-
-                    $client = new StripeClient($secret);
-                }
+                $client = $this->stripeClientForStep($step, $clients);
 
                 $existingRefundId = $this->findExistingStripeRefund($client, $step['payment_intent_id'], $step['step_key']);
 
@@ -734,7 +735,12 @@ class IssueCreditNote
             }
 
             $chunk = min($remaining, $available);
-            $raw[] = ['settlement_id' => $settlement->id, 'payment_intent_id' => $intent, 'amount' => $chunk];
+            $raw[] = [
+                'settlement_id' => $settlement->id,
+                'session_id' => $settlement->session_id,
+                'payment_intent_id' => $intent,
+                'amount' => $chunk,
+            ];
             $remaining -= $chunk;
         }
 
@@ -748,6 +754,7 @@ class IssueCreditNote
             $stepKey = count($raw) === 1 ? $requestToken : "{$requestToken}:{$entry['settlement_id']}";
             $steps[] = [
                 'settlement_id' => $entry['settlement_id'],
+                'session_id' => $entry['session_id'],
                 'payment_intent_id' => $entry['payment_intent_id'],
                 'amount' => $entry['amount'],
                 'step_key' => $stepKey,
@@ -788,18 +795,15 @@ class IssueCreditNote
             return $steps;
         }
 
-        $secret = PaymentSettings::activeStripeSecretKey();
-
-        if ($secret === null) {
-            throw ValidationException::withMessages(['amount' => __('payments.creditNoteRefundReconcileFailed')]);
-        }
-
-        $client = new StripeClient($secret);
+        /** @var array<string, StripeClient> $clients */
+        $clients = [];
 
         foreach ($steps as $index => $step) {
             if (($step['status'] ?? 'pending') === 'succeeded' && filled($step['stripe_refund_id'] ?? null)) {
                 continue;
             }
+
+            $client = $this->stripeClientForStep($step, $clients);
 
             if ($isRetry) {
                 $existingRefundId = $this->findExistingStripeRefund($client, $step['payment_intent_id'], $step['step_key']);
@@ -829,6 +833,20 @@ class IssueCreditNote
 
                 if ($succeededSteps === []) {
                     $attempt->delete();
+
+                    if ($e instanceof InvalidRequestException && $e->getStripeCode() === 'charge_already_refunded') {
+                        throw ValidationException::withMessages([
+                            'amount' => __('payments.creditNoteAlreadyRefundedAtStripe'),
+                        ]);
+                    }
+
+                    if ($e instanceof InvalidRequestException || $e instanceof AuthenticationException || $e instanceof PermissionException) {
+                        report($e);
+
+                        throw ValidationException::withMessages([
+                            'amount' => __('payments.creditNoteStripeFailed'),
+                        ]);
+                    }
 
                     throw $e;
                 }
@@ -863,6 +881,27 @@ class IssueCreditNote
         }
 
         return $steps;
+    }
+
+    /**
+     * @param  array<string, mixed>  $step
+     * @param  array<string, StripeClient>  $clients
+     */
+    private function stripeClientForStep(array $step, array &$clients): StripeClient
+    {
+        $sessionId = is_string($step['session_id'] ?? null)
+            ? $step['session_id']
+            : (isset($step['settlement_id'])
+                ? StripeCheckoutSettlement::query()->whereKey((int) $step['settlement_id'])->value('session_id')
+                : null);
+
+        $secret = PaymentSettings::stripeSecretKeyForSession(is_string($sessionId) ? $sessionId : null);
+
+        if ($secret === null) {
+            throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
+        }
+
+        return $clients[$secret] ??= new StripeClient($secret);
     }
 
     private function findExistingStripeRefund(StripeClient $client, string $paymentIntentId, string $stepKey): ?string

@@ -828,6 +828,11 @@ contacts: App.Integration.Data.CaseContactReadData[],
 shoots: App.Integration.Data.ShootReadData[],
 quotes: App.Quotes.Data.QuoteData[],
 portalUrl: string | null,
+openPartialReply: {
+sendToken: string,
+subject: string,
+body: string,
+} | null,
 };
 export type CaseLeadReadData = {
 stage: string,
@@ -1079,6 +1084,8 @@ label: string,
 paidAmount: number,
 paidOn: string | null,
 }[],
+stripeRefundReviewNeeded: boolean,
+hasStripePayment: boolean,
 };
 export type InvoiceRowData = {
 id: string,

@@ -1862,6 +1862,9 @@
                                     },
                                     "send": {
                                         "type": "boolean"
+                                    },
+                                    "without_stripe_refund": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
@@ -5609,8 +5612,9 @@
                                 "schema": {
                                     "type": "string",
                                     "enum": [
-                                        "public, max-age=31536000, immutable",
-                                        "private, max-age=300"
+                                        "private, max-age=300",
+                                        "private, max-age=31536000, immutable",
+                                        "public, max-age=31536000, immutable"
                                     ]
                                 }
                             }
@@ -9351,6 +9355,13 @@
                                         "type": "string",
                                         "maxLength": 5000
                                     },
+                                    "send_token": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 64
+                                    },
                                     "expected_latest_message_id": {
                                         "type": [
                                             "string",
@@ -9409,31 +9420,42 @@
                                     "type": "object",
                                     "properties": {
                                         "message": {
-                                            "type": "string"
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {}
+                                            ]
                                         },
                                         "errors": {
-                                            "type": "object",
-                                            "properties": {
-                                                "mail": {
-                                                    "type": "array",
-                                                    "prefixItems": [
-                                                        {
-                                                            "type": "string"
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "mail": {
+                                                            "type": "array",
+                                                            "prefixItems": [
+                                                                {
+                                                                    "type": "string"
+                                                                }
+                                                            ],
+                                                            "minItems": 1,
+                                                            "maxItems": 1
                                                         }
-                                                    ],
-                                                    "minItems": 1,
-                                                    "maxItems": 1
-                                                }
-                                            },
-                                            "required": [
-                                                "mail"
+                                                    },
+                                                    "required": [
+                                                        "mail"
+                                                    ]
+                                                },
+                                                {}
                                             ]
                                         }
                                     },
                                     "required": [
                                         "message",
                                         "errors"
-                                    ]
+                                    ],
+                                    "additionalProperties": {}
                                 }
                             }
                         }

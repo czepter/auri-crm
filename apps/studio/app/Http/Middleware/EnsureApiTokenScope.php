@@ -6,6 +6,7 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\ShotListItem;
+use App\Crm\Models\Task;
 use App\Crm\Models\TimelineEntry;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
@@ -88,6 +89,10 @@ class EnsureApiTokenScope
     private function mayReachBoundCases(User $user, Request $request): bool
     {
         foreach ($request->route()->parameters() as $bound) {
+            if ($bound instanceof Task && ! $user->can('view', $bound)) {
+                return false;
+            }
+
             $case = $this->caseOf($bound);
 
             if ($case !== null && ! $user->can('view', $case)) {

@@ -873,6 +873,7 @@ class InvoiceController extends Controller
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
             'refund_token' => ['nullable', 'string', 'max:128'],
+            'without_stripe_refund' => ['sometimes', 'boolean'],
         ]);
 
         $note = $issue(
@@ -884,6 +885,7 @@ class InvoiceController extends Controller
             InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
             idempotencyKey: $validated['refund_token'] ?? null,
+            skipStripeRefund: $request->boolean('without_stripe_refund'),
         );
 
         $invoice->creditNoteDraft()->delete();

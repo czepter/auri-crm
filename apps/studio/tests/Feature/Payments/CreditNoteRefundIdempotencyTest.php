@@ -6,6 +6,7 @@ use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
+use App\Payments\Actions\CreateInstallmentCheckoutSession;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Enums\PaymentInstallmentStatus;
@@ -14,6 +15,8 @@ use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSession;
 use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Notifications\CreditNoteSent;
 use App\Settings\Actions\UpdateStudioSetting;
@@ -1024,4 +1027,266 @@ it('Fund 1: never reuses a completed old refund_token in creditNoteForm across m
     expect(CreditNote::query()->where('invoice_id', $invCrash->id)->orderBy('id')->pluck('stripe_refund_id')->all())
         ->toBe(['re_f1_crash_200', 're_f1_crash_second_200', 're_f1_crash_third_150'])
         ->and($sCrash->fresh()->refunded_amount)->toBe(55_000);
+});
+
+it('F-04: accurately allocates unambiguous v0.27.2 legacy Stripe credit notes and flags ambiguous ones for review without guessing', function () {
+    $migration = require database_path('migrations/2026_12_28_150000_add_refunded_amount_to_stripe_checkout_settlements_table.php');
+    $admin = staffMember(StaffRole::Admin);
+
+    // 1. v0.27.2 multi-rate Checkout invoice with SettlePaymentPlan credit note targeting Rate 2 specifically.
+    $invMulti = stripeCreditInvoice('pi_f04_r1', 'cs_test_f04_r1');
+    $r1 = $invMulti->installments->firstOrFail();
+    DB::table('payment_installments')->where('id', $r1->id)->update(['amount' => 25_000, 'paid_amount' => 25_000]);
+    $scs1 = $r1->stripeCheckoutSettlements->firstOrFail();
+    $scs1->update(['amount' => 25_000, 'refunded_amount' => 0]);
+
+    $r2 = PaymentInstallment::create([
+        'payment_plan_id' => $r1->payment_plan_id,
+        'invoice_id' => $invMulti->id,
+        'title' => 'Restzahlung',
+        'amount' => 25_000,
+        'paid_amount' => 25_000,
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => now()->toDateString(),
+        'due_on' => now()->toDateString(),
+        'payment_reference' => 'pi_f04_r2',
+        'stripe_checkout_session_id' => 'cs_test_f04_r2',
+        'sort_order' => 2,
+    ]);
+    DB::table('payment_plans')->where('id', $r1->payment_plan_id)->update(['total' => 50_000]);
+    $scs2 = StripeCheckoutSettlement::create([
+        'payment_installment_id' => $r2->id,
+        'session_id' => 'cs_test_f04_r2',
+        'payment_intent_id' => 'pi_f04_r2',
+        'amount' => 25_000,
+        'applied' => true,
+        'refunded_amount' => 0,
+    ]);
+    $cnRate2 = CreditNote::create([
+        'invoice_id' => $invMulti->id,
+        'number' => 'GS-F04-1',
+        'issued_at' => now(),
+        'amount' => 25_000,
+        'reason' => 'Abwicklung Rate 2',
+        'stripe_refund_id' => 're_f04_r2',
+        'settlement_key' => "settle:{$r1->plan->public_id}:{$r2->public_id}",
+    ]);
+
+    // 2. v0.27.2 mixed invoice: Manual Stripe Rate 1 (no Checkout settlement) + Checkout Rate 2, credit note with settlement_key for manual Rate 1.
+    $invMixedKey = stripeCreditInvoice('pi_f04_mix_r2', 'cs_test_f04_mix_r2');
+    $mixR2 = $invMixedKey->installments->firstOrFail();
+    DB::table('payment_installments')->where('id', $mixR2->id)->update(['amount' => 30_000, 'paid_amount' => 30_000, 'sort_order' => 2]);
+    $mixScs2 = $mixR2->stripeCheckoutSettlements->firstOrFail();
+    $mixScs2->update(['amount' => 30_000, 'refunded_amount' => 0]);
+
+    $mixR1 = PaymentInstallment::create([
+        'payment_plan_id' => $mixR2->payment_plan_id,
+        'invoice_id' => $invMixedKey->id,
+        'title' => 'Anzahlung manuell Stripe',
+        'amount' => 20_000,
+        'paid_amount' => 20_000,
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => now()->toDateString(),
+        'due_on' => now()->toDateString(),
+        'payment_reference' => 'pi_f04_mix_manual_1',
+        'sort_order' => 1,
+    ]);
+    DB::table('payment_plans')->where('id', $mixR2->payment_plan_id)->update(['total' => 50_000]);
+    $cnMixKey = CreditNote::create([
+        'invoice_id' => $invMixedKey->id,
+        'number' => 'GS-F04-2',
+        'issued_at' => now(),
+        'amount' => 20_000,
+        'reason' => 'Abwicklung manuelle Rate 1',
+        'stripe_refund_id' => 're_f04_mix_1',
+        'settlement_key' => "settle:{$mixR2->plan->public_id}:{$mixR1->public_id}",
+    ]);
+
+    // 3. v0.27.2 ambiguous invoice: Manual Stripe Rate 1 + Checkout Rate 2 with NULL settlement_key -> MUST NOT guess, MUST flag for Studio review.
+    $invAmbig = stripeCreditInvoice('pi_f04_amb_r2', 'cs_test_f04_amb_r2');
+    $ambR2 = $invAmbig->installments->firstOrFail();
+    DB::table('payment_installments')->where('id', $ambR2->id)->update(['amount' => 30_000, 'paid_amount' => 30_000, 'sort_order' => 2]);
+    $ambScs2 = $ambR2->stripeCheckoutSettlements->firstOrFail();
+    $ambScs2->update(['amount' => 30_000, 'refunded_amount' => 0]);
+
+    PaymentInstallment::create([
+        'payment_plan_id' => $ambR2->payment_plan_id,
+        'invoice_id' => $invAmbig->id,
+        'title' => 'Anzahlung manuell Stripe',
+        'amount' => 20_000,
+        'paid_amount' => 20_000,
+        'status' => PaymentInstallmentStatus::Paid,
+        'settled_via' => SettledVia::Stripe,
+        'paid_on' => now()->toDateString(),
+        'due_on' => now()->toDateString(),
+        'payment_reference' => 'pi_f04_amb_manual_1',
+        'sort_order' => 1,
+    ]);
+    DB::table('payment_plans')->where('id', $ambR2->payment_plan_id)->update(['total' => 50_000]);
+    $cnAmbig = CreditNote::create([
+        'invoice_id' => $invAmbig->id,
+        'number' => 'GS-F04-3',
+        'issued_at' => now(),
+        'amount' => 15_000,
+        'reason' => 'Alt-Gutschrift ohne Zuordnung',
+        'stripe_refund_id' => 're_f04_amb_1',
+        'settlement_key' => null,
+    ]);
+
+    // 4. v0.27.2 unambiguous single Stripe Checkout rate with NULL settlement_key.
+    $invSingle = stripeCreditInvoice('pi_f04_single', 'cs_test_f04_single');
+    $singleScs = $invSingle->installments->firstOrFail()->stripeCheckoutSettlements->firstOrFail();
+    $singleScs->update(['amount' => 50_000, 'refunded_amount' => 0]);
+    $cnSingle = CreditNote::create([
+        'invoice_id' => $invSingle->id,
+        'number' => 'GS-F04-4',
+        'issued_at' => now(),
+        'amount' => 20_000,
+        'reason' => 'Teilgutschrift eindeutig',
+        'stripe_refund_id' => 're_f04_single',
+        'settlement_key' => null,
+    ]);
+
+    // Re-run the v0.27.2 -> v0.28.0 migration from scratch on these seeded legacy rows.
+    $migration->down();
+    $migration->up();
+
+    expect($scs1->fresh()->refunded_amount)->toBe(0)
+        ->and($scs2->fresh()->refunded_amount)->toBe(25_000)
+        ->and($cnRate2->fresh()->refund_allocation_unclear)->toBeFalse()
+        ->and($mixScs2->fresh()->refunded_amount)->toBe(0)
+        ->and($cnMixKey->fresh()->refund_allocation_unclear)->toBeFalse()
+        ->and($ambScs2->fresh()->refunded_amount)->toBe(0)
+        ->and($cnAmbig->fresh()->refund_allocation_unclear)->toBeTrue()
+        ->and($singleScs->fresh()->refunded_amount)->toBe(20_000)
+        ->and($cnSingle->fresh()->refund_allocation_unclear)->toBeFalse();
+
+    // Subsequent credit note on invMulti MUST refund pi_f04_r1 (NOT already-refunded pi_f04_r2).
+    $fake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_f04_r1_now', 'object' => 'refund', 'amount' => 25_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake);
+
+    app(IssueCreditNote::class)($invMulti->fresh(), 25_000, 'Rest Rate 1', $admin, idempotencyKey: 'tok-f04-r1');
+    expect($fake->requests[0]['params']['payment_intent'] ?? null)->toBe('pi_f04_r1');
+
+    // Studio UI surfaces review flag on ambiguous invoice detail and credit-note builder.
+    $showProps = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invAmbig->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $builderProps = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invAmbig->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($showProps['invoice']['stripeRefundReviewNeeded'] ?? false)->toBeTrue()
+        ->and($builderProps['invoice']['stripeRefundReviewNeeded'] ?? false)->toBeTrue();
+});
+
+it('F-06: handles Stripe mode switches without 500 in Checkout and CreditNote and handles charge_already_refunded with 422 plus optional skipStripeRefund', function () {
+    $admin = staffMember(StaffRole::Admin);
+
+    // 1. CreateInstallmentCheckoutSession skips stale cs_test_* session after switching Studio to live mode.
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'live',
+        'payments_stripe_live_secret_key' => 'sk_live_f06_key',
+        'payments_stripe_test_secret_key' => 'sk_test_f06_key',
+    ]);
+    StudioSettings::forgetCurrent();
+
+    $openInvoice = stripeCreditInvoice('pi_f06_setup', 'cs_test_f06_setup');
+    $openRate = $openInvoice->installments->firstOrFail();
+    DB::table('stripe_checkout_settlements')->where('payment_installment_id', $openRate->id)->delete();
+    DB::table('payment_installments')->where('id', $openRate->id)->update([
+        'status' => PaymentInstallmentStatus::Invoiced->value,
+        'paid_amount' => 0,
+        'paid_on' => null,
+        'settled_via' => null,
+        'payment_reference' => null,
+        'stripe_checkout_session_id' => 'cs_test_old_before_live',
+    ]);
+    $openRate->refresh();
+    StripeCheckoutSession::create([
+        'payment_installment_id' => $openRate->id,
+        'session_id' => 'cs_test_old_before_live',
+        'amount' => $openRate->amount,
+        'created_at' => now()->subMinutes(10),
+    ]);
+
+    $fakeCheckout = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 'cs_live_new_1', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.test/live-1']],
+    ]);
+    ApiRequestor::setHttpClient($fakeCheckout);
+
+    $url = app(CreateInstallmentCheckoutSession::class)($openRate, 'https://portal.test/ok', 'https://portal.test/cancel');
+    expect($url)->toBe('https://checkout.stripe.test/live-1')
+        ->and($fakeCheckout->requests)->toHaveCount(1)
+        ->and($fakeCheckout->requests[0]['method'])->toBe('post');
+
+    // 2. IssueCreditNote uses stored live key for a cs_live_* settlement even when Studio is in test mode.
+    StudioSettings::query()->first()->update([
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_live_secret_key' => 'sk_live_f06_stored',
+        'payments_stripe_test_secret_key' => 'sk_test_f06_active',
+    ]);
+    StudioSettings::forgetCurrent();
+
+    $liveInvoice = stripeCreditInvoice('pi_live_f06', 'cs_live_f06');
+    $fakeLiveRefund = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_live_f06_ok', 'object' => 'refund', 'amount' => 10_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeLiveRefund);
+
+    $liveNote = app(IssueCreditNote::class)($liveInvoice, 10_000, 'Live-Gutschrift im Testmodus', $admin, idempotencyKey: 'tok-f06-live-in-test');
+    expect($liveNote->stripe_refund_id)->toBe('re_live_f06_ok')
+        ->and($fakeLiveRefund->requests[0]['headers'])->toContain('Authorization: Bearer sk_live_f06_stored');
+
+    // 3. Externally refunded charge (charge_already_refunded) returns 422 (NOT 500) on Admin & API, and without_stripe_refund creates the receipt cleanly.
+    StudioSettings::query()->first()->update(['payments_stripe_mode' => 'test']);
+    StudioSettings::forgetCurrent();
+
+    $extInvoice = stripeCreditInvoice('pi_ext_refunded', 'cs_test_ext_refunded');
+    $fakeAlready = new FakeStripeHttpClient([
+        ['status' => 400, 'body' => ['error' => ['type' => 'invalid_request_error', 'code' => 'charge_already_refunded', 'message' => 'Charge has already been refunded.']]],
+        ['status' => 400, 'body' => ['error' => ['type' => 'invalid_request_error', 'code' => 'charge_already_refunded', 'message' => 'Charge has already been refunded.']]],
+    ]);
+    ApiRequestor::setHttpClient($fakeAlready);
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$extInvoice->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$extInvoice->public_id}/gutschrift", [
+            'amount' => 10_000,
+            'reason' => 'Bereits im Stripe-Dashboard erstattet',
+            'refund_token' => 'tok-f06-ext-admin',
+        ])
+        ->assertRedirect("/rechnungen/{$extInvoice->public_id}/gutschrift/neu")
+        ->assertSessionHasErrors('amount');
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$admin->createToken('f06-api', [Capability::ManageContracts->value])->plainTextToken;
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f06-ext-api-1')
+        ->postJson("/api/invoices/{$extInvoice->public_id}/credit-notes", [
+            'amount' => 10_000,
+            'reason' => 'Bereits im Stripe-Dashboard erstattet',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
+
+    // Explicit without_stripe_refund creates the accounting credit note without calling Stripe again.
+    $accountingNote = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f06-ext-api-skip')
+        ->postJson("/api/invoices/{$extInvoice->public_id}/credit-notes", [
+            'amount' => 10_000,
+            'reason' => 'Bereits im Stripe-Dashboard erstattet',
+            'without_stripe_refund' => true,
+        ])
+        ->assertCreated();
+
+    expect($accountingNote->json('data.amount'))->toBe(10_000)
+        ->and(CreditNote::query()->where('invoice_id', $extInvoice->id)->sole()->stripe_refund_id)->toBeNull();
 });

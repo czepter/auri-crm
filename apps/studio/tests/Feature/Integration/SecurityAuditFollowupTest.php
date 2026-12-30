@@ -1,7 +1,14 @@
 <?php
 
+use App\Crm\Enums\LeadOutcome;
+use App\Crm\Enums\LeadStage;
+use App\Crm\Enums\TaskAudience;
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Crm\Models\CrewAssignment;
+use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
+use App\Crm\Models\Task;
 use App\Engagement\Enums\InboundMessageState;
 use App\Engagement\Models\InboundMessage;
 use App\Enums\Capability;
@@ -290,4 +297,145 @@ it('marks unusable api tokens on the profile screen and refuses editing unusable
         ->assertRedirect('/profil/api-token');
 
     expect($downgradedOwnerToken->fresh()->scopes)->toBe([Capability::ManageLeads->value]);
+});
+
+it('F-02: enforces Contributor visibility across LeadStageController, /anfragen, week/conflicts, and projectless studio tasks in UI, API, and MCP', function () {
+    $admin = auditFollowupAdmin();
+    $contributor = staffMember(StaffRole::Contributor);
+
+    $date = '2027-08-14';
+    $crewedLeadCase = ClientCase::factory()->create(['name' => 'Eigene Anfrage']);
+    $crewedLeadShoot = Shoot::factory()->for($crewedLeadCase, 'case')->create(['date' => $date, 'is_primary' => true]);
+    Lead::factory()->for($crewedLeadCase, 'case')->create(['stage' => LeadStage::New->value]);
+    CrewAssignment::create(['shoot_id' => $crewedLeadShoot->id, 'user_id' => $contributor->id]);
+
+    $foreignLeadCase = ClientCase::factory()->create(['name' => 'Fremde Anfrage']);
+    Shoot::factory()->for($foreignLeadCase, 'case')->create(['date' => $date, 'is_primary' => true]);
+    Lead::factory()->for($foreignLeadCase, 'case')->create(['stage' => LeadStage::New->value]);
+
+    $foreignBookedCase = ClientCase::factory()->booked()->create(['name' => 'Fremdes Gebuchtes Projekt']);
+    $foreignBookedShoot = Shoot::factory()->for($foreignBookedCase, 'case')->create(['date' => $date, 'is_primary' => true]);
+    Lead::factory()->for($foreignBookedCase, 'case')->create(['stage' => LeadStage::Booked->value]);
+
+    $secretContact = Contact::factory()->create(['name' => 'Geheim Kontakt', 'phone' => '+49 170 99988877']);
+    $adminStudioTask = Task::factory()->create([
+        'case_id' => null,
+        'title' => 'Vertrauliche Admin-Aufgabe',
+        'audience' => TaskAudience::Internal,
+        'assignee_id' => $admin->id,
+        'contact_id' => $secretContact->id,
+        'send_channel' => 'whatsapp',
+    ]);
+    $unassignedStudioTask = Task::factory()->create([
+        'case_id' => null,
+        'title' => 'Unzugewiesene Studio-Aufgabe',
+        'audience' => TaskAudience::Internal,
+        'assignee_id' => null,
+    ]);
+    $ownStudioTask = Task::factory()->create([
+        'case_id' => null,
+        'title' => 'Eigene Contributor-Aufgabe',
+        'audience' => TaskAudience::Internal,
+        'assignee_id' => $contributor->id,
+    ]);
+
+    // 1. UI LeadStageController: foreign inquiry and foreign booked project MUST return 403, never cancel shoots.
+    $this->actingAs($contributor, 'staff')
+        ->post("/anfragen/{$foreignBookedCase->public_id}/schliessen", [
+            'outcome' => LeadOutcome::Lost->value,
+            'reason' => 'Unbefugt',
+        ])
+        ->assertForbidden();
+
+    expect($foreignBookedCase->fresh()->closed_at)->toBeNull()
+        ->and($foreignBookedShoot->fresh()->cancelled_at)->toBeNull();
+
+    $this->actingAs($contributor, 'staff')
+        ->post("/anfragen/{$foreignLeadCase->public_id}/stufe", ['stage' => LeadStage::Booked->value])
+        ->assertForbidden();
+
+    $this->actingAs($contributor, 'staff')
+        ->post("/anfragen/{$foreignLeadCase->public_id}/wieder-oeffnen")
+        ->assertForbidden();
+
+    // 2. UI /anfragen (OpenLeads): Contributor sees ONLY crewed inquiry, never foreign inquiries or foreign booked conflict names.
+    $boardProps = $this->actingAs($contributor, 'staff')
+        ->get('/anfragen?stand=alle')
+        ->assertOk()
+        ->viewData('page')['props'];
+    $boardJson = json_encode($boardProps, JSON_UNESCAPED_UNICODE);
+
+    expect(collect($boardProps['rows'])->pluck('id')->all())->toBe([$crewedLeadCase->public_id])
+        ->and($boardJson)->not->toContain('Fremde Anfrage')
+        ->and($boardJson)->not->toContain('Fremdes Gebuchtes Projekt');
+
+    // 3. UI LeadCaseController::show week/conflicts MUST NOT leak foreign booked projects.
+    $showProps = $this->actingAs($contributor, 'staff')
+        ->get("/anfragen/{$crewedLeadCase->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $showJson = json_encode(['week' => $showProps['week'], 'conflicts' => $showProps['conflicts']], JSON_UNESCAPED_UNICODE);
+
+    expect($showJson)->not->toContain('Fremdes Gebuchtes Projekt')
+        ->and($showJson)->not->toContain('Fremde Anfrage');
+
+    // 4. UI /aufgaben & TaskController: Contributor sees ONLY own studio task, cannot mutate/delete foreign studio tasks.
+    $tasksProps = $this->actingAs($contributor, 'staff')
+        ->get('/aufgaben')
+        ->assertOk()
+        ->viewData('page')['props'];
+    $tasksJson = json_encode($tasksProps, JSON_UNESCAPED_UNICODE);
+
+    expect($tasksJson)->toContain('Eigene Contributor-Aufgabe')
+        ->not->toContain('Vertrauliche Admin-Aufgabe')
+        ->not->toContain('Unzugewiesene Studio-Aufgabe')
+        ->not->toContain('+49 170 99988877');
+
+    $this->actingAs($contributor, 'staff')
+        ->delete("/aufgaben/{$adminStudioTask->public_id}")
+        ->assertForbidden();
+    $this->actingAs($contributor, 'staff')
+        ->patch("/aufgaben/{$adminStudioTask->public_id}", ['title' => 'Hacked'])
+        ->assertForbidden();
+    expect($adminStudioTask->fresh())->not->toBeNull();
+
+    // 5. API & MCP: foreign booked project close and foreign studio task list/delete MUST be 403 / omitted.
+    useSurface(Surface::API);
+    $contribBearer = $contributor->createToken('f02-contrib', [
+        Capability::ManageLeads->value,
+        Capability::ManageTasks->value,
+    ])->plainTextToken;
+
+    $this->withHeader('Authorization', 'Bearer '.$contribBearer)
+        ->withHeader('Idempotency-Key', 'f02-close-foreign')
+        ->postJson("/api/cases/{$foreignBookedCase->public_id}/lead/lost", [
+            'outcome' => LeadOutcome::Lost->value,
+            'reason' => 'Unbefugt API',
+        ])
+        ->assertForbidden();
+
+    expect($foreignBookedCase->fresh()->closed_at)->toBeNull()
+        ->and($foreignBookedShoot->fresh()->cancelled_at)->toBeNull();
+
+    auditFollowupBearer($contribBearer);
+    CrmServer::tool(auditFollowupMcpTool('close_lead'), [
+        'case' => $foreignBookedCase->public_id,
+        'outcome' => LeadOutcome::Lost->value,
+        'reason' => 'Unbefugt MCP',
+    ])->assertHasErrors()->assertSee('403');
+
+    Auth::forgetGuards();
+    $apiTasks = $this->withHeader('Authorization', 'Bearer '.$contribBearer)
+        ->getJson('/api/tasks')
+        ->assertOk()
+        ->json('data');
+
+    expect(collect($apiTasks)->pluck('id')->all())->toBe([$ownStudioTask->public_id]);
+
+    $this->withHeader('Authorization', 'Bearer '.$contribBearer)
+        ->withHeader('Idempotency-Key', 'f02-del-foreign-task')
+        ->deleteJson("/api/tasks/{$adminStudioTask->public_id}")
+        ->assertForbidden();
+
+    expect($adminStudioTask->fresh())->not->toBeNull();
 });

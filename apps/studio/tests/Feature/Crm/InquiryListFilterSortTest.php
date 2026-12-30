@@ -116,15 +116,20 @@ it('filters by tab (du_bist_dran, kunde_ist_dran, gebucht, alle), returns exact 
     expect($default['view'])->toBe('liste');
 });
 
-it('N-2: scopes booked projects on /anfragen?stand=gebucht and stand=alle to visibleTo for Contributor', function () {
+it('N-2: scopes booked projects and open leads on /anfragen to visibleTo for Contributor', function () {
     $contributor = staffMember(StaffRole::Contributor);
 
     $crewedBooked = seededLead('Eigener gebuchter Auftrag', LeadStage::Booked, daysAgo: 5, shootDate: '2027-09-01', booked: true);
     $otherBooked = seededLead('Fremder gebuchter Auftrag', LeadStage::Booked, daysAgo: 8, shootDate: '2027-09-02', booked: true);
-    $openLead = seededLead('Offene Anfrage', LeadStage::New, daysAgo: 3, shootDate: '2027-09-03');
+    $crewedOpenLead = seededLead('Eigene offene Anfrage', LeadStage::New, daysAgo: 3, shootDate: '2027-09-03');
+    $otherOpenLead = seededLead('Fremde offene Anfrage', LeadStage::New, daysAgo: 4, shootDate: '2027-09-04');
 
     CrewAssignment::create([
         'shoot_id' => $crewedBooked->case->primaryShoot->id,
+        'user_id' => $contributor->id,
+    ]);
+    CrewAssignment::create([
+        'shoot_id' => $crewedOpenLead->case->primaryShoot->id,
         'user_id' => $contributor->id,
     ]);
 
@@ -143,6 +148,6 @@ it('N-2: scopes booked projects on /anfragen?stand=gebucht and stand=alle to vis
         ->viewData('page')['props'];
 
     expect(collect($allProps['rows'])->pluck('id')->all())
-        ->toContain($crewedBooked->case->public_id, $openLead->case->public_id)
-        ->not->toContain($otherBooked->case->public_id);
+        ->toContain($crewedBooked->case->public_id, $crewedOpenLead->case->public_id)
+        ->not->toContain($otherBooked->case->public_id, $otherOpenLead->case->public_id);
 });

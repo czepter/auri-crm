@@ -1,11 +1,14 @@
 <?php
 
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -124,4 +127,35 @@ it('caches an image variant in the media area', function () {
 
     Storage::disk('media')->assertExists('variants/400/webp/galleries/g1/a.jpg.webp');
     Storage::disk('documents')->assertMissing('variants/400/webp/galleries/g1/a.jpg.webp');
+});
+
+it('F-08: sends Cache-Control private for client-exclusive gallery set images', function () {
+    Storage::fake('media');
+    Storage::disk('media')->put('galleries/priv/secret.jpg', fakeOriginalBytes());
+
+    $contact = Contact::factory()->create();
+    $case = ClientCase::factory()->booked()->create(['portal_visible' => true]);
+    $case->contacts()->attach($contact->id, ['public_id' => Str::lower(Str::random(24)), 'role' => 'primary']);
+
+    $gallery = Gallery::factory()->create(['case_id' => $case->id]);
+    $set = GallerySet::where('gallery_id', $gallery->id)->firstOrFail();
+    $set->update(['access' => GallerySet::INTERNAL]);
+    Asset::factory()->create([
+        'gallery_id' => $gallery->id,
+        'gallery_set_id' => $set->id,
+        'key' => 'galleries/priv/secret.jpg',
+        'filename' => 'secret.jpg',
+        'width' => 200,
+        'height' => 100,
+    ]);
+    $version = $gallery->fresh()->publish();
+
+    useSurface(Surface::PORTAL);
+    $response = $this->actingAs($contact, 'portal')
+        ->get("/galerie-bilder/{$version->public_id}/galleries/priv/secret.jpg?w=400&fmt=webp")
+        ->assertOk();
+
+    $cacheControl = strtolower((string) $response->headers->get('Cache-Control'));
+    expect($cacheControl)->toContain('private')
+        ->not->toContain('public');
 });

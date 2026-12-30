@@ -219,3 +219,20 @@ it('(c) comments require a name when gate is on (plus email confirmation) and wh
 
     expect(AssetComment::query()->where('author_name', 'Oma Hilde')->exists())->toBeTrue();
 });
+
+it('F-07: rolls back 2026_12_28_230000_update_gallery_guest_engagement_columns cleanly when gallery_guests.name is NULL', function () {
+    $gallery = poGateGallery(true);
+    $guest = GalleryGuest::create([
+        'gallery_id' => $gallery->id,
+        'email' => 'ohne-name@example.test',
+        'name' => null,
+        'identifier' => 'f07-guest-1',
+        'confirmed_at' => now(),
+    ]);
+
+    $migration = require database_path('migrations/2026_12_28_230000_update_gallery_guest_engagement_columns.php');
+    $migration->down();
+    $migration->up();
+
+    expect($guest->fresh()->name)->toBe('');
+});

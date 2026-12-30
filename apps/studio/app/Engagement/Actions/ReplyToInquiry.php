@@ -141,8 +141,24 @@ class ReplyToInquiry
                 }
 
                 $thread = $locked->visibleActiveThread()
-                    ?? $locked->threads()->visible()->reorder('id', 'desc')->first()
-                    ?? $locked->latestThread()->first();
+                    ?? $locked->activeThread()->first();
+
+                if ($sendToken !== null) {
+                    $activeLatest = $locked->activeThread()->first();
+
+                    if ($activeLatest !== null && $activeLatest->id !== $thread?->id) {
+                        $hasMatchingIncomplete = Message::query()
+                            ->where('thread_id', $activeLatest->id)
+                            ->whereNotNull('author_id')
+                            ->whereIn('delivery_state', ['sending', 'failed'])
+                            ->whereJsonContains('send_tokens', $sendToken)
+                            ->exists();
+
+                        if ($hasMatchingIncomplete) {
+                            $thread = $activeLatest;
+                        }
+                    }
+                }
 
                 $incomplete = ($sendToken !== null && $thread !== null)
                     ? Message::query()

@@ -396,7 +396,10 @@ class ClientCase extends Model
             ['id' => 'max'],
             fn (Builder $query) => $query->whereHas(
                 'participants',
-                fn (Builder $participants) => $participants->whereNotNull('contact_id')->active(),
+                fn (Builder $participants) => $participants
+                    ->whereNotNull('contact_id')
+                    ->active()
+                    ->whereHas('contact', fn (Builder $contact) => $contact->whereNull('dsgvo_erased_at')),
             ),
         );
     }
@@ -407,7 +410,10 @@ class ClientCase extends Model
             ->visible()
             ->whereHas(
                 'participants',
-                fn (Builder $participants) => $participants->whereNotNull('contact_id')->active(),
+                fn (Builder $participants) => $participants
+                    ->whereNotNull('contact_id')
+                    ->active()
+                    ->whereHas('contact', fn (Builder $contact) => $contact->whereNull('dsgvo_erased_at')),
             )
             ->reorder('id', 'desc')
             ->first();
