@@ -10,11 +10,13 @@ use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Data\CreditNoteRowData;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Notifications\CreditNoteSent;
 use App\Payments\Support\MergeDataSnapshot;
@@ -377,4 +379,69 @@ it('T-F10: preserves the original invoice snapshot recipient on new credit notes
     $noSnapHtml = app(RenderInvoicePdf::class)->forCreditNote($noSnapNote->fresh(['invoice.case', 'invoice.contact']));
     expect($noSnapHtml)->toContain('[gelöscht]')
         ->and($noSnapHtml)->not->toContain('Zweiter Kontakt');
+});
+
+it('L-01: computes creditNoteDrafts amount on /rechnungen using discounted position grosses and single-item rule', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'Entwurf Kunde', 'email' => 'entwurf@example.test']);
+
+    $invoice = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900],
+            ['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 1900],
+        ],
+        dueOn: '2026-12-31',
+        attributes: [
+            'discount_type' => DiscountType::Percentage->value,
+            'discount_value' => 1000,
+        ],
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($invoice->installments()->sole(), SettledVia::Transfer, '2026-12-20', null);
+
+    CreditNoteDraft::create([
+        'invoice_id' => $invoice->id,
+        'created_by' => $admin->id,
+        'payload' => ['taken' => [false, true], 'reason' => 'Album'],
+    ]);
+
+    // Single-position invoice with stale taken: [false] must still report full position gross.
+    $single = creditableInstallment()->invoice->fresh(['installments', 'items']);
+    CreditNoteDraft::create([
+        'invoice_id' => $single->id,
+        'created_by' => $admin->id,
+        'payload' => ['taken' => [false], 'reason' => 'Stale'],
+    ]);
+
+    $props = $this->actingAs($admin, 'staff')
+        ->get('/rechnungen')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $drafts = collect($props['creditNoteDrafts'])->keyBy('invoiceId');
+    expect($drafts[$invoice->public_id]['amount'])->toBe(53_550)
+        ->and($drafts[$single->public_id]['amount'])->toBe(50_000);
+});
+
+it('L-03: exposes the frozen original invoice recipient in CreditNoteRowData after DSGVO erasure', function () {
+    Storage::fake('documents');
+    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 cn-row');
+
+    $admin = staffMember(StaffRole::Admin);
+    $installment = creditableInstallment();
+    $invoice = $installment->invoice->fresh(['contact', 'case']);
+    $original = $invoice->contact;
+    $original->forceFill(['name' => 'Max API Original'])->save();
+
+    RenderInvoiceJob::dispatchSync($invoice->fresh());
+    $invoice->refresh();
+
+    app(EraseContactDsgvo::class)($original->fresh(), $admin);
+    $note = app(IssueCreditNote::class)($invoice->fresh(), 5_000, 'Nachlass', $admin);
+
+    $row = CreditNoteRowData::fromModel($note->fresh(['invoice.case', 'invoice.contact', 'stripeRefundSkippedBy']));
+    expect($row->contact)->toBe('Max API Original');
 });

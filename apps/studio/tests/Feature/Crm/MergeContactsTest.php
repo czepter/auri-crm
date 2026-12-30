@@ -549,3 +549,49 @@ it('N-02: rewrites download_events.requester_identifier on merge so DSGVO export
     expect($erasedEvent->requester_identifier)->toBe('[gelöscht]')
         ->and($erasedEvent->ip)->toBeNull();
 });
+
+it('L-02: never orphans guest rows or download IPs when merging into a survivor without email', function () {
+    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $survivor = Contact::factory()->create(['email' => null]);
+    $duplicate = Contact::factory()->create(['email' => 'dup-orphan@example.test']);
+    $partner = Contact::factory()->create(['email' => 'partner-keep@example.test']);
+
+    $case = ClientCase::factory()->create();
+    $case->attachContact($survivor, CaseContactRole::Primary);
+    $case->attachContact($partner, CaseContactRole::Partner);
+
+    $gallery = Gallery::factory()->for($case, 'case')->create();
+    $version = GalleryVersion::factory()->for($gallery)->create();
+    $build = ZipBuild::factory()->for($version)->create();
+
+    $dupGuest = GalleryGuest::create([
+        'gallery_id' => $gallery->id,
+        'email' => 'dup-orphan@example.test',
+        'identifier' => GalleryGuest::identifierFor($gallery, 'dup-orphan@example.test'),
+        'name' => 'Verwaister Gast',
+    ]);
+    GalleryPrereleaseSignup::create([
+        'gallery_id' => $gallery->id,
+        'email' => 'dup-orphan@example.test',
+    ]);
+    $event = DownloadEvent::factory()->for($version)->for($build)->create([
+        'requester_identifier' => $dupGuest->identifier,
+        'ip' => '203.0.113.55',
+    ]);
+
+    app(MergeContacts::class)($survivor, $duplicate, ['email' => 'survivor'], $staff);
+
+    expect($survivor->fresh()->email)->toBeNull()
+        ->and(GalleryGuest::query()->where('email', 'dup-orphan@example.test')->exists())->toBeFalse()
+        ->and(GalleryPrereleaseSignup::query()->where('email', 'dup-orphan@example.test')->exists())->toBeFalse();
+
+    $exported = app(ExportContactDsgvoData::class)($survivor->fresh());
+    expect(collect($exported['download_events'])->pluck('id')->all())->toContain($event->public_id)
+        ->and(collect($exported['download_events'])->firstWhere('id', $event->public_id)['ip'])->toBe('203.0.113.55');
+
+    app(EraseContactDsgvo::class)($survivor->fresh(), $staff);
+
+    $erasedEvent = $event->fresh();
+    expect($erasedEvent->requester_identifier)->toBe('[gelöscht]')
+        ->and($erasedEvent->ip)->toBeNull();
+});

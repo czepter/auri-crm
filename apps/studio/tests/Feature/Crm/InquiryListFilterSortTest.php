@@ -237,3 +237,83 @@ it('T-F11: counts only studio-owes-reply inquiries as Wartet auf Antwort across 
         ->and($answeredDetail['lead']['waitingForReply'])->toBeFalse()
         ->and($acceptedDetail['lead']['waitingForReply'])->toBeFalse();
 });
+
+it('M-02: aligns Wartet auf Antwort thread selection across list, KPI and detail, keeps failed partial deliveries unanswered, and sets followUp step for wartet leads', function () {
+    // 1. Two threads created in the same second: older non-participant thread has staff reply,
+    // newer active-participant thread has client reply -> both list/KPI and detail MUST agree (waitingForReply = true).
+    $this->travelTo('2026-12-30 10:00:00');
+    $twoThreadLead = seededLead('Zwei Threads', LeadStage::Contacted, daysAgo: 2, shootDate: '2027-07-01');
+    $contact = $twoThreadLead->case->contacts()->first();
+
+    $oldThread = Thread::create(['case_id' => $twoThreadLead->case_id, 'subject' => 'Alt']);
+    Message::forceCreate([
+        'thread_id' => $oldThread->id,
+        'author_id' => $this->staff->id,
+        'contact_id' => null,
+        'body' => 'Alte Studio-Antwort',
+        'delivery_state' => 'sent',
+    ]);
+
+    $activeThread = Thread::create(['case_id' => $twoThreadLead->case_id, 'subject' => 'Aktiv']);
+    $activeThread->participants()->create(['contact_id' => $contact->id]);
+    Message::forceCreate([
+        'thread_id' => $activeThread->id,
+        'author_id' => null,
+        'contact_id' => $contact->id,
+        'body' => 'Neue Kundenrückfrage',
+    ]);
+
+    // 2. Failed partial staff reply (delivery_state = 'failed') -> studio still owes completion (waitingForReply = true).
+    $failedLead = seededLead('Teilversand Offen', LeadStage::Contacted, daysAgo: 3, shootDate: '2027-07-02');
+    $failedThread = Thread::create(['case_id' => $failedLead->case_id, 'subject' => 'Teilversand']);
+    $failedThread->participants()->create(['contact_id' => $failedLead->case->contacts()->first()->id]);
+    Message::forceCreate([
+        'thread_id' => $failedThread->id,
+        'author_id' => $this->staff->id,
+        'contact_id' => null,
+        'body' => 'Antwort teilweise fehlgeschlagen',
+        'delivery_state' => 'failed',
+    ]);
+
+    // 3. Answered lead (sent, with shoot date, no draft quote) -> wartet group, step = 'followUp' (never 'reply').
+    $answeredLead = seededLead('Antwort Raus', LeadStage::Contacted, daysAgo: 1, shootDate: '2027-07-03');
+    $answeredThread = Thread::create(['case_id' => $answeredLead->case_id, 'subject' => 'Beantwortet']);
+    $answeredThread->participants()->create(['contact_id' => $answeredLead->case->contacts()->first()->id]);
+    Message::forceCreate([
+        'thread_id' => $answeredThread->id,
+        'author_id' => $this->staff->id,
+        'contact_id' => null,
+        'body' => 'Alles geklärt',
+        'delivery_state' => 'sent',
+    ]);
+
+    $board = $this->actingAs($this->staff, 'staff')
+        ->get('/anfragen?stand=du_bist_dran')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $unansweredIds = collect(collect($board['groups'])->firstWhere('key', 'unbeantwortet')['rows'])->pluck('id')->all();
+    $wartetQueue = collect(collect($board['queue'])->firstWhere('key', 'wartet')['rows']);
+
+    expect($board['waitingForReplyCount'])->toBe(2)
+        ->and($unansweredIds)->toContain($twoThreadLead->case->public_id, $failedLead->case->public_id)
+        ->and($unansweredIds)->not->toContain($answeredLead->case->public_id)
+        ->and($wartetQueue->firstWhere('id', $answeredLead->case->public_id)['step'])->toBe('followUp');
+
+    $twoThreadDetail = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$twoThreadLead->case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $failedDetail = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$failedLead->case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $answeredDetail = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$answeredLead->case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($twoThreadDetail['lead']['waitingForReply'])->toBeTrue()
+        ->and($failedDetail['lead']['waitingForReply'])->toBeTrue()
+        ->and($answeredDetail['lead']['waitingForReply'])->toBeFalse();
+});
