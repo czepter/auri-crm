@@ -423,7 +423,7 @@ it('L-01: computes creditNoteDrafts amount on /rechnungen using discounted posit
 
     $drafts = collect($props['creditNoteDrafts'])->keyBy('invoiceId');
     expect($drafts[$invoice->public_id]['amount'])->toBe(53_550)
-        ->and($drafts[$single->public_id]['amount'])->toBe(50_000);
+        ->and($drafts[$single->public_id]['amount'])->toBe($single->amount());
 });
 
 it('L-03: exposes the frozen original invoice recipient in CreditNoteRowData after DSGVO erasure', function () {

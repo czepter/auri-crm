@@ -7,9 +7,11 @@ use App\Crm\Data\LeadCardData;
 use App\Crm\Data\LeadQueueRowData;
 use App\Crm\Enums\StageAnchor;
 use App\Crm\Enums\StagePipeline;
+use App\Crm\Models\ClientCase;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Stage;
 use App\Crm\Support\CrmVocabulary;
+use App\Engagement\Models\Thread;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
@@ -132,6 +134,7 @@ class OpenLeads
             $this->group($lead) === 'angenommen' => 'book',
             $this->group($lead) === 'angebot' => 'followUp',
             $lead->case->currentQuote?->status->value === 'draft' => 'sendQuote',
+            $this->group($lead) === 'wartet' => 'followUp',
             default => 'reply',
         };
     }
@@ -181,9 +184,7 @@ class OpenLeads
             }
         }
 
-        $thread = $lead->case->relationLoaded('threads')
-            ? $lead->case->threads->first()
-            : $lead->case->visibleActiveThread();
+        $thread = $this->resolveReplyThread($lead->case);
 
         if ($thread !== null) {
             $latest = $thread->relationLoaded('latestMessage')
@@ -191,11 +192,28 @@ class OpenLeads
                 : $thread->latestMessage()->first();
 
             if ($latest !== null) {
-                return $latest->contact_id !== null;
+                return $latest->contact_id !== null || $latest->delivery_state === 'failed';
             }
         }
 
         return $stage === null || $stage->anchor === StageAnchor::Entry;
+    }
+
+    /**
+     * Same deterministic thread choice across /anfragen (eager-loaded) and
+     * /anfragen/{case}: newest visible thread with an active non-erased
+     * participant, else newest visible thread by id.
+     */
+    private function resolveReplyThread(ClientCase $case): ?Thread
+    {
+        if ($case->relationLoaded('threads')) {
+            return $case->threads->first(
+                fn (Thread $thread) => $thread->relationLoaded('participants') && $thread->participants->isNotEmpty(),
+            ) ?? $case->threads->first();
+        }
+
+        return $case->visibleActiveThread()
+            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
     }
 
     private function group(Lead $lead): string
@@ -232,7 +250,16 @@ class OpenLeads
                 'case.shoots',
                 'case.primaryShoot',
                 'case.currentQuote',
-                'case.threads' => fn ($q) => $q->visible()->orderBy('id')->with('latestMessage'),
+                'case.threads' => fn ($q) => $q
+                    ->visible()
+                    ->reorder('id', 'desc')
+                    ->with([
+                        'latestMessage',
+                        'participants' => fn ($p) => $p
+                            ->whereNotNull('contact_id')
+                            ->active()
+                            ->whereHas('contact', fn ($c) => $c->whereNull('dsgvo_erased_at')),
+                    ]),
             ])
             ->orderBy('stage_entered_at')
             ->orderBy('captured_at')

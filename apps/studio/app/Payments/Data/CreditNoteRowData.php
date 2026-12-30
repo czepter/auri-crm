@@ -4,6 +4,7 @@ namespace App\Payments\Data;
 
 use App\Models\StudioSettings;
 use App\Payments\Models\CreditNote;
+use App\Payments\Support\InvoiceMergeData;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -43,7 +44,7 @@ class CreditNoteRowData extends Data
             invoiceNumber: $note->invoice->number,
             projectId: $note->invoice->case?->public_id,
             projectName: $note->invoice->case?->name,
-            contact: $note->invoice->contact?->name,
+            contact: InvoiceMergeData::storedRecipient($note->invoice)['name'] ?? $note->invoice->contact?->name,
             hasDocument: ! $note->isImported() || $note->pdf_path !== null || $note->hasFile(),
             imported: $note->isImported(),
             fileName: $note->file_name,

@@ -129,16 +129,22 @@ class InvoiceController extends Controller
 
         $creditNoteDrafts = CreditNoteDraft::query()
             ->whereIn('invoice_id', $invoices->modelKeys())
-            ->with(['invoice.items.installment'])
+            ->with(['invoice.items.installment', 'invoice.installments.plan'])
             ->latest('updated_at')
             ->get()
-            ->map(fn (CreditNoteDraft $draft) => [
-                'invoiceId' => $draft->invoice->public_id,
-                'updatedOn' => $draft->updated_at->toDateString(),
-                'amount' => $draft->invoice->items->map(fn (InvoiceItem $item, int $index) => ($draft->payload['taken'][$index] ?? true)
-                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported(), $draft->invoice)->gross)
-                    : 0)->sum(),
-            ]);
+            ->map(function (CreditNoteDraft $draft): array {
+                $grosses = InvoiceDetailData::itemGrosses($draft->invoice);
+                $singleItem = count($grosses) === 1;
+
+                return [
+                    'invoiceId' => $draft->invoice->public_id,
+                    'updatedOn' => $draft->updated_at->toDateString(),
+                    'amount' => collect($grosses)->reduce(
+                        fn (int $sum, int $gross, int $index) => $sum + ($singleItem || ($draft->payload['taken'][$index] ?? true) ? $gross : 0),
+                        0,
+                    ),
+                ];
+            });
 
         $legacySent = ReadInvoiceReminders::legacySentMap($invoices);
 

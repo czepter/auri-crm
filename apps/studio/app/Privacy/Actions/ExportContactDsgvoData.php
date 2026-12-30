@@ -371,8 +371,8 @@ class ExportContactDsgvoData
                     'created_at' => $asset->created_at?->toIso8601String(),
                 ])->all(),
             'download_events' => DownloadEvent::query()
-                ->where(function ($q) use ($guestMatches) {
-                    $q->whereRaw('false');
+                ->where(function ($q) use ($contact, $guestMatches) {
+                    $q->where('requester_identifier', 'client-'.$contact->id);
                     foreach ($guestMatches as [$versionIds, $identifier]) {
                         $q->orWhere(fn ($dq) => $dq
                             ->whereIn('gallery_version_id', $versionIds)

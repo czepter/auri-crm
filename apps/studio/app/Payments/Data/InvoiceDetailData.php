@@ -173,8 +173,9 @@ class InvoiceDetailData extends Data
      *
      * @return list<int>
      */
-    private static function itemGrosses(Invoice $invoice, InvoiceFigures $figures): array
+    public static function itemGrosses(Invoice $invoice, ?InvoiceFigures $figures = null): array
     {
+        $figures ??= InvoiceFigures::forInvoice($invoice);
         $items = $invoice->items->values();
         $grosses = [];
         $pickedTotal = 0;

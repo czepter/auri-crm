@@ -638,6 +638,20 @@ class EraseContactDsgvo
 
     private function purgeGuestGalleryActivity(Contact $contact): void
     {
+        $clientIdentifier = 'client-'.$contact->id;
+
+        AssetComment::query()
+            ->where('guest_identifier', $clientIdentifier)
+            ->delete();
+
+        AssetFavorite::query()
+            ->where('guest_identifier', $clientIdentifier)
+            ->delete();
+
+        DownloadEvent::query()
+            ->where('requester_identifier', $clientIdentifier)
+            ->update(['requester_identifier' => '[gelöscht]', 'ip' => null]);
+
         if (! filled($contact->email)) {
             return;
         }

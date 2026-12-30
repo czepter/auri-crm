@@ -199,13 +199,8 @@ class MergeContacts
      */
     private function moveSignups(array $held, ?string $surviving, Contact $survivor): void
     {
-        if ($surviving === null) {
-            return;
-        }
-
         $tenantId = config('tenancy.tenant_id');
         $normalize = fn (string $email) => mb_strtolower(trim($email));
-        $target = $normalize($surviving);
         $signups = fn () => DB::table('gallery_prerelease_signups')->where('tenant_id', $tenantId);
         $caseGalleries = DB::table('galleries')
             ->join('case_contacts', 'case_contacts.case_id', '=', 'galleries.case_id')
@@ -213,6 +208,45 @@ class MergeContacts
             ->where('case_contacts.contact_id', $survivor->id)
             ->distinct()
             ->get(['galleries.id', 'galleries.public_id']);
+
+        if ($surviving === null) {
+            $clientIdentifier = 'client-'.$survivor->id;
+
+            foreach (collect($held)->filter()->map($normalize)->unique() as $address) {
+                $signups()->where('email', $address)->delete();
+
+                DB::table('gallery_email_verifications')
+                    ->where('tenant_id', $tenantId)
+                    ->whereRaw('lower(trim(email)) = ?', [$address])
+                    ->delete();
+
+                $oldGuests = DB::table('gallery_guests')
+                    ->where('tenant_id', $tenantId)
+                    ->whereRaw('lower(trim(email)) = ?', [$address])
+                    ->get(['id', 'gallery_id', 'identifier']);
+
+                $rewrittenGalleries = [];
+
+                foreach ($oldGuests as $oldGuest) {
+                    $rewrittenGalleries[$oldGuest->gallery_id] = true;
+                    $this->rekeyGuestRowsToClient($tenantId, $oldGuest->identifier, $clientIdentifier, $survivor->id);
+                    DB::table('gallery_guests')->where('id', $oldGuest->id)->delete();
+                }
+
+                foreach ($caseGalleries as $gallery) {
+                    if (isset($rewrittenGalleries[$gallery->id])) {
+                        continue;
+                    }
+
+                    $oldIdentifier = hash_hmac('sha256', $address, (string) $gallery->public_id);
+                    $this->rekeyGuestRowsToClient($tenantId, $oldIdentifier, $clientIdentifier, $survivor->id);
+                }
+            }
+
+            return;
+        }
+
+        $target = $normalize($surviving);
 
         foreach (collect($held)->filter()->map($normalize)->unique()->reject($target) as $address) {
             $signups()->where('email', $address)
@@ -321,6 +355,34 @@ class MergeContacts
                     ->update(['requester_identifier' => $newIdentifier]);
             }
         }
+    }
+
+    private function rekeyGuestRowsToClient(string $tenantId, string $oldIdentifier, string $clientIdentifier, int $survivorId): void
+    {
+        DB::table('asset_comments')
+            ->where('tenant_id', $tenantId)
+            ->where('guest_identifier', $oldIdentifier)
+            ->update(['contact_id' => $survivorId, 'guest_identifier' => $clientIdentifier]);
+
+        DB::table('asset_favorites')
+            ->where('tenant_id', $tenantId)
+            ->where('guest_identifier', $oldIdentifier)
+            ->whereExists(fn ($kept) => $kept->from('asset_favorites as kept')
+                ->where('kept.tenant_id', $tenantId)
+                ->where(fn ($q) => $q->where('kept.guest_identifier', $clientIdentifier)->orWhere('kept.contact_id', $survivorId))
+                ->whereColumn('kept.gallery_version_id', 'asset_favorites.gallery_version_id')
+                ->whereColumn('kept.asset_key', 'asset_favorites.asset_key'))
+            ->delete();
+
+        DB::table('asset_favorites')
+            ->where('tenant_id', $tenantId)
+            ->where('guest_identifier', $oldIdentifier)
+            ->update(['contact_id' => $survivorId, 'guest_identifier' => $clientIdentifier]);
+
+        DB::table('download_events')
+            ->where('tenant_id', $tenantId)
+            ->where('requester_identifier', $oldIdentifier)
+            ->update(['requester_identifier' => $clientIdentifier]);
     }
 
     /** A client's heart is keyed by 'client-<contact id>' (Portal GalleryController::heartMark), unique per picture. */
