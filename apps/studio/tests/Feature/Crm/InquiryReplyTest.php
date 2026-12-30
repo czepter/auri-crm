@@ -19,14 +19,19 @@ use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Support\CrmVocabulary;
 use App\Documents\Actions\SeedStarterTemplates;
+use App\Engagement\Actions\AttachThreadToCase;
+use App\Engagement\Actions\IngestInboundMessage;
 use App\Engagement\Actions\PostMessage;
 use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Actions\StartThread;
 use App\Engagement\Data\MessageData;
+use App\Engagement\Enums\InboundMessageState;
+use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\MessageDelivery;
 use App\Engagement\Models\Thread;
 use App\Engagement\Notifications\StaffReplyPosted;
+use App\Engagement\Support\InboundAddress;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Enums\WorkflowEventType;
@@ -2571,4 +2576,218 @@ it('D-2 / B-3 / D-4: handles partial-retry banner flag, contact email PATCH with
         ->all();
 
     expect($bodies)->toBe(['Erste echte Nachricht', 'Zweite echte Nachricht']);
+});
+
+it('D-3: overwrites crash-2 unsent thread subject when resuming tok-1 that crashed mid-delivery after c1 succeeded', function () {
+    [$case, , $c1] = openInquiry(email: 'd3-c1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'd3-c2@example.test']);
+    $case->attachContact($c2, CaseContactRole::Partner);
+
+    $stage = 0;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$stage, $c2) {
+            if ($stage === 0 && $contact->id === $c2->id) {
+                $stage = 1;
+                Fiber::suspend(); // Crash 1 after c1 delivered, before c2.
+            }
+            if ($stage === 1) {
+                $stage = 2;
+                Fiber::suspend(); // Crash 2 before first delivery.
+            }
+        });
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'GESENDETER BETREFF 1',
+        'Text von Versuch 1',
+        'd3-tok-1',
+    )))->start();
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'GEHEIMER UNVERSENDETER BETREFF 2',
+        'Nie gesendeter Entwurf',
+        'd3-tok-2',
+    )))->start();
+
+    expect($case->latestThread()->firstOrFail()->subject)->toBe('GEHEIMER UNVERSENDETER BETREFF 2');
+
+    // Resume tok-1: finishes c2 and MUST replace thread.subject with 'GESENDETER BETREFF 1'.
+    app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'GESENDETER BETREFF 1',
+        'Text von Versuch 1',
+        'd3-tok-1',
+    );
+
+    $thread = $case->latestThread()->firstOrFail();
+    $dsgvo = json_encode((new ExportContactDsgvoData)($c1), JSON_UNESCAPED_UNICODE);
+
+    expect($thread->subject)->toBe('GESENDETER BETREFF 1')
+        ->and($dsgvo)->toContain('GESENDETER BETREFF 1')
+        ->and($dsgvo)->not->toContain('GEHEIMER UNVERSENDETER BETREFF 2');
+});
+
+it('B-1: blocks InboxController attach/close/file (Studio, API, MCP) and IngestInboundMessage from reactivating an unsent-only thread', function () {
+    [$case, , $contact] = openInquiry(email: 'b1-client@example.test');
+    $otherCase = openInquiry(email: 'b1-other@example.test')[0];
+
+    $mock = $this->mock(NotificationService::class);
+    $mock->shouldReceive('sendNow')->andReturnUsing(fn () => Fiber::suspend());
+    $mock->shouldReceive('send')->zeroOrMoreTimes();
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'UNVERSENDETER ATTACH BETREFF',
+        'Nie gesendet',
+        'b1-crash-tok',
+    )))->start();
+
+    $unsentThread = $case->latestThread()->firstOrFail();
+    $unfiledUnsent = Thread::factory()->create(['case_id' => null, 'subject' => 'UNVERSENDETER UNFILED FILE BETREFF']);
+    $unfiledMsg = $unfiledUnsent->messages()->create(['author_id' => $this->staff->id, 'subject' => 'UNVERSENDETER UNFILED FILE BETREFF', 'body' => 'Nie gesendet']);
+    $unfiledMsg->forceFill(['delivery_state' => 'sending'])->save();
+
+    $inbound = InboundMessage::query()->create([
+        'from_address' => $contact->email,
+        'to_address' => 'catchall@inbound.localhost',
+        'subject' => 'Kundenantwort',
+        'body' => 'Ich wollte noch etwas fragen.',
+        'state' => InboundMessageState::Triage,
+        'reason' => 'catch_all',
+    ]);
+
+    // 1. Studio InboxController::attach, close, file must all 404.
+    $this->actingAs($this->staff, 'staff')
+        ->post("/posteingang/{$inbound->public_id}/zuordnen", ['thread' => $unsentThread->public_id])
+        ->assertNotFound();
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/posteingang/unterhaltung/{$unsentThread->public_id}/erledigt")
+        ->assertNotFound();
+
+    $this->actingAs($this->staff, 'staff')
+        ->post("/posteingang/unterhaltung/{$unfiledUnsent->public_id}/zuordnen", ['project' => $otherCase->public_id])
+        ->assertNotFound();
+
+    // 2. API InboxController::attach, close, file and MCP attach_inbound_mail must all 404 / error.
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('b1-api', [Capability::ManageMessages->value])->plainTextToken;
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'b1-api-attach')
+        ->postJson("/api/inbox/messages/{$inbound->public_id}/attach", ['thread' => $unsentThread->public_id])
+        ->assertNotFound();
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'b1-api-close')
+        ->postJson("/api/inbox/threads/{$unsentThread->public_id}/close")
+        ->assertNotFound();
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'b1-api-file')
+        ->postJson("/api/inbox/threads/{$unfiledUnsent->public_id}/file", ['case' => $otherCase->public_id])
+        ->assertNotFound();
+
+    request()->headers->set('Authorization', $bearer);
+    $mcpAttach = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'attach_inbound_mail'));
+    $mcpRes = app()->call([$mcpAttach, 'handle'], ['request' => new McpRequest([
+        'message' => $inbound->public_id,
+        'thread' => $unsentThread->public_id,
+    ])]);
+    expect($mcpRes->isError())->toBeTrue();
+
+    // 3. IngestInboundMessage to the unsent-only thread's reply-to address must triage as unknown_thread, never reactivating it.
+    $secret = 'b1-inbound-secret';
+    StudioSettings::query()->first()->forceFill(['inbound_secret' => $secret])->save();
+    StudioSettings::forgetCurrent();
+    config()->set('services.inbound.domain', 'inbound.localhost');
+
+    $replyTo = InboundAddress::forThread($unsentThread, $secret);
+    $ingested = app(IngestInboundMessage::class)([
+        'message_id' => '<b1-ingest@example.test>',
+        'from' => $contact->email,
+        'to' => $replyTo,
+        'subject' => 'Re: Test',
+        'body' => 'Direkt an Antwortadresse',
+        'dmarc' => 'pass',
+    ]);
+
+    expect($ingested)->not->toBeNull()
+        ->and($ingested->state)->toBe(InboundMessageState::Triage)
+        ->and($ingested->reason)->toBe('unknown_thread')
+        ->and($unsentThread->fresh()->isUnsentOnly())->toBeTrue();
+});
+
+it('B-2: keeps an older visible thread visible and active when a newer unsent-only thread exists on the same case', function () {
+    [$case, , $contact] = openInquiry(email: 'b2-client@example.test');
+
+    // 1. Contact starts a general portal thread T0 (id < T1.id).
+    $mock = $this->mock(NotificationService::class);
+    $mock->shouldReceive('send')->zeroOrMoreTimes();
+    $crashOnce = true;
+    $mock->shouldReceive('sendNow')->andReturnUsing(function () use (&$crashOnce) {
+        if ($crashOnce) {
+            $crashOnce = false;
+            Fiber::suspend();
+        }
+    });
+
+    $t0 = app(StartThread::class)(null, $contact, 'Echte Kundenfrage', 'Wann habt ihr Zeit?');
+    $t0Latest = $t0->messages()->sole();
+
+    // 2. Inquiry reply crashes before first delivery -> creates newer unsent-only thread T1 (id > T0.id).
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'UNVERSENDETER T1 BETREFF',
+        'Abgestürzter Entwurf',
+        'b2-crash-t1',
+    )))->start();
+
+    $t1 = $case->latestThread()->firstOrFail();
+    expect($t1->id)->toBeGreaterThan($t0->id)
+        ->and($t1->isUnsentOnly())->toBeTrue();
+
+    // 3. AttachThreadToCase attaches T0 to $case.
+    app(AttachThreadToCase::class)($t0, $case);
+
+    // 4. LeadCaseController::show and replyPreview MUST return T0 (never null / hidden behind T1).
+    $leadShow = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $preview = $this->actingAs($this->staff, 'staff')
+        ->getJson("/anfragen/{$case->public_id}/antwort-vorschau")
+        ->assertOk()
+        ->json();
+
+    expect($leadShow['conversation']['id'] ?? null)->toBe($t0->public_id)
+        ->and($preview['latestMessageId'] ?? null)->toBe($t0Latest->public_id);
+
+    // 5. A new ReplyToInquiry appends to T0 (never T1) and keeps T1's unsent subject hidden.
+    $replyMsg = app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'Echte Antwort auf T0',
+        'Wir haben nächste Woche Zeit.',
+        'b2-real-reply',
+    );
+    expect($replyMsg->thread_id)->toBe($t0->id);
+
+    // 6. Booked project messages screen ALSO shows T0 (never null).
+    markBooked($case);
+    $projectMsgs = $this->actingAs($this->staff, 'staff')
+        ->get("/auftraege/{$case->public_id}/nachrichten")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($projectMsgs['thread']['id'] ?? null)->toBe($t0->public_id)
+        ->and(json_encode($projectMsgs, JSON_UNESCAPED_UNICODE))->not->toContain('UNVERSENDETER T1 BETREFF');
 });
