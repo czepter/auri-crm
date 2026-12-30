@@ -288,7 +288,7 @@ class IssueCreditNote
 
         if ($existingCreditNotes->contains(fn (CreditNote $note) => $note->isImported())) {
             throw ValidationException::withMessages([
-                'amount' => __('payments.creditNoteImportedPaperBlocksOwn'),
+                'amount' => self::importedPaperBlocksOwnMessage($invoice),
             ]);
         }
 
@@ -341,17 +341,7 @@ class IssueCreditNote
         $hasUnallocatedCredit = $existingCreditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
 
         if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
-            $openGross = $invoiceFigures->gross - $alreadyCreditedAmount;
-            $priorTaxUnclear = $hasUnallocatedCredit
-                ? InvoiceFigures::exactRemainderForCreditNote($invoice, $existingCreditNotes, $openGross) === null
-                : ($normalizedItemIds === null && $isCompletingInvoiceCredit && $additionalPlannedOnInvoice === 0
-                    && InvoiceFigures::exactRemainderForCreditNote($invoice, $existingCreditNotes, $amount) === null);
-
-            if ($priorTaxUnclear) {
-                throw ValidationException::withMessages([
-                    'amount' => __('payments.creditNoteRemainderTaxUnclear'),
-                ]);
-            }
+            $this->assertPriorTaxLinesProvable($invoice, $invoiceFigures, $existingCreditNotes, $alreadyCreditedAmount, $normalizedItemIds);
         }
 
         if ($hasMixedVat && $hasUnallocatedCredit && $normalizedItemIds !== null) {
@@ -417,6 +407,59 @@ class IssueCreditNote
             if (PaymentSettings::stripeSecretKeyForSession($planned['session_id'] ?? null) === null) {
                 throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
             }
+        }
+    }
+
+    public static function remainderTaxUnclearMessage(Invoice $invoice): string
+    {
+        return $invoice->isImported()
+            ? __('payments.creditNoteRemainderTaxUnclearImported')
+            : __('payments.creditNoteRemainderTaxUnclear');
+    }
+
+    public static function importedPaperBlocksOwnMessage(Invoice $invoice): string
+    {
+        return $invoice->isImported()
+            ? __('payments.creditNoteImportedPaperBlocksOwnImported')
+            : __('payments.creditNoteImportedPaperBlocksOwn');
+    }
+
+    /**
+     * @param  Collection<int, CreditNote>  $existingCreditNotes
+     * @param  list<int>|null  $itemIds
+     */
+    private function assertPriorTaxLinesProvable(
+        Invoice $invoice,
+        InvoiceFigures $invoiceFigures,
+        Collection $existingCreditNotes,
+        int $alreadyCreditedAmount,
+        ?array $itemIds,
+    ): void {
+        if (InvoiceFigures::exactRemainderForCreditNote($invoice, $existingCreditNotes, $invoiceFigures->gross - $alreadyCreditedAmount) === null) {
+            throw ValidationException::withMessages([
+                'amount' => self::remainderTaxUnclearMessage($invoice),
+            ]);
+        }
+
+        if ($itemIds === null) {
+            return;
+        }
+
+        $sameSelectionEarlier = $existingCreditNotes
+            ->filter(fn (CreditNote $note) => self::sameItemSelection($note->credited_item_ids, $itemIds))
+            ->values();
+
+        if ($sameSelectionEarlier->isEmpty()) {
+            return;
+        }
+
+        $positionFigures = InvoiceFigures::forItems($invoice, $itemIds);
+
+        if (count($positionFigures->rates) > 1
+            && InvoiceFigures::exactRemainderForItems($invoice, $itemIds, $sameSelectionEarlier, $positionFigures->gross - (int) $sameSelectionEarlier->sum('amount')) === null) {
+            throw ValidationException::withMessages([
+                'amount' => self::remainderTaxUnclearMessage($invoice),
+            ]);
         }
     }
 
@@ -577,7 +620,7 @@ class IssueCreditNote
 
             if ($existingCreditNotes->contains(fn (CreditNote $note) => $note->isImported())) {
                 throw ValidationException::withMessages([
-                    'amount' => __('payments.creditNoteImportedPaperBlocksOwn'),
+                    'amount' => self::importedPaperBlocksOwnMessage($locked),
                 ]);
             }
 
@@ -600,17 +643,7 @@ class IssueCreditNote
             $hasUnallocatedCredit = $existingCreditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
 
             if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
-                $openGross = $invoiceFigures->gross - $alreadyCreditedAmount;
-                $priorTaxUnclear = $hasUnallocatedCredit
-                    ? InvoiceFigures::exactRemainderForCreditNote($locked, $existingCreditNotes, $openGross) === null
-                    : ($itemIds === null && $isCompletingInvoiceCredit
-                        && InvoiceFigures::exactRemainderForCreditNote($locked, $existingCreditNotes, $amount) === null);
-
-                if ($priorTaxUnclear) {
-                    throw ValidationException::withMessages([
-                        'amount' => __('payments.creditNoteRemainderTaxUnclear'),
-                    ]);
-                }
+                $this->assertPriorTaxLinesProvable($locked, $invoiceFigures, $existingCreditNotes, $alreadyCreditedAmount, $itemIds);
             }
 
             if ($hasMixedVat && $hasUnallocatedCredit && $itemIds !== null) {

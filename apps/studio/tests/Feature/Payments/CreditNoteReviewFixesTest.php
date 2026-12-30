@@ -1064,12 +1064,13 @@ it('R-01 (criteria 1 & 3): refuses mixed-VAT remainder with 422 before document 
     $fake = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($fake);
 
-    // UI form exposes blocked message naming the external-issue-and-import path
+    // UI form exposes honest blocked message for own invoice (no unavailable import promised)
     $props = $this->actingAs($admin, 'staff')
         ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
         ->assertOk()
         ->viewData('page')['props'];
-    expect($props['ownCreditBlockedMessage'] ?? '')->toContain('extern ausstellen und importieren');
+    expect($props['ownCreditBlockedMessage'] ?? '')->toContain('in Auri nicht möglich')
+        ->and($props['ownCreditBlockedMessage'] ?? '')->toContain('außerhalb von Auri');
 
     // Preview refuses with 422
     $this->actingAs($admin, 'staff')
@@ -1111,7 +1112,7 @@ it('R-01 (criteria 1 & 3): refuses mixed-VAT remainder with 422 before document 
         ])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('amount');
-    expect($apiRes->json('errors.amount.0'))->toContain('extern ausstellen und importieren');
+    expect($apiRes->json('errors.amount.0'))->toContain('in Auri nicht möglich');
 
     $this->withHeader('Authorization', $bearer)
         ->withHeader('Idempotency-Key', 'r01-api-skip')
@@ -1133,7 +1134,7 @@ it('R-01 (criteria 1 & 3): refuses mixed-VAT remainder with 422 before document 
         'without_stripe_refund' => true,
     ])]);
     expect($mcpRes->isError())->toBeTrue()
-        ->and((string) $mcpRes->content())->toContain('extern ausstellen und importieren');
+        ->and((string) $mcpRes->content())->toContain('in Auri nicht möglich');
 
     // Zero Stripe calls, zero new credit notes, zero number counters allocated, existing prior note untouched
     expect($fake->requests)->toBeEmpty()
@@ -1175,9 +1176,9 @@ it('R-01 (criteria 1, 2, 3 & 4): refuses mixed-VAT remainder when prior unalloca
         ApiRequestor::setHttpClient($fake);
 
         expect(fn () => app(IssueCreditNote::class)($invoice->fresh(), 17_600, 'Rest', $admin))
-            ->toThrow(ValidationException::class, 'extern ausstellen und importieren');
+            ->toThrow(ValidationException::class, 'in Auri nicht möglich');
         expect(fn () => app(IssueCreditNote::class)($invoice->fresh(), 17_600, 'Rest ohne Stripe', $admin, skipStripeRefund: true))
-            ->toThrow(ValidationException::class, 'extern ausstellen und importieren');
+            ->toThrow(ValidationException::class, 'in Auri nicht möglich');
 
         expect($fake->requests)->toBeEmpty()
             ->and(CreditNote::query()->where('invoice_id', $invoice->id)->count())->toBe(1)
@@ -1218,7 +1219,7 @@ it('R-01 (criteria 1, 2, 3 & 4): refuses mixed-VAT remainder when prior unalloca
     expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [
         $r0->public_id => ['action' => 'credit', 'amount' => 50_000],
         $r1->public_id => ['action' => 'credit', 'amount' => 17_600],
-    ], $admin))->toThrow(ValidationException::class, 'extern ausstellen und importieren');
+    ], $admin))->toThrow(ValidationException::class, 'in Auri nicht möglich');
 
     expect($fakeSettle->requests)->toBeEmpty()
         ->and(CreditNote::query()->whereIn('invoice_id', [$inv0->id, $inv1->id])->count())->toBe(1)

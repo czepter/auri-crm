@@ -731,7 +731,13 @@ final class InvoiceFigures
 
             if ($sameSelectionEarlier->isNotEmpty()
                 && ((int) $sameSelectionEarlier->sum('amount') + $amount) === $positionFigures->gross) {
-                $remainder = self::remainderFromEarlierCreditNotes($invoice, $positionFigures, $sameSelectionEarlier, $amount);
+                $remainder = self::remainderFromEarlierCreditNotes(
+                    $invoice,
+                    $positionFigures,
+                    $sameSelectionEarlier,
+                    $amount,
+                    strict: count($positionFigures->rates) > 1,
+                );
 
                 if ($remainder !== null) {
                     return $remainder;
@@ -777,6 +783,25 @@ final class InvoiceFigures
         $full = self::forInvoice($invoice);
 
         return self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $expectedGross, strict: true);
+    }
+
+    /**
+     * Strict tax-line remainder for a subset of invoice positions (e.g. a
+     * settlement delta on a multi-rate installment) with NO pro-rata fallback.
+     *
+     * @param  list<int>  $itemIds
+     * @param  Collection<int, CreditNote>  $earlier
+     */
+    public static function exactRemainderForItems(Invoice $invoice, array $itemIds, Collection $earlier, int $expectedGross): ?self
+    {
+        if ($earlier->contains(fn (CreditNote $note) => $note->isImported())) {
+            return null;
+        }
+
+        $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
+        $positionFigures = self::forItems($invoice, $itemIds);
+
+        return self::remainderFromEarlierCreditNotes($invoice, $positionFigures, $earlier, $expectedGross, strict: true);
     }
 
     /**
@@ -877,9 +902,10 @@ final class InvoiceFigures
         }
 
         // Pre-v0.27.2 snapshots froze single-rate net/vatRate/vat/vatNote without vatLines or smallBusiness.
-        // Reject legacy snapshots whose VAT does not match the single stated rate (mixed-VAT docs froze combined
-        // net/VAT next to only the first rate and cannot prove the per-rate split).
-        if ($rates === []) {
+        // On mixed-VAT invoices a legacy snapshot without vatLines never proves the per-rate split (even when
+        // combined VAT happens to sit within 1 cent of a single-rate calculation), so only single-rate invoices
+        // may read this legacy shape.
+        if ($rates === [] && count($full->rates) <= 1) {
             $legacyNet = self::parseEuroCents((string) ($block['net'] ?? ''));
             $legacyVat = self::parseEuroCents((string) ($block['vat'] ?? ''));
             $legacyRate = self::parseRateBasisPoints((string) ($block['vatRate'] ?? ''));

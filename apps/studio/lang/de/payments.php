@@ -110,8 +110,10 @@ return [
     'creditNoteItemAlreadyCredited' => 'Mindestens eine gewählte Position wurde bereits gutgeschrieben.',
     'creditNoteMixedVatRequiresItems' => 'Bei gemischten Steuersätzen Positionen für die Teilgutschrift wählen.',
     'creditNoteUnallocatedRemainderOnly' => 'Nach einer Gutschrift ohne Positionszuordnung ist bei gemischten Steuersätzen nur noch der komplette Restbetrag gutschreibbar.',
-    'creditNoteRemainderTaxUnclear' => 'Die Steuerzeilen der bisherigen Gutschriften sind nicht vollständig belegbar. Bitte Gutschrift extern ausstellen und importieren.',
-    'creditNoteImportedPaperBlocksOwn' => 'Zu dieser Rechnung existiert eine importierte Papier-Gutschrift ohne Steuerzeilen. Weitere Gutschrift extern ausstellen und importieren.',
+    'creditNoteRemainderTaxUnclear' => 'Die Steuerzeilen der bisherigen Gutschriften sind nicht vollständig belegbar. Eine weitere Gutschrift ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
+    'creditNoteRemainderTaxUnclearImported' => 'Die Steuerzeilen der bisherigen Gutschriften sind nicht vollständig belegbar. Bitte Gutschrift extern ausstellen und importieren.',
+    'creditNoteImportedPaperBlocksOwn' => 'Zu dieser Rechnung existiert eine importierte Papier-Gutschrift ohne Steuerzeilen. Eine weitere Gutschrift ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
+    'creditNoteImportedPaperBlocksOwnImported' => 'Zu dieser Rechnung existiert eine importierte Papier-Gutschrift ohne Steuerzeilen. Weitere Gutschrift extern ausstellen und importieren.',
 
     // #418: die Gründe, die auf Storno und Gutschrift landen, wenn der Plan
     // als Ganzes abgewickelt wird.
