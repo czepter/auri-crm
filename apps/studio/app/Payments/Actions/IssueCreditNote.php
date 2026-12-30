@@ -710,6 +710,10 @@ class IssueCreditNote
                 throw ValidationException::withMessages(['amount' => __('payments.creditNotePartialPlanRateBlocked')]);
             }
 
+            if ($refundInstallment === null && $installments->count() > 1) {
+                throw ValidationException::withMessages(['amount' => __('payments.creditNoteCombiUseSettlePlan')]);
+            }
+
             if ($refundAmount === null) {
                 throw ValidationException::withMessages(['refund_amount' => __('payments.creditNoteRefundAmountRequired')]);
             }
@@ -723,15 +727,13 @@ class IssueCreditNote
             return [$isCancelledOrder, $refundAmount];
         }
 
-        $effectiveRefund = $refundAmount ?? $amount;
-
-        if ($effectiveRefund < 0 || $effectiveRefund > $amount) {
+        if ($refundAmount !== null && $refundAmount !== $amount) {
             throw ValidationException::withMessages([
-                'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $invoice->refundableAmount()) / 100]),
+                'refund_amount' => __('payments.creditNoteRefundAmountMismatch'),
             ]);
         }
 
-        return [$isCancelledOrder, $effectiveRefund];
+        return [$isCancelledOrder, $amount];
     }
 
     /**
@@ -872,6 +874,14 @@ class IssueCreditNote
         }
     }
 
+    private static function matchesAttemptRefund(
+        CreditNoteRefundAttempt $attempt,
+        int $amount,
+        ?int $refundAmount,
+    ): bool {
+        return $attempt->effectiveRefundAmount() === ($refundAmount ?? $amount);
+    }
+
     /**
      * @param  list<int>|null  $stored
      * @param  list<int>|null  $requested
@@ -915,7 +925,7 @@ class IssueCreditNote
         ?array $plannedTaxLines = null,
         ?int $refundAmount = null,
     ): CreditNote {
-        $existingCompleted = $this->findCompletedReplay($invoice, $requestToken, $amount, $settlementKey, $refundInstallment, $itemIds);
+        $existingCompleted = $this->findCompletedReplay($invoice, $requestToken, $amount, $settlementKey, $refundInstallment, $itemIds, $refundAmount);
 
         if ($existingCompleted !== null) {
             return $existingCompleted;
@@ -997,7 +1007,7 @@ class IssueCreditNote
             if ($existingAttempt !== null) {
                 if ($existingAttempt->invoice_id !== $locked->id
                     || (int) $existingAttempt->amount !== $amount
-                    || ($refundAmount !== null && $existingAttempt->effectiveRefundAmount() !== $refundAmount)
+                    || ! self::matchesAttemptRefund($existingAttempt, $amount, $refundAmount)
                     || $existingAttempt->refund_installment_id !== $refundInstallment?->id
                     || ! self::sameItemSelection($existingAttempt->credited_item_ids, $itemIds)) {
                     throw ValidationException::withMessages([
@@ -1323,6 +1333,7 @@ class IssueCreditNote
         ?string $settlementKey,
         ?PaymentInstallment $refundInstallment,
         ?array $itemIds,
+        ?int $refundAmount = null,
     ): ?CreditNote {
         if ($settlementKey !== null) {
             $existingBySettlement = CreditNote::query()->where('settlement_key', $settlementKey)->first();
@@ -1343,6 +1354,7 @@ class IssueCreditNote
 
         if ($existingAttempt->invoice_id !== $invoice->id
             || (int) $existingAttempt->amount !== $amount
+            || ! self::matchesAttemptRefund($existingAttempt, $amount, $refundAmount)
             || $existingAttempt->refund_installment_id !== $refundInstallment?->id
             || ! self::sameItemSelection($existingAttempt->credited_item_ids, $itemIds)) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteTokenMismatch')]);
@@ -1388,6 +1400,7 @@ class IssueCreditNote
             $sameToken = $pending->request_token === $requestToken;
             $sameRequest = $sameToken
                 && (int) $pending->amount === $amount
+                && self::matchesAttemptRefund($pending, $amount, $refundAmount)
                 && $pending->refund_installment_id === $refundInstallment?->id
                 && self::sameItemSelection($pending->credited_item_ids, $itemIds);
 
@@ -1449,7 +1462,7 @@ class IssueCreditNote
                         $settlementKey,
                         hasStripe: true,
                         creditedItemIds: $pending->credited_item_ids,
-                        refundAmount: $refundAmount ?? $pending->effectiveRefundAmount(),
+                        refundAmount: $pending->effectiveRefundAmount(),
                     );
 
                     continue;
@@ -1509,7 +1522,10 @@ class IssueCreditNote
             );
 
             if ($sameToken) {
-                if ($amount === $partialCreditAmount && $pending->refund_installment_id === $refundInstallment?->id && $itemIds === null) {
+                if ($amount === $partialCreditAmount
+                    && ($refundAmount ?? $amount) === $succeededAmount
+                    && $pending->refund_installment_id === $refundInstallment?->id
+                    && $itemIds === null) {
                     $matchedNote = $partialNote;
 
                     continue;

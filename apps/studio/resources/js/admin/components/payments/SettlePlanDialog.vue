@@ -159,7 +159,7 @@ function submit() {
               <span v-else class="w-[130px] flex-none text-small text-ink-2">{{ row.status === 'credited' && row.paidAmount === 0 ? row.statusLabel : $t(`payments.${outcome(row)}`) }}</span>
             </div>
             <p v-if="row.status === 'partial' && row.remaining > 0" class="m-0 text-small text-ink-2">
-              {{ $t('payments.settlePartialVoidNote', { amount: formatEuros(row.remaining) }) }}
+              {{ $t(row.invoiceNumber ? 'payments.settlePartialVoidNote' : 'payments.settlePartialWaiveNote', { amount: formatEuros(row.remaining) }) }}
             </p>
             <label v-if="canChoose(row) && choices[row.id].action === 'credit' && row.settledVia === 'stripe'" class="mt-1 flex items-center gap-2">
               <Checkbox v-model="choices[row.id].withoutStripeRefund" />

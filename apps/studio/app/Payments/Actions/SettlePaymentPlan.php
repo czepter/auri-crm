@@ -122,6 +122,24 @@ class SettlePaymentPlan
                         }
 
                         if ((int) $installment->paid_amount > 0) {
+                            if ($installment->invoice_id === null
+                                && $installment->status === PaymentInstallmentStatus::Partial
+                                && (int) $installment->paid_amount < (int) $installment->amount) {
+                                $waived = (int) $installment->amount - (int) $installment->paid_amount;
+                                $installment->forceFill([
+                                    'amount' => (int) $installment->paid_amount,
+                                    'status' => PaymentInstallmentStatus::Paid,
+                                ])->save();
+                                $dropped[] = $installment->quote_id;
+                                $recorded[$installment->public_id] = [
+                                    'action' => 'keep',
+                                    'amount' => (int) $installment->paid_amount,
+                                    'waived' => $waived,
+                                ];
+
+                                continue;
+                            }
+
                             $decision = $decisions[$installment->public_id] ?? [];
 
                             if (($decision['action'] ?? 'keep') === 'credit' && $installment->invoice !== null) {

@@ -1945,6 +1945,7 @@
     "settleDelete": "Löschen",
     "settleVoid": "Storno",
     "settlePartialVoidNote": "Offener Anteil ({amount}) wird storniert.",
+    "settlePartialWaiveNote": "Offener Anteil ({amount}) wird gestrichen.",
     "invoice": "Rechnung",
     "invoiceDate": "Rechnungsdatum",
     "invoiceAmount": "Betrag",

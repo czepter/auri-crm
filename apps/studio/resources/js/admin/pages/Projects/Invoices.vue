@@ -58,6 +58,9 @@ const { t } = useI18n()
                 <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(note.issuedOn) }}</TableCell>
                 <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(-note.amount) }}</TableCell>
                 <TableCell>
+                  <span v-if="note.refundAmount !== undefined && note.refundAmount > 0 && note.refundAmount < note.amount" class="block text-small text-ink-2 tabular-nums">
+                    {{ $t('invoiceDetail.refundedSub', { amount: formatEuros(note.refundAmount) }) }}
+                  </span>
                   <span v-if="note.stripeRefundSkippedAt" class="block text-small text-destructive">
                     {{
                       note.stripeRefundSkippedByName
