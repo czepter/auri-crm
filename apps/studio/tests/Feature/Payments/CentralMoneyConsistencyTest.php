@@ -658,3 +658,82 @@ it('3c-R7 (Fund 7): keeps paidAmount >= refundedAmount and consistent refundable
     app(IssueCreditNote::class)($fresh, 10_000, 'Weitere Teilerstattung', $admin);
     expect($fresh->fresh(['installments', 'creditNotes'])->refundableAmount())->toBe(20_000);
 });
+
+it('3c-R8 (Fund 1): reports paidTotal 0 in PaymentPlanData and Portal after position refund on paid free combi item plus unallocated remainder refund in any order', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    $makePaidCombi = function () use ($admin) {
+        [$project, $contact, $quote] = bookedProjectWithQuote(84_034, ProjectType::Wedding);
+        $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+        $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+        $plan = app(CreatePaymentPlan::class)($project, 100_000, [
+            today()->subDays(20)->toDateString(),
+            today()->addDays(20)->toDateString(),
+        ]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => 50_000]);
+        $rates[1]->update(['amount' => 50_000]);
+
+        $inv = app(IssueInvoice::class)->positions(
+            $contact,
+            $project,
+            [
+                ['title' => 'Anzahlung', 'installment' => $rates[0]],
+                ['title' => 'Anfahrt', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ],
+            today()->addDays(10)->toDateString(),
+            [],
+            $admin,
+        )->fresh(['installments', 'items']);
+
+        // Pay full 619 € (500 € Rate 1 + 119 € Free pos 2)
+        app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'R8-R1-'.uniqid(), $admin);
+        $freeInst = $inv->installments->firstWhere('payment_plan_id', null);
+        app(MarkInstallmentPaid::class)($freeInst->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'R8-FR-'.uniqid(), $admin);
+
+        return [$project->fresh(), $plan->fresh(), $rates[0]->fresh(), $inv->fresh(['installments', 'items', 'creditNotes'])];
+    };
+
+    // Order A: SettlePaymentPlan 300 € on [pos 1] -> position refund 119 € on [pos 2] -> scalar 200 € Einbehalt (unallocated)
+    [$projectA, $planA, $rateA, $invA] = $makePaidCombi();
+    $freeItemA = $invA->items->firstWhere('payment_installment_id', null);
+    app(SettlePaymentPlan::class)($planA->fresh(), [$rateA->public_id => ['action' => 'credit', 'amount' => 30_000]], $admin);
+    app(IssueCreditNote::class)($invA->fresh(), null, 'Anfahrt erstattet', $admin, itemIds: [$freeItemA->id]);
+    app(IssueCreditNote::class)($invA->fresh(), 20_000, 'Rest Einbehalt', $admin, refundAmount: 20_000);
+
+    $studioA = PaymentPlanData::fromModel($planA->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']));
+    $portalA = PortalPaymentPlanData::forCase($projectA->fresh());
+    expect($invA->fresh(['installments', 'creditNotes'])->refundableAmount())->toBe(0)
+        ->and($studioA->paidTotal)->toBe(0)
+        ->and($studioA->paidShare)->toBe(0)
+        ->and($portalA->paidTotal)->toBe(0)
+        ->and($portalA->paidShare)->toBe(0);
+
+    // Order B: No SettlePaymentPlan -> position refund 119 € on [pos 2] -> scalar 500 € refund (unallocated)
+    [$projectB, $planB, , $invB] = $makePaidCombi();
+    $freeItemB = $invB->items->firstWhere('payment_installment_id', null);
+    app(IssueCreditNote::class)($invB->fresh(), null, 'Anfahrt erstattet', $admin, itemIds: [$freeItemB->id]);
+    app(IssueCreditNote::class)($invB->fresh(), 50_000, 'Rest erstattet', $admin, refundAmount: 50_000);
+
+    $studioB = PaymentPlanData::fromModel($planB->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']));
+    $portalB = PortalPaymentPlanData::forCase($projectB->fresh());
+    expect($studioB->paidTotal)->toBe(0)
+        ->and($studioB->paidShare)->toBe(0)
+        ->and($portalB->paidTotal)->toBe(0)
+        ->and($portalB->paidShare)->toBe(0);
+
+    // Order C: Unallocated 300 € FIRST -> position refund 119 € on [pos 2] -> unallocated 200 € LAST
+    [$projectC, $planC, , $invC] = $makePaidCombi();
+    $freeItemC = $invC->items->firstWhere('payment_installment_id', null);
+    app(IssueCreditNote::class)($invC->fresh(), 30_000, 'Teil 1 unzugeordnet', $admin, refundAmount: 30_000);
+    app(IssueCreditNote::class)($invC->fresh(), null, 'Anfahrt erstattet', $admin, itemIds: [$freeItemC->id]);
+    app(IssueCreditNote::class)($invC->fresh(), 20_000, 'Teil 2 unzugeordnet', $admin, refundAmount: 20_000);
+
+    $studioC = PaymentPlanData::fromModel($planC->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']));
+    $portalC = PortalPaymentPlanData::forCase($projectC->fresh());
+    expect($studioC->paidTotal)->toBe(0)
+        ->and($studioC->paidShare)->toBe(0)
+        ->and($portalC->paidTotal)->toBe(0)
+        ->and($portalC->paidShare)->toBe(0);
+});

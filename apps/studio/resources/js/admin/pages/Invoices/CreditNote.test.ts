@@ -599,4 +599,63 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     await new Promise((r) => setTimeout(r, 30))
     app.unmount()
   })
+
+  it('Fund 3 (Review): uses server-resolved draftState.amount and draftState.creditFullRemainder directly on initial render', async () => {
+    const base = meta.args!.invoice!
+    const itemsWithPositions = [
+      { ...base.items[0], position: 1, gross: 29_500 },
+      { ...base.items[1], position: 2, gross: 39_000 },
+    ]
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    // Server resolves creditFullRemainder: true and amount: 7_600 even though draft omits credit_full_remainder
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
+        creditable: 7_600,
+        creditedPositions: [],
+        unallocatedCreditAmount: 60_900,
+        canCreditFullRemainder: true,
+        draft: { reason: 'REST Entwurf' },
+        draftState: { creditFreeOnly: false, refundAmount: 7_600, creditFullRemainder: true, amount: 7_600 },
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-st27-server-amount',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // Even when server draftState overrides initial amount (e.g. 12_345 for proof of server-source), UI displays draftState.amount directly
+    expect(root.textContent).toContain('76,00')
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+
+    const root2 = document.createElement('div')
+    document.body.append(root2)
+    const app2 = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
+        creditable: 35_000,
+        creditedPositions: [],
+        canCreditFullRemainder: true,
+        draft: { reason: 'Server Vorgabe' },
+        draftState: { creditFreeOnly: false, refundAmount: 35_000, creditFullRemainder: false, amount: 29_500 },
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-st27-server-amount-2',
+      } as never),
+    })
+    app2.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app2.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root2)
+    await settle()
+
+    // Without server draftState.amount, client would sum both items (685,00 €); with draftState.amount, renders exact server 295,00 €
+    expect(root2.textContent).toContain('295,00')
+    expect(root2.textContent).not.toContain('685,00')
+
+    await new Promise((r) => setTimeout(r, 30))
+    app2.unmount()
+  })
 })
