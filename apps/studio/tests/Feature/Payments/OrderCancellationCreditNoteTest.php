@@ -27,6 +27,7 @@ use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
@@ -2144,4 +2145,451 @@ it('ST-21 (PO Nachtrag): hides credit button on active order with fully refunded
         ->assertCreated();
 
     expect($inv->fresh(['installments', 'items', 'creditNotes'])->openAmount())->toBe(0);
+});
+
+it('ST-22 (Fund 1 & Fund 5): replays position-bound 0 € free credit notes idempotently across UI, REST (>24h), and MCP (>24h) for both unpaid and partially-paid free positions', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
+
+    $makeCancelledCombi = function (int $paidTotal) use ($admin) {
+        $contact = Contact::factory()->create(['name' => 'ST22 Kunde', 'email' => 'st22.'.uniqid().'@example.test']);
+        $project = ClientCase::factory()->create(['portal_visible' => true]);
+        $project->attachContact($contact, CaseContactRole::Primary);
+        $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+        $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => 'AN-ST22-'.uniqid(),
+            'status' => QuoteStatus::Draft,
+            'vat_mode' => 'standard',
+            'vat_rate' => 1900,
+        ]);
+        $quote->items()->create(['title' => 'Fotografie', 'quantity' => 1, 'unit_price' => 84_034, 'vat_rate' => 1900, 'sort_order' => 0]);
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        $plan = app(CreatePaymentPlan::class)($project, 100_000, [today()->subDays(20)->toDateString(), today()->addDays(20)->toDateString()]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => 50_000]);
+        $rates[1]->update(['amount' => 50_000]);
+
+        $inv = app(IssueInvoice::class)->positions(
+            $contact,
+            $project,
+            [
+                ['title' => 'Anzahlung', 'installment' => $rates[0]],
+                ['title' => 'Anfahrt', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ],
+            today()->addDays(10)->toDateString(),
+            [],
+            $admin,
+        )->fresh(['installments', 'items']);
+
+        app(RecordInvoicePayment::class)($inv->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'ST22-'.uniqid(), $admin, amount: $paidTotal);
+
+        return $inv->fresh(['installments', 'items', 'creditNotes']);
+    };
+
+    // 1) UI double-click replay on partially-paid free position (50/119 € -> 69 € open) AND unpaid free position (0/119 € -> 119 € open)
+    foreach ([[55_000, 6_900, 'tok-ui-partial'], [50_000, 11_900, 'tok-ui-unpaid']] as [$paidTotal, $openFree, $token]) {
+        $invUi = $makeCancelledCombi($paidTotal);
+        useSurface(Surface::ADMIN);
+
+        $this->actingAs($admin, 'staff')
+            ->post("/rechnungen/{$invUi->public_id}/gutschrift", [
+                'positions' => [2],
+                'amount' => $openFree,
+                'refund_amount' => 0,
+                'reason' => 'UI Erstaufruf',
+                'refund_token' => $token,
+            ])
+            ->assertRedirect("/rechnungen/{$invUi->public_id}")
+            ->assertSessionHasNoErrors();
+
+        $this->actingAs($admin, 'staff')
+            ->post("/rechnungen/{$invUi->public_id}/gutschrift", [
+                'positions' => [2],
+                'amount' => $openFree,
+                'refund_amount' => 0,
+                'reason' => 'UI Doppelklick',
+                'refund_token' => $token,
+            ])
+            ->assertRedirect("/rechnungen/{$invUi->public_id}")
+            ->assertSessionHasNoErrors();
+
+        expect($invUi->fresh('creditNotes')->creditNotes)->toHaveCount(1);
+    }
+
+    // 2) REST replay > 24h with positions: [2] on partially-paid free position
+    $invApi = $makeCancelledCombi(55_000);
+    useSurface(Surface::API);
+
+    $firstApi = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', 'st22-api-pos-replay')
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'positions' => [2],
+            'amount' => 6_900,
+            'refund_amount' => 0,
+            'reason' => 'API Position',
+        ])
+        ->assertCreated();
+
+    $this->travel(25)->hours();
+
+    $replayApi = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', 'st22-api-pos-replay')
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'positions' => [2],
+            'amount' => 6_900,
+            'refund_amount' => 0,
+            'reason' => 'API Position',
+        ])
+        ->assertCreated()
+        ->assertHeader('X-Idempotent-Replay', '1');
+
+    expect($replayApi->json('data.id'))->toBe($firstApi->json('data.id'))
+        ->and($invApi->fresh('creditNotes')->creditNotes)->toHaveCount(1);
+
+    // 3) Fund 5 + Fund 1: MCP issue_credit_note on partially-paid free position (with positions + replay > 24h, AND scalar)
+    $invMcpPos = $makeCancelledCombi(55_000);
+    $mcpCall = fn (array $args, string $id) => $this->withHeader('Authorization', "Bearer {$plain}")
+        ->postJson('/mcp', [
+            'jsonrpc' => '2.0',
+            'id' => $id,
+            'method' => 'tools/call',
+            'params' => ['name' => 'issue_credit_note', 'arguments' => $args],
+        ])
+        ->assertOk()
+        ->json('result');
+
+    $firstMcp = $mcpCall([
+        'invoice' => $invMcpPos->public_id,
+        'positions' => [2],
+        'amount' => 6_900,
+        'refund_amount' => 0,
+        'reason' => 'MCP Teil-Frei Position',
+        'request_token' => 'st22-mcp-pos-token',
+    ], 'st22-mcp-1');
+
+    expect($firstMcp['isError'] ?? false)->toBeFalse()
+        ->and($invMcpPos->fresh(['installments', 'items', 'creditNotes'])->openAmount())->toBe(0)
+        ->and($invMcpPos->fresh(['installments', 'items', 'creditNotes'])->refundableAmount())->toBe(55_000);
+
+    $this->travel(25)->hours();
+
+    $replayMcp = $mcpCall([
+        'invoice' => $invMcpPos->public_id,
+        'positions' => [2],
+        'amount' => 6_900,
+        'refund_amount' => 0,
+        'reason' => 'MCP Teil-Frei Position',
+        'request_token' => 'st22-mcp-pos-token',
+    ], 'st22-mcp-2');
+
+    expect($replayMcp['isError'] ?? false)->toBeFalse()
+        ->and($replayMcp['structuredContent']['creditNote']['id'])->toBe($firstMcp['structuredContent']['creditNote']['id'])
+        ->and($invMcpPos->fresh('creditNotes')->creditNotes)->toHaveCount(1);
+
+    // Scalar MCP call on partially-paid free position: over-cap rejected, exact unpaid succeeds, new token rejected
+    $invMcpScalar = $makeCancelledCombi(55_000);
+    $overMcp = $mcpCall([
+        'invoice' => $invMcpScalar->public_id,
+        'amount' => 7_000,
+        'refund_amount' => 0,
+        'reason' => 'MCP Zu hoch',
+        'request_token' => 'st22-mcp-over',
+    ], 'st22-mcp-3');
+    expect($overMcp['isError'] ?? false)->toBeTrue();
+
+    $okScalarMcp = $mcpCall([
+        'invoice' => $invMcpScalar->public_id,
+        'amount' => 6_900,
+        'refund_amount' => 0,
+        'reason' => 'MCP Skalar',
+        'request_token' => 'st22-mcp-scalar',
+    ], 'st22-mcp-4');
+    expect($okScalarMcp['isError'] ?? false)->toBeFalse()
+        ->and($invMcpScalar->fresh(['installments', 'items', 'creditNotes'])->openAmount())->toBe(0)
+        ->and($invMcpScalar->fresh(['installments', 'items', 'creditNotes'])->refundableAmount())->toBe(55_000);
+});
+
+it('ST-23 (Fund 2): preserves pure 19% VAT and cent-exact tax conservation in BOTH orders on mixed-VAT combi with partially-paid free position', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    $makeMixedPartialFree = function () use ($admin) {
+        $contact = Contact::factory()->create(['name' => 'ST23 Kunde', 'email' => 'st23.'.uniqid().'@example.test']);
+        $project = ClientCase::factory()->create(['portal_visible' => true]);
+        $project->attachContact($contact, CaseContactRole::Primary);
+        $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+        $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => 'AN-ST23-'.uniqid(),
+            'status' => QuoteStatus::Draft,
+            'vat_mode' => 'standard',
+            'vat_rate' => 1900,
+        ]);
+        $quote->items()->createMany([
+            ['title' => 'Fotografie 19 %', 'quantity' => 1, 'unit_price' => 50_420, 'vat_rate' => 1900, 'sort_order' => 0],
+            ['title' => 'Album 7 %', 'quantity' => 1, 'unit_price' => 37_383, 'vat_rate' => 700, 'sort_order' => 1],
+        ]);
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        $plan = app(CreatePaymentPlan::class)($project, 100_000, [today()->subDays(20)->toDateString(), today()->addDays(20)->toDateString()]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => 50_000]);
+        $rates[1]->update(['amount' => 50_000]);
+
+        $inv = app(IssueInvoice::class)->positions(
+            $contact,
+            $project,
+            [
+                ['title' => 'Anzahlung', 'installment' => $rates[0]],
+                ['title' => 'Anfahrt', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ],
+            today()->addDays(10)->toDateString(),
+            [],
+            $admin,
+        )->fresh(['installments', 'items']);
+
+        // 550 € paid -> Rate 1 (500 €) paid + Free pos 2 (50/119 € paid, 69 € unpaid)
+        app(RecordInvoicePayment::class)($inv->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'ST23-'.uniqid(), $admin, amount: 55_000);
+
+        return $inv->fresh(['installments', 'items', 'creditNotes']);
+    };
+
+    $assertCentExactTotals = function ($invoice): void {
+        $fresh = $invoice->fresh(['installments', 'items', 'creditNotes']);
+        $full = InvoiceFigures::forInvoice($fresh);
+        $byRate = [];
+
+        foreach ($fresh->creditNotes as $note) {
+            foreach ($note->tax_lines as $line) {
+                $r = (int) $line['rate'];
+                $byRate[$r] ??= ['net' => 0, 'vat' => 0];
+                $byRate[$r]['net'] += (int) $line['net'];
+                $byRate[$r]['vat'] += (int) $line['vat'];
+            }
+        }
+
+        expect($fresh->creditedAmount())->toBe($full->gross)
+            ->and($fresh->openAmount())->toBe(0);
+
+        foreach ($full->rates as $line) {
+            expect($byRate[(int) $line['rate']] ?? null)->toBe(['net' => (int) $line['net'], 'vat' => (int) $line['vat']]);
+        }
+    };
+
+    // Order A: Partial refund with Einbehalt FIRST (540 €), then 69 € unpaid free credit SECOND, then 10 € Einbehalt THIRD
+    $invA = $makeMixedPartialFree();
+    $freeItemA = $invA->items->firstWhere('payment_installment_id', null);
+    app(IssueCreditNote::class)($invA->fresh(), 54_000, 'Erstattung vor Anfahrt', $admin, refundAmount: 54_000);
+    $freeNoteA = app(IssueCreditNote::class)($invA->fresh(), 6_900, 'Unbezahlte Anfahrt', $admin, itemIds: [$freeItemA->id], refundAmount: 0);
+
+    expect(collect($freeNoteA->tax_lines)->pluck('rate')->all())->toBe([1900])
+        ->and($invA->fresh(['installments', 'items', 'creditNotes'])->openAmount())->toBe(0);
+
+    app(IssueCreditNote::class)($invA->fresh(), 1_000, 'Rest Einbehalt', $admin, refundAmount: 1_000);
+    $assertCentExactTotals($invA);
+
+    // Order B: Full cash refund FIRST (550 €), then 69 € unpaid free credit SECOND -> MUST stay pure 19% (NO 7% VAT!)
+    $invB = $makeMixedPartialFree();
+    $freeItemB = $invB->items->firstWhere('payment_installment_id', null);
+    app(IssueCreditNote::class)($invB->fresh(), 55_000, 'Vollerstattung zuerst', $admin, refundAmount: 55_000);
+    $freeNoteB = app(IssueCreditNote::class)($invB->fresh(), 6_900, 'Unbezahlte Anfahrt nach Voll', $admin, itemIds: [$freeItemB->id], refundAmount: 0);
+
+    expect(collect($freeNoteB->tax_lines)->pluck('rate')->all())->toBe([1900]);
+    $assertCentExactTotals($invB);
+
+    // Order C: Unpaid free credit FIRST (69 €), then 540 € cash refund SECOND, then 10 € Einbehalt THIRD
+    $invC = $makeMixedPartialFree();
+    $freeItemC = $invC->items->firstWhere('payment_installment_id', null);
+    $freeNoteC = app(IssueCreditNote::class)($invC->fresh(), 6_900, 'Anfahrt zuerst', $admin, itemIds: [$freeItemC->id], refundAmount: 0);
+    app(IssueCreditNote::class)($invC->fresh(), 54_000, 'Erstattung nach Anfahrt', $admin, refundAmount: 54_000);
+    app(IssueCreditNote::class)($invC->fresh(), 1_000, 'Rest Einbehalt', $admin, refundAmount: 1_000);
+
+    expect(collect($freeNoteC->tax_lines)->pluck('rate')->all())->toBe([1900]);
+    $assertCentExactTotals($invC);
+});
+
+it('ST-24 (Fund 3): keeps multi-item group attribution accurate across sequential partial refunds on >=2 plan rates and sequential 0 € partial credits on >=2 unpaid free items', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    // Case A: Mixed-VAT combi with 2 paid plan rates (300 € + 200 € = 500 €) + unpaid 19% free item (119 €)
+    $contactA = Contact::factory()->create(['name' => 'ST24A Kunde', 'email' => 'st24a.'.uniqid().'@example.test']);
+    $projectA = ClientCase::factory()->create(['portal_visible' => true]);
+    $projectA->attachContact($contactA, CaseContactRole::Primary);
+    $shootA = Shoot::factory()->for($projectA, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $projectA->shoots()->where('id', '!=', $shootA->id)->delete();
+
+    $quoteA = Quote::factory()->for($projectA, 'case')->create([
+        'number' => 'AN-ST24A-'.uniqid(),
+        'status' => QuoteStatus::Draft,
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $quoteA->items()->createMany([
+        ['title' => 'Fotografie 19 %', 'quantity' => 1, 'unit_price' => 50_420, 'vat_rate' => 1900, 'sort_order' => 0],
+        ['title' => 'Album 7 %', 'quantity' => 1, 'unit_price' => 37_383, 'vat_rate' => 700, 'sort_order' => 1],
+    ]);
+    $quoteA->recalculateTotal();
+    $quoteA->refresh()->snapshotVat();
+    $quoteA->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $planA = app(CreatePaymentPlan::class)($projectA, 100_000, [
+        today()->subDays(30)->toDateString(),
+        today()->subDays(15)->toDateString(),
+        today()->addDays(20)->toDateString(),
+    ]);
+    $ratesA = $planA->installments()->orderBy('sort_order')->get()->values();
+    $ratesA[0]->update(['amount' => 30_000]);
+    $ratesA[1]->update(['amount' => 20_000]);
+    $ratesA[2]->update(['amount' => 50_000]);
+
+    $invA = app(IssueInvoice::class)->positions(
+        $contactA,
+        $projectA,
+        [
+            ['title' => 'Rate 1', 'installment' => $ratesA[0]],
+            ['title' => 'Rate 2', 'installment' => $ratesA[1]],
+            ['title' => 'Anfahrt', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($ratesA[0]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'ST24A-1', $admin);
+    app(MarkInstallmentPaid::class)($ratesA[1]->fresh(), SettledVia::Transfer, today()->subDays(9)->toDateString(), 'ST24A-2', $admin);
+
+    $planItemIds = $invA->items->whereNotNull('payment_installment_id')->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+    $freeItemA = $invA->items->firstWhere('payment_installment_id', null);
+
+    // 1) First Einbehalt tranche 350 € -> bound to [r1, r2]
+    $n1 = app(IssueCreditNote::class)($invA->fresh(), 35_000, 'Tranche 1', $admin, refundAmount: 35_000);
+    expect($n1->credited_item_ids)->toBe($planItemIds);
+
+    // 2) Second Einbehalt tranche 150 € -> MUST STILL bind to [r1, r2] (NOT null!)
+    $n2 = app(IssueCreditNote::class)($invA->fresh(), 15_000, 'Tranche 2', $admin, refundAmount: 15_000);
+    expect($n2->credited_item_ids)->toBe($planItemIds);
+
+    // 3) Free 119 € (0 € refund) -> MUST succeed with pure 19% VAT and openAmount = 0
+    $n3 = app(IssueCreditNote::class)($invA->fresh(), 11_900, 'Anfahrt frei', $admin, itemIds: [$freeItemA->id], refundAmount: 0);
+    expect(collect($n3->tax_lines)->pluck('rate')->all())->toBe([1900])
+        ->and($invA->fresh(['installments', 'items', 'creditNotes'])->openAmount())->toBe(0);
+
+    // Case B: Combi with 1 paid plan rate (500 €) + 2 unpaid free items (50 € + 69 € = 119 €)
+    $contactB = Contact::factory()->create(['name' => 'ST24B Kunde', 'email' => 'st24b.'.uniqid().'@example.test']);
+    $projectB = ClientCase::factory()->create(['portal_visible' => true]);
+    $projectB->attachContact($contactB, CaseContactRole::Primary);
+    $shootB = Shoot::factory()->for($projectB, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $projectB->shoots()->where('id', '!=', $shootB->id)->delete();
+
+    $quoteB = Quote::factory()->for($projectB, 'case')->create([
+        'number' => 'AN-ST24B-'.uniqid(),
+        'status' => QuoteStatus::Draft,
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $quoteB->items()->create(['title' => 'Fotografie', 'quantity' => 1, 'unit_price' => 84_034, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $quoteB->recalculateTotal();
+    $quoteB->refresh()->snapshotVat();
+    $quoteB->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $planB = app(CreatePaymentPlan::class)($projectB, 100_000, [today()->subDays(20)->toDateString(), today()->addDays(20)->toDateString()]);
+    $ratesB = $planB->installments()->orderBy('sort_order')->get()->values();
+    $ratesB[0]->update(['amount' => 50_000]);
+    $ratesB[1]->update(['amount' => 50_000]);
+
+    $invB = app(IssueInvoice::class)->positions(
+        $contactB,
+        $projectB,
+        [
+            ['title' => 'Anzahlung', 'installment' => $ratesB[0]],
+            ['title' => 'Anfahrt', 'quantity' => 1, 'unit_price' => 4_202, 'vat_rate' => 1900],
+            ['title' => 'USB-Box', 'quantity' => 1, 'unit_price' => 5_798, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($ratesB[0]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'ST24B-1', $admin);
+
+    $freeItemIdsB = $invB->items->whereNull('payment_installment_id')->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
+
+    // First partial 0 € credit 60 € -> bound to [f1, f2], leaving 59 € open
+    $fNote1 = app(IssueCreditNote::class)($invB->fresh(), 6_000, 'Teil-Frei 1', $admin, refundAmount: 0);
+    expect($fNote1->credited_item_ids)->toBe($freeItemIdsB)
+        ->and($invB->fresh(['installments', 'items', 'creditNotes'])->openFreeUnpaidAmount())->toBe(5_900);
+
+    // creditNoteForm MUST still expose unpaidFreePositions = [2, 3]
+    useSurface(Surface::ADMIN);
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invB->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('unpaidFreeAmount', 5_900)
+            ->where('unpaidFreePositions', [2, 3]));
+
+    // Second 0 € credit for remaining 59 € MUST succeed and close openAmount to 0
+    $fNote2 = app(IssueCreditNote::class)($invB->fresh(), 5_900, 'Teil-Frei 2', $admin, refundAmount: 0);
+    expect($fNote2->credited_item_ids)->toBe($freeItemIdsB)
+        ->and($invB->fresh(['installments', 'items', 'creditNotes'])->openAmount())->toBe(0);
+});
+
+it('ST-25 (Fund 4): CreditNoteDraft::resolvedAmount ignores credit_free_only while an open partial plan rate exists, matching CreditNote.vue', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $contact = Contact::factory()->create(['name' => 'ST25 Kunde', 'email' => 'st25.'.uniqid().'@example.test']);
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+    $quote = Quote::factory()->for($project, 'case')->create([
+        'number' => 'AN-ST25-'.uniqid(),
+        'status' => QuoteStatus::Draft,
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $quote->items()->create(['title' => 'Fotografie', 'quantity' => 1, 'unit_price' => 84_034, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $plan = app(CreatePaymentPlan::class)($project, 100_000, [today()->subDays(20)->toDateString(), today()->addDays(20)->toDateString()]);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+    $rates[0]->update(['amount' => 50_000]);
+    $rates[1]->update(['amount' => 50_000]);
+
+    $inv = app(IssueInvoice::class)->positions(
+        $contact,
+        $project,
+        [
+            ['title' => 'Anzahlung', 'installment' => $rates[0]],
+            ['title' => 'Anfahrt', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    // Partial payment 200 € on Rate 1 -> openPartialPlanUnpaidAmount = 30_000, openFreeUnpaidAmount = 11_900
+    app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'ST25-1', $admin, amount: 20_000);
+
+    $draft = CreditNoteDraft::create([
+        'invoice_id' => $inv->id,
+        'created_by' => $admin->id,
+        'payload' => [
+            'credit_free_only' => true,
+            'refund_amount' => 12_000,
+            'reason' => 'Entwurf trotz offener Teilrate',
+        ],
+    ]);
+
+    // Must match CreditNote.vue (unpaidPartial > 0 => freeOnlyActive = false => 300 € unpaid + 120 € refund = 420 €)
+    expect($draft->fresh('invoice')->resolvedAmount())->toBe(42_000);
 });

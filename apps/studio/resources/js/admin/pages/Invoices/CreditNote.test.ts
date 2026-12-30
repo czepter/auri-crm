@@ -562,4 +562,41 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     await new Promise((r) => setTimeout(r, 30))
     app2.unmount()
   })
+
+  it('Fund 4 (Review): keeps Einbehalt refund input at creditable (80,00) and submit enabled when unchecking creditFreeOnly on a saved free-only draft', async () => {
+    const base = meta.args!.invoice!
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false },
+        creditable: 8_000,
+        isOrderCancelled: true,
+        unpaidPartialAmount: 0,
+        unpaidFreeAmount: 11_900,
+        unpaidFreePositions: [2],
+        draft: { credit_free_only: true, positions: [2], refund_amount: 0, reason: 'Anfahrt Entwurf' },
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-st25-reopen',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // Uncheck "Nur offene freie Positionen ohne Erstattung gutschreiben"
+    const toggle = root.querySelector<HTMLButtonElement>('[role="checkbox"]')!
+    toggle.click()
+    await settle()
+
+    const refundInput = root.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
+    const submitBtn = root.querySelector<HTMLButtonElement>('button[type="submit"]')!
+
+    expect(refundInput.value).toBe('80.00')
+    expect(submitBtn.disabled).toBe(false)
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+  })
 })
