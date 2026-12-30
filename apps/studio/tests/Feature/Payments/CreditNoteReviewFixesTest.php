@@ -1533,3 +1533,296 @@ it('R-05: MCP save_credit_note_draft schema exposes positions and credit_full_re
     expect($draft->payload['positions'] ?? null)->toBe([1])
         ->and($draft->payload['credit_full_remainder'] ?? null)->toBeTrue();
 });
+
+it('S-01: own mixed-VAT invoice refuses without promising import, while imported mixed-VAT invoice keeps the external-import hint and accepts ImportCreditNote', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'S01 Kunde', 'email' => 's01@example.test']);
+
+    // Part A: Own mixed-VAT invoice with unprovable prior snapshot
+    $ownInvoice = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($ownInvoice->installments()->sole(), SettledVia::Transfer, '2026-12-10', null);
+
+    CreditNote::query()->create([
+        'invoice_id' => $ownInvoice->id,
+        'number' => 'GS-2025-S01-OWN',
+        'issued_at' => now()->subDays(5),
+        'amount' => 5_000,
+        'credited_item_ids' => null,
+        'reason' => 'Alt ohne Snapshot',
+        'pdf_path' => null,
+    ]);
+
+    $ownProps = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$ownInvoice->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($ownProps['ownCreditBlockedMessage'] ?? '')->toContain('in Auri nicht möglich')
+        ->and($ownProps['ownCreditBlockedMessage'] ?? '')->toContain('außerhalb von Auri')
+        ->and(mb_strtolower((string) ($ownProps['ownCreditBlockedMessage'] ?? '')))->not->toContain('importieren');
+
+    try {
+        app(IssueCreditNote::class)($ownInvoice->fresh(), 17_600, 'Rest Eigen', $admin);
+        $this->fail('Expected ValidationException for own mixed-VAT invoice');
+    } catch (ValidationException $e) {
+        $msg = (string) ($e->errors()['amount'][0] ?? '');
+        expect($msg)->toContain('in Auri nicht möglich')
+            ->and($msg)->toContain('außerhalb von Auri')
+            ->and(mb_strtolower($msg))->not->toContain('importieren');
+    }
+
+    // Even if an own invoice carries an imported paper credit note row, its 422 message MUST NOT promise import
+    $ownPaperInv = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($ownPaperInv->installments()->sole(), SettledVia::Transfer, '2026-12-10', null);
+    CreditNote::query()->forceCreate([
+        'tenant_id' => $ownPaperInv->tenant_id,
+        'invoice_id' => $ownPaperInv->id,
+        'number' => 'GS-PAPER-ON-OWN',
+        'issued_at' => now()->subDays(2),
+        'imported_at' => now()->subDays(2),
+        'amount' => 5_000,
+        'reason' => 'Inkonsistenter Altbeleg',
+    ]);
+
+    try {
+        app(IssueCreditNote::class)($ownPaperInv->fresh(), 6_900, 'Rest Papier Eigen', $admin);
+        $this->fail('Expected ValidationException for own invoice with imported paper credit note');
+    } catch (ValidationException $e) {
+        $msg = (string) ($e->errors()['amount'][0] ?? '');
+        expect($msg)->toContain('in Auri nicht möglich')
+            ->and($msg)->toContain('außerhalb von Auri')
+            ->and(mb_strtolower($msg))->not->toContain('importieren');
+    }
+
+    // Part B: Imported mixed-VAT invoice with an own partial credit note lacking a snapshot keeps the external-import hint
+    $imported = app(ImportInvoice::class)(
+        [
+            'number' => 'IMP-S01-MIX',
+            'issued_on' => '2026-06-01',
+            'paid_on' => '2026-06-05',
+            'total' => 22_600,
+            'tax_lines' => [
+                ['rate' => 1900, 'net' => 10_000, 'vat' => 1_900],
+                ['rate' => 700, 'net' => 10_000, 'vat' => 700],
+            ],
+            'items' => [
+                ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+                ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+            ],
+        ],
+        $contact,
+        null,
+        null,
+    );
+
+    CreditNote::query()->create([
+        'invoice_id' => $imported->id,
+        'number' => 'GS-2026-S01-IMP-OWN',
+        'issued_at' => now()->subDays(3),
+        'amount' => 5_000,
+        'credited_item_ids' => null,
+        'reason' => 'Eigene ohne Snapshot auf Import',
+        'pdf_path' => null,
+    ]);
+
+    $impProps = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$imported->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($impProps['ownCreditBlockedMessage'] ?? '')->toContain('extern ausstellen und importieren');
+
+    expect(fn () => app(IssueCreditNote::class)($imported->fresh(), 17_600, 'Rest Import', $admin))
+        ->toThrow(ValidationException::class, 'extern ausstellen und importieren');
+
+    // And the promised external import actually works on the imported invoice
+    $importedCredit = app(ImportCreditNote::class)($imported->fresh(), [
+        'number' => 'GS-EXT-S01-1',
+        'issued_on' => '2026-06-15',
+        'amount' => 17_600,
+        'reason' => 'Externe Restgutschrift',
+    ], null);
+    expect((int) $importedCredit->amount)->toBe(17_600);
+});
+
+it('S-02: SettlePaymentPlan :part:2 and position-based credit notes refuse with 422 before Stripe or numbering when an earlier position-bound credit note has a contradictory or missing snapshot', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $project = ClientCase::factory()->create();
+    $contact = Contact::factory()->create(['name' => 'S02 Kunde', 'email' => 's02@example.test']);
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $mixedQuote = mixedRateQuoteForReview($project, 'AN-S02');
+
+    [$plan, [$r1]] = reviewPlan($project, [
+        ['amount' => 22_610, 'quote_id' => $mixedQuote->id, 'due' => '2026-08-01'],
+    ]);
+    $inv = app(IssueInvoice::class)($r1, dispatchRender: false)->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_s02_s1', checkoutSessionId: 'cs_test_s02_s1');
+    StripeCheckoutSettlement::query()->where('payment_installment_id', $r1->id)->delete();
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $r1->id,
+        'session_id' => 'cs_test_s02_s1',
+        'payment_intent_id' => 'pi_s02_s1',
+        'amount' => 15_000,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $r1->id,
+        'session_id' => 'cs_test_s02_s2',
+        'payment_intent_id' => 'pi_s02_s2',
+        'amount' => 7_610,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+
+    $decisions = [$r1->public_id => ['action' => 'credit', 'amount' => 22_610]];
+
+    // Run 1: partial failure creates GS-1 (150,00 €, credited_item_ids = [$r1Item->id])
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_s02_s1', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']],
+        ['status' => 402, 'body' => ['error' => ['type' => 'card_error', 'message' => 'declined']]],
+    ]));
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), $decisions, $admin))
+        ->toThrow(ValidationException::class);
+
+    $gs1 = CreditNote::query()->where('invoice_id', $inv->id)->sole();
+    $counterBefore = NumberCounter::where('document_type', DocumentType::CreditNote->value)->count();
+
+    // Case A: Contradictory snapshot on GS-1 (7 % VAT 140,19 / 9,81 exceeds r1's 7 % bucket 65,42 / 4,58)
+    $snapPath = MergeDataSnapshot::pathFor((string) $gs1->pdf_path);
+    Storage::disk('documents')->put($snapPath, json_encode([
+        'creditNote' => [
+            'vatLines' => [
+                ['rate' => '7 %', 'net' => '140,19 €', 'vat' => '9,81 €'],
+            ],
+            'smallBusiness' => false,
+        ],
+    ], JSON_THROW_ON_ERROR));
+
+    $fakeCorrupt = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_s02_must_not_run_a', 'object' => 'refund', 'amount' => 7_610, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeCorrupt);
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), $decisions, $admin))
+        ->toThrow(ValidationException::class);
+    expect($fakeCorrupt->requests)->toBeEmpty()
+        ->and(CreditNote::query()->where('invoice_id', $inv->id)->count())->toBe(1)
+        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe($counterBefore)
+        ->and($plan->fresh()->isSettled())->toBeFalse();
+
+    // Case B: Missing .json snapshot file despite pdf_path being set
+    Storage::disk('documents')->delete($snapPath);
+
+    $fakeMissing = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_s02_must_not_run_b', 'object' => 'refund', 'amount' => 7_610, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeMissing);
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), $decisions, $admin))
+        ->toThrow(ValidationException::class);
+    expect($fakeMissing->requests)->toBeEmpty()
+        ->and(CreditNote::query()->where('invoice_id', $inv->id)->count())->toBe(1)
+        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe($counterBefore)
+        ->and($plan->fresh()->isSettled())->toBeFalse();
+});
+
+it('S-03: refuses pre-v0.27.2 legacy snapshots without vatLines on mixed-VAT invoices even when combined VAT sits within 1 cent of a single-rate calculation, while leaving single-rate invoices unaffected', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'S03 Legacy', 'email' => 's03legacy@example.test']);
+
+    // Mixed-VAT invoice: 1.000,00 € net @ 19 % (1.190,00 €) + 10,00 € net @ 7 % (10,70 €) = 1.200,70 €
+    $mixedInv = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900],
+            ['title' => 'Abzug 7', 'quantity' => 1, 'unit_price' => 1_000, 'vat_rate' => 700],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($mixedInv->installments()->sole(), SettledVia::Stripe, '2026-12-10', 'pi_s03_mix', checkoutSessionId: 'cs_test_s03_mix');
+
+    // Pre-v0.27.2 snapshot without vatLines: 10,00 € split 8,41 € net + 1,59 € vat @ "19 %" (within 1 ct of pure 19 %: 8,40 / 1,60!)
+    CreditNote::query()->create([
+        'invoice_id' => $mixedInv->id,
+        'number' => 'GS-2025-S03-MIX',
+        'issued_at' => now()->subMonths(4),
+        'amount' => 1_000,
+        'credited_item_ids' => null,
+        'reason' => 'Vor-v0.27.2 Mischsatz 1-Cent-Randfall',
+        'pdf_path' => 'credit-notes/test/s03-legacy-1ct.pdf',
+    ]);
+    Storage::disk('documents')->put(MergeDataSnapshot::pathFor('credit-notes/test/s03-legacy-1ct.pdf'), json_encode([
+        'creditNote' => [
+            'net' => '8,41 €',
+            'vatRate' => '19 %',
+            'vat' => '1,59 €',
+            'gross' => '10,00 €',
+            'vatNote' => '',
+        ],
+    ], JSON_THROW_ON_ERROR));
+
+    $fake = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fake);
+
+    expect(fn () => app(IssueCreditNote::class)($mixedInv->fresh(), 119_070, 'Rest Mischsatz', $admin))
+        ->toThrow(ValidationException::class);
+    expect(fn () => app(IssueCreditNote::class)($mixedInv->fresh(), 119_070, 'Rest Mischsatz ohne Stripe', $admin, skipStripeRefund: true))
+        ->toThrow(ValidationException::class);
+
+    expect($fake->requests)->toBeEmpty()
+        ->and(CreditNote::query()->where('invoice_id', $mixedInv->id)->count())->toBe(1)
+        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe(0);
+
+    // Single-rate invoice with pre-v0.27.2 snapshot without vatLines STILL works cleanly
+    $singleInv = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($singleInv->installments()->sole(), SettledVia::Transfer, '2026-12-10', null);
+
+    CreditNote::query()->create([
+        'invoice_id' => $singleInv->id,
+        'number' => 'GS-2025-S03-SGL',
+        'issued_at' => now()->subMonths(4),
+        'amount' => 1_000,
+        'credited_item_ids' => null,
+        'reason' => 'Vor-v0.27.2 Einzelsatz',
+        'pdf_path' => 'credit-notes/test/s03-legacy-single.pdf',
+    ]);
+    Storage::disk('documents')->put(MergeDataSnapshot::pathFor('credit-notes/test/s03-legacy-single.pdf'), json_encode([
+        'creditNote' => [
+            'net' => '8,40 €',
+            'vatRate' => '19 %',
+            'vat' => '1,60 €',
+            'gross' => '10,00 €',
+            'vatNote' => '',
+        ],
+    ], JSON_THROW_ON_ERROR));
+
+    $singleRest = app(IssueCreditNote::class)($singleInv->fresh(), 118_000, 'Rest Einzelsatz', $admin);
+    expect((int) $singleRest->amount)->toBe(118_000);
+});
