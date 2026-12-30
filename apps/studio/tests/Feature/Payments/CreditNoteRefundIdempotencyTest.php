@@ -471,7 +471,7 @@ it('prevents double Stripe refunds on API and MCP retries (>24h) while allowing 
     $this->travel(25)->hours();
 
     $retryMcp = app()->call([$tool, 'handle'], ['request' => new McpRequest($mcpArgs)]);
-    expect($retryMcp->isError())->toBeFalse()
+    expect($retryMcp->getStructuredContent()['created'] ?? null)->toBeTrue()
         ->and($mcpFake->requests)->toHaveCount(1)
         ->and(CreditNote::query()->where('invoice_id', $mcpInvoice->id)->sole()->stripe_refund_id)->toBe('re_mcp_1');
 
@@ -480,7 +480,7 @@ it('prevents double Stripe refunds on API and MCP retries (>24h) while allowing 
         'amount' => 15_000,
         'reason' => 'MCP Teilgutschrift 2',
     ])]);
-    expect($secondMcp->isError())->toBeFalse()
+    expect($secondMcp->getStructuredContent()['created'] ?? null)->toBeTrue()
         ->and($mcpFake->requests)->toHaveCount(2)
         ->and(CreditNote::query()->where('invoice_id', $mcpInvoice->id)->orderBy('id')->pluck('stripe_refund_id')->all())
         ->toBe(['re_mcp_1', 're_mcp_2']);

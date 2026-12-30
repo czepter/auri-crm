@@ -126,8 +126,9 @@ class ApiTool extends Tool
 
         /** @var array<string, mixed> $decoded */
         $decoded = $this->keepEmptyObjects(json_decode($body)) ?? [];
+        $replayed = $response->headers->get('X-Idempotent-Replay') === '1';
 
-        return Response::structured(($this->definition->structure)($decoded));
+        return Response::structured(($this->definition->structure)($decoded, $replayed));
     }
 
     /** An assoc decode cannot tell `{}` from `[]`, so empty objects are kept as stdClass. */

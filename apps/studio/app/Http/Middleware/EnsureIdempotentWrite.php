@@ -132,6 +132,8 @@ class EnsureIdempotentWrite
             return response()->json(['message' => 'A request with this idempotency key is already in progress.'], 409);
         }
 
-        return response()->json($existing->response_body ?? [], $existing->response_status);
+        return response()
+            ->json($existing->response_body ?? [], $existing->response_status)
+            ->header('X-Idempotent-Replay', '1');
     }
 }

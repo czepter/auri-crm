@@ -72,7 +72,11 @@ class CreditNoteController extends Controller
             $notifications->send($recipient->contact, new CreditNoteSent($note));
         }
 
-        return response()->json(['data' => CreditNoteRowData::fromModel($note->load('invoice.case', 'invoice.contact'))], 201);
+        $response = response()->json(['data' => CreditNoteRowData::fromModel($note->load('invoice.case', 'invoice.contact'))], 201);
+
+        return $note->wasRecentlyCreated
+            ? $response
+            : $response->header('X-Idempotent-Replay', '1');
     }
 
     public function showDraft(Invoice $invoice): JsonResponse
