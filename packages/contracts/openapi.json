@@ -1745,6 +1745,9 @@
                                             "minimum": 1
                                         }
                                     },
+                                    "credit_full_remainder": {
+                                        "type": "boolean"
+                                    },
                                     "reason": {
                                         "type": [
                                             "string",

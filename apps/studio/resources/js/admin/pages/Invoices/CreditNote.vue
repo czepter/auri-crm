@@ -17,7 +17,7 @@ import { Textarea } from '@/ui/textarea'
 import { formatEuros } from '@/lib/money'
 import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 
-type Draft = { taken?: boolean[]; positions?: number[]; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
+type Draft = { taken?: boolean[]; positions?: number[]; credit_full_remainder?: boolean; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
 
 const props = defineProps<{
   invoice: App.Payments.Data.InvoiceDetailData
@@ -27,6 +27,8 @@ const props = defineProps<{
   pendingPositions?: number[] | null
   unallocatedCreditAmount?: number
   canCreditFullRemainder?: boolean
+  remainderOnly?: boolean
+  ownCreditBlockedMessage?: string | null
   draft: Draft | null
   studioName: string | null
   refundToken?: string
@@ -40,7 +42,11 @@ const selectable = computed(() => props.invoice.items.length > 1)
 const hasSelectablePositionWithinCreditable = computed(() =>
   props.invoice.items.some((item, index) => !creditedSet.value.has(positionOf(item, index)) && item.gross > 0 && item.gross <= props.creditable),
 )
-const creditFullRemainder = ref(Boolean(props.canCreditFullRemainder && !hasSelectablePositionWithinCreditable.value))
+const creditFullRemainder = ref(
+  props.remainderOnly
+    ? true
+    : (props.canCreditFullRemainder ? (props.draft?.credit_full_remainder ?? !hasSelectablePositionWithinCreditable.value) : false),
+)
 const taken = ref(
   props.invoice.items.map((item, index) => {
     const pos = positionOf(item, index)
@@ -66,7 +72,14 @@ const amount = computed(() =>
       ),
 )
 const over = computed(() => !creditFullRemainder.value && amount.value > props.creditable)
-const cannotSubmit = computed(() => form.processing || (!creditFullRemainder.value && selectedPositions.value.length === 0) || amount.value <= 0 || over.value)
+const cannotSubmit = computed(() =>
+  form.processing
+  || Boolean(props.ownCreditBlockedMessage)
+  || (Boolean(props.remainderOnly) && !props.canCreditFullRemainder)
+  || (!creditFullRemainder.value && selectedPositions.value.length === 0)
+  || amount.value <= 0
+  || over.value,
+)
 const previewing = ref(false)
 const confirmingSkipStripe = ref(false)
 const form = useForm({
@@ -111,7 +124,13 @@ function submit() {
 }
 
 function saveDraft() {
-  form.transform((data) => ({ ...data, issued_on: data.issued_on || null, taken: taken.value, positions: selectedPositions.value })).put(`/rechnungen/${row.value.id}/gutschrift/entwurf`)
+  form.transform((data) => ({
+    ...data,
+    issued_on: data.issued_on || null,
+    taken: taken.value,
+    credit_full_remainder: creditFullRemainder.value,
+    ...(creditFullRemainder.value ? {} : { positions: selectedPositions.value }),
+  })).put(`/rechnungen/${row.value.id}/gutschrift/entwurf`)
 }
 </script>
 
@@ -134,7 +153,16 @@ function saveDraft() {
         <AlertDescription>{{ $t('invoiceDetail.stripeRefundReviewBody') }}</AlertDescription>
       </Alert>
 
-      <Alert v-if="(unallocatedCreditAmount ?? 0) > 0" variant="warning" class="mb-4">
+      <Alert v-if="ownCreditBlockedMessage" variant="warning" class="mb-4">
+        <AlertDescription>{{ ownCreditBlockedMessage }}</AlertDescription>
+      </Alert>
+
+      <Alert v-else-if="remainderOnly" variant="warning" class="mb-4">
+        <AlertTitle>{{ $t('creditNoteBuilder.remainderOnlyTitle') }}</AlertTitle>
+        <AlertDescription>{{ $t('creditNoteBuilder.remainderOnlyBody', { amount: formatEuros(unallocatedCreditAmount ?? 0) }) }}</AlertDescription>
+      </Alert>
+
+      <Alert v-else-if="(unallocatedCreditAmount ?? 0) > 0" variant="warning" class="mb-4">
         <AlertTitle>{{ $t('creditNoteBuilder.unallocatedCreditTitle') }}</AlertTitle>
         <AlertDescription>{{ $t('creditNoteBuilder.unallocatedCreditBody', { amount: formatEuros(unallocatedCreditAmount ?? 0) }) }}</AlertDescription>
       </Alert>
@@ -182,7 +210,7 @@ function saveDraft() {
             </tbody>
           </table>
           <p v-if="!creditFullRemainder" class="m-0 text-small text-ink-2">{{ $t('creditNoteBuilder.wholePositionsOnly') }}</p>
-          <label v-if="canCreditFullRemainder" class="flex items-center gap-2">
+          <label v-if="canCreditFullRemainder && !remainderOnly" class="flex items-center gap-2">
             <Checkbox v-model="creditFullRemainder" />
             {{ $t('creditNoteBuilder.creditFullRemainder', { amount: formatEuros(creditable) }) }}
           </label>

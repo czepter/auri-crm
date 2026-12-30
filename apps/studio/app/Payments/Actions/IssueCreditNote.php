@@ -285,6 +285,44 @@ class IssueCreditNote
         $invoice->loadMissing(['items.installment', 'installments.plan.case']);
         $invoiceFigures = InvoiceFigures::forInvoice($invoice);
         $existingCreditNotes = $invoice->creditNotes()->get();
+
+        if ($existingCreditNotes->contains(fn (CreditNote $note) => $note->isImported())) {
+            throw ValidationException::withMessages([
+                'amount' => __('payments.creditNoteImportedPaperBlocksOwn'),
+            ]);
+        }
+
+        $ownAttempt = null;
+
+        if ($settlementKey !== null) {
+            $ownAttempt = CreditNoteRefundAttempt::query()
+                ->where('request_token', $settlementKey)
+                ->first();
+
+            if ($ownAttempt !== null) {
+                if ($ownAttempt->invoice_id !== $invoice->id
+                    || (int) $ownAttempt->amount !== $amount
+                    || $ownAttempt->refund_installment_id !== $refundInstallment?->id
+                    || ! self::sameItemSelection($ownAttempt->credited_item_ids, $normalizedItemIds)) {
+                    throw ValidationException::withMessages([
+                        'amount' => $ownAttempt->status === 'pending'
+                            ? __('payments.creditNotePendingMismatch', ['amount' => ((int) $ownAttempt->amount) / 100])
+                            : __('payments.creditNoteTokenMismatch'),
+                    ]);
+                }
+
+                if ($ownAttempt->status === 'pending') {
+                    foreach ($ownAttempt->steps ?? [] as $step) {
+                        if (PaymentSettings::stripeSecretKeyForSession($step['session_id'] ?? null) === null) {
+                            throw ValidationException::withMessages(['amount' => __('payments.creditNoteStripeModeMismatch')]);
+                        }
+                    }
+
+                    return;
+                }
+            }
+        }
+
         $pendingAttempts = CreditNoteRefundAttempt::query()
             ->where('invoice_id', $invoice->id)
             ->where('status', 'pending')
@@ -299,25 +337,58 @@ class IssueCreditNote
             && $reservedOnInvoice === 0
             && ($alreadyCreditedAmount + $additionalPlannedOnInvoice + $amount) === $invoiceFigures->gross;
 
-        if ($normalizedItemIds === null && count($invoiceFigures->rates) > 1 && ! $isCompletingInvoiceCredit) {
+        $hasMixedVat = count($invoiceFigures->rates) > 1;
+        $hasUnallocatedCredit = $existingCreditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
+
+        if ($hasMixedVat && $hasUnallocatedCredit && $normalizedItemIds !== null) {
+            throw ValidationException::withMessages([
+                'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
+            ]);
+        }
+
+        if ($normalizedItemIds === null && $hasMixedVat && ! $isCompletingInvoiceCredit) {
             throw ValidationException::withMessages([
                 'positions' => __('payments.creditNoteMixedVatRequiresItems'),
             ]);
         }
 
-        if ($normalizedItemIds !== null) {
-            $alreadyCreditedItemIds = $existingCreditNotes
-                ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
-                ->merge($pendingAttempts->flatMap(fn (CreditNoteRefundAttempt $pending) => is_array($pending->credited_item_ids) ? $pending->credited_item_ids : []))
-                ->merge($additionalPlannedItemIds)
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->all();
-
-            if (array_intersect($normalizedItemIds, $alreadyCreditedItemIds) !== []) {
+        if ($normalizedItemIds === null && $hasMixedVat && $isCompletingInvoiceCredit && $existingCreditNotes->isNotEmpty() && $additionalPlannedOnInvoice === 0) {
+            if (InvoiceFigures::exactRemainderForCreditNote($invoice, $existingCreditNotes, $amount) === null) {
                 throw ValidationException::withMessages([
-                    'positions' => __('payments.creditNoteItemAlreadyCredited'),
+                    'amount' => __('payments.creditNoteRemainderTaxUnclear'),
                 ]);
+            }
+        }
+
+        $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
+
+        if ($normalizedItemIds !== null) {
+            if ($isSettlementDeltaPart && count($normalizedItemIds) === 1) {
+                $itemId = $normalizedItemIds[0];
+                $itemGross = InvoiceFigures::forItems($invoice, [$itemId])->gross;
+                $alreadyOnItem = (int) $existingCreditNotes
+                    ->filter(fn (CreditNote $note) => $note->credited_item_ids === [$itemId])
+                    ->sum('amount');
+
+                if ($amount > max(0, $itemGross - $alreadyOnItem)) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $itemGross - $alreadyOnItem) / 100]),
+                    ]);
+                }
+            } else {
+                $alreadyCreditedItemIds = $existingCreditNotes
+                    ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
+                    ->merge($pendingAttempts->flatMap(fn (CreditNoteRefundAttempt $pending) => is_array($pending->credited_item_ids) ? $pending->credited_item_ids : []))
+                    ->merge($additionalPlannedItemIds)
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->all();
+
+                if (array_intersect($normalizedItemIds, $alreadyCreditedItemIds) !== []) {
+                    throw ValidationException::withMessages([
+                        'positions' => __('payments.creditNoteItemAlreadyCredited'),
+                    ]);
+                }
             }
         }
 
@@ -498,6 +569,12 @@ class IssueCreditNote
             $invoiceFigures = InvoiceFigures::forInvoice($locked);
             $existingCreditNotes = $locked->creditNotes()->get();
 
+            if ($existingCreditNotes->contains(fn (CreditNote $note) => $note->isImported())) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteImportedPaperBlocksOwn'),
+                ]);
+            }
+
             $otherPendingAttempts = CreditNoteRefundAttempt::query()
                 ->where('invoice_id', $locked->id)
                 ->where('status', 'pending')
@@ -513,24 +590,57 @@ class IssueCreditNote
                 && $reservedOnInvoice === 0
                 && ($alreadyCreditedAmount + $amount) === $invoiceFigures->gross;
 
-            if ($itemIds === null && count($invoiceFigures->rates) > 1 && ! $isCompletingInvoiceCredit) {
+            $hasMixedVat = count($invoiceFigures->rates) > 1;
+            $hasUnallocatedCredit = $existingCreditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
+
+            if ($hasMixedVat && $hasUnallocatedCredit && $itemIds !== null) {
+                throw ValidationException::withMessages([
+                    'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
+                ]);
+            }
+
+            if ($itemIds === null && $hasMixedVat && ! $isCompletingInvoiceCredit) {
                 throw ValidationException::withMessages([
                     'positions' => __('payments.creditNoteMixedVatRequiresItems'),
                 ]);
             }
 
-            if ($itemIds !== null) {
-                $alreadyCreditedItemIds = $existingCreditNotes
-                    ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
-                    ->merge($otherPendingAttempts->flatMap(fn (CreditNoteRefundAttempt $pending) => is_array($pending->credited_item_ids) ? $pending->credited_item_ids : []))
-                    ->map(fn ($id) => (int) $id)
-                    ->unique()
-                    ->all();
-
-                if (array_intersect($itemIds, $alreadyCreditedItemIds) !== []) {
+            if ($itemIds === null && $hasMixedVat && $isCompletingInvoiceCredit && $existingCreditNotes->isNotEmpty()) {
+                if (InvoiceFigures::exactRemainderForCreditNote($locked, $existingCreditNotes, $amount) === null) {
                     throw ValidationException::withMessages([
-                        'positions' => __('payments.creditNoteItemAlreadyCredited'),
+                        'amount' => __('payments.creditNoteRemainderTaxUnclear'),
                     ]);
+                }
+            }
+
+            $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
+
+            if ($itemIds !== null) {
+                if ($isSettlementDeltaPart && count($itemIds) === 1) {
+                    $itemId = $itemIds[0];
+                    $itemGross = InvoiceFigures::forItems($locked, [$itemId])->gross;
+                    $alreadyOnItem = (int) $existingCreditNotes
+                        ->filter(fn (CreditNote $note) => $note->credited_item_ids === [$itemId])
+                        ->sum('amount');
+
+                    if ($amount > max(0, $itemGross - $alreadyOnItem)) {
+                        throw ValidationException::withMessages([
+                            'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $itemGross - $alreadyOnItem) / 100]),
+                        ]);
+                    }
+                } else {
+                    $alreadyCreditedItemIds = $existingCreditNotes
+                        ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
+                        ->merge($otherPendingAttempts->flatMap(fn (CreditNoteRefundAttempt $pending) => is_array($pending->credited_item_ids) ? $pending->credited_item_ids : []))
+                        ->map(fn ($id) => (int) $id)
+                        ->unique()
+                        ->all();
+
+                    if (array_intersect($itemIds, $alreadyCreditedItemIds) !== []) {
+                        throw ValidationException::withMessages([
+                            'positions' => __('payments.creditNoteItemAlreadyCredited'),
+                        ]);
+                    }
                 }
             }
 
@@ -1181,6 +1291,11 @@ class IssueCreditNote
                 }
 
                 $succeededAmount = array_sum(array_map(fn (array $row): int => (int) $row['amount'], $succeededSteps));
+                $partialItemIds = $settlementKey !== null
+                    && is_array($attempt->credited_item_ids)
+                    && count($attempt->credited_item_ids) === 1
+                    ? array_values(array_map('intval', $attempt->credited_item_ids))
+                    : null;
                 $partialNote = $this->finalizeAttempt(
                     $invoice,
                     $attempt,
@@ -1194,6 +1309,7 @@ class IssueCreditNote
                     $template,
                     $settlementKey,
                     hasStripe: true,
+                    creditedItemIds: $partialItemIds,
                 );
 
                 throw ValidationException::withMessages([

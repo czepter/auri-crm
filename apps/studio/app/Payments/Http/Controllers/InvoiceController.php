@@ -144,7 +144,9 @@ class InvoiceController extends Controller
                     ? array_values(array_filter(array_map('intval', $draft->payload['positions']), fn (int $pos) => $pos >= 1 && $pos <= $items->count()))
                     : null;
 
-                if ($draftPositions !== null) {
+                if (! empty($draft->payload['credit_full_remainder'])) {
+                    $amount = max(0, $invoice->paidAmount() - $invoice->creditedAmount());
+                } elseif ($draftPositions !== null) {
                     $draftItemIds = collect($draftPositions)
                         ->map(fn (int $pos) => (int) $items[$pos - 1]->id)
                         ->reject(fn (int $id) => in_array($id, $creditedIds, true))
@@ -886,10 +888,22 @@ class InvoiceController extends Controller
             ->reject(fn (array $item) => in_array($item['position'], $creditedPositions, true))
             ->sum('gross');
 
+        $hasMixedVat = count($detail->taxLines) > 1;
+        $hasImportedCreditNote = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->isImported());
+        $remainderOnly = $hasMixedVat && $unallocatedCreditAmount > 0;
+
         $canCreditFullRemainder = $invoice->creditNotes->isNotEmpty()
             && $creditable > 0
             && $invoice->paidAmount() === $detail->gross
             && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable);
+
+        $ownCreditBlockedMessage = null;
+
+        if ($hasImportedCreditNote) {
+            $ownCreditBlockedMessage = __('payments.creditNoteImportedPaperBlocksOwn');
+        } elseif ($remainderOnly && $canCreditFullRemainder && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $creditable) === null) {
+            $ownCreditBlockedMessage = __('payments.creditNoteRemainderTaxUnclear');
+        }
 
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => $detail,
@@ -899,6 +913,8 @@ class InvoiceController extends Controller
             'pendingPositions' => $pendingPositions,
             'unallocatedCreditAmount' => $unallocatedCreditAmount,
             'canCreditFullRemainder' => $canCreditFullRemainder,
+            'remainderOnly' => $remainderOnly,
+            'ownCreditBlockedMessage' => $ownCreditBlockedMessage,
             'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
             'studioName' => StudioSettings::current()->display_name,
             'refundToken' => $pendingAttempt?->request_token
@@ -917,6 +933,7 @@ class InvoiceController extends Controller
             'taken.*' => ['boolean'],
             'positions' => ['nullable', 'array'],
             'positions.*' => ['integer', 'min:1'],
+            'credit_full_remainder' => ['sometimes', 'boolean'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
         ]));
@@ -1021,10 +1038,22 @@ class InvoiceController extends Controller
 
         $invoice->load(['case', 'contact', 'installments.plan.case', 'items.installment', 'creditNotes']);
 
+        if ($invoice->creditNotes->contains(fn (CreditNote $note) => $note->isImported())) {
+            throw ValidationException::withMessages(['amount' => __('payments.creditNoteImportedPaperBlocksOwn')]);
+        }
+
+        $invoiceFigures = InvoiceFigures::forInvoice($invoice);
+        $hasMixedVat = count($invoiceFigures->rates) > 1;
+        $hasUnallocated = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
+
         $creditedItemIds = null;
         $amount = (int) ($validated['amount'] ?? 0);
 
         if (isset($validated['positions'])) {
+            if ($hasMixedVat && $hasUnallocated) {
+                throw ValidationException::withMessages(['positions' => __('payments.creditNoteUnallocatedRemainderOnly')]);
+            }
+
             $creditedItemIds = IssueCreditNote::resolvePositionsToItemIds($invoice, $validated['positions']);
             $derivedAmount = InvoiceFigures::forItems($invoice, $creditedItemIds)->gross;
 
@@ -1034,13 +1063,16 @@ class InvoiceController extends Controller
 
             $amount = $derivedAmount;
         } elseif ($amount > 0) {
-            $invoiceFigures = InvoiceFigures::forInvoice($invoice);
             $alreadyCredited = $invoice->creditedAmount();
             $remaining = $invoice->paidAmount() - $alreadyCredited;
             $isCompletingCredit = $amount === $remaining && ($alreadyCredited + $amount) === $invoiceFigures->gross;
 
-            if (count($invoiceFigures->rates) > 1 && ! $isCompletingCredit) {
+            if ($hasMixedVat && ! $isCompletingCredit) {
                 throw ValidationException::withMessages(['positions' => __('payments.creditNoteMixedVatRequiresItems')]);
+            }
+
+            if ($hasMixedVat && $isCompletingCredit && $invoice->creditNotes->isNotEmpty() && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $amount) === null) {
+                throw ValidationException::withMessages(['amount' => __('payments.creditNoteRemainderTaxUnclear')]);
             }
         }
 

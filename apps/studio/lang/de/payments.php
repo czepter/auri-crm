@@ -109,6 +109,9 @@ return [
     'creditNoteItemsAmountMismatch' => 'Betrag passt nicht zu den gewählten Positionen.',
     'creditNoteItemAlreadyCredited' => 'Mindestens eine gewählte Position wurde bereits gutgeschrieben.',
     'creditNoteMixedVatRequiresItems' => 'Bei gemischten Steuersätzen Positionen für die Teilgutschrift wählen.',
+    'creditNoteUnallocatedRemainderOnly' => 'Nach einer Gutschrift ohne Positionszuordnung ist bei gemischten Steuersätzen nur noch der komplette Restbetrag gutschreibbar.',
+    'creditNoteRemainderTaxUnclear' => 'Die Steuerzeilen der bisherigen Gutschriften lassen keinen sauberen Restabgleich zu.',
+    'creditNoteImportedPaperBlocksOwn' => 'Zu dieser Rechnung existiert eine importierte Papier-Gutschrift ohne Steuerzeilen. Weitere Gutschrift extern ausstellen und importieren.',
 
     // #418: die Gründe, die auf Storno und Gutschrift landen, wenn der Plan
     // als Ganzes abgewickelt wird.
@@ -117,6 +120,9 @@ return [
     'settleUndated' => 'Erst „Datum nachtragen“: :rates',
     'settleVoidReason' => 'Shooting abgesagt, Zahlungsplan abgewickelt',
     'settleCreditReason' => 'Shooting abgesagt, Anzahlung erstattet',
+    'settleRefundStateUnclear' => 'Bereits erstattete Beträge sind nicht eindeutig belegt. Bitte Zahlungen und Gutschriften prüfen.',
+    'settleAlreadyExceedsAmount' => 'Bereits :refunded € erstattet; bestätigter Betrag liegt darunter.',
+    'settleSumMismatch' => 'Erstattete Summe stimmt nicht mit dem bestätigten Betrag überein.',
 
     // Hochgeladene Rechnungen und Dateien.
     'importQuickTitle' => 'Rechnung :number',

@@ -904,6 +904,8 @@
     "alreadyCredited": "Bereits gutgeschrieben",
     "unallocatedCreditTitle": "Bestehende Gutschrift ohne Positionszuordnung",
     "unallocatedCreditBody": "Bereits gutgeschrieben: {amount}. Zuordnung zu einzelnen Positionen fehlt.",
+    "remainderOnlyTitle": "Nur kompletter Restbetrag gutschreibbar",
+    "remainderOnlyBody": "Bereits gutgeschrieben ohne Positionszuordnung: {amount}. Bei gemischten Steuersätzen sind keine einzelnen Positionen mehr wählbar.",
     "creditFullRemainder": "Offenen Restbetrag gutschreiben ({amount})",
     "stripeRefundCap": "Stripe erstattet {amount}",
     "exceeds": "Höchstens {amount} — nur ganze Positionen"

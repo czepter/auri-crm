@@ -99,6 +99,7 @@ class CreditNoteController extends Controller
             'taken.*' => ['boolean'],
             'positions' => ['nullable', 'array'],
             'positions.*' => ['integer', 'min:1'],
+            'credit_full_remainder' => ['sometimes', 'boolean'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
         ]));

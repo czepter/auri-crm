@@ -707,6 +707,11 @@ final class InvoiceFigures
             }
         }
 
+        $earlier = $invoice->creditNotes
+            ->filter(fn (CreditNote $other) => $creditNote->exists ? $other->id < $creditNote->id : true)
+            ->values();
+        $earlierTotal = (int) $earlier->sum('amount');
+
         $selectedIds = is_array($creditNote->credited_item_ids) && $creditNote->credited_item_ids !== []
             ? array_values(array_map('intval', $creditNote->credited_item_ids))
             : null;
@@ -714,15 +719,20 @@ final class InvoiceFigures
         if ($selectedIds !== null) {
             $positionFigures = self::forItems($invoice, $selectedIds);
 
-            return $amount === $positionFigures->gross
-                ? $positionFigures
-                : $positionFigures->share($amount);
-        }
+            if ($amount === $positionFigures->gross) {
+                return $positionFigures;
+            }
 
-        $earlier = $invoice->creditNotes
-            ->filter(fn (CreditNote $other) => $creditNote->exists ? $other->id < $creditNote->id : true)
-            ->values();
-        $earlierTotal = (int) $earlier->sum('amount');
+            if ($earlier->isNotEmpty() && ($earlierTotal + $amount) === $full->gross) {
+                $remainder = self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $amount);
+
+                if ($remainder !== null) {
+                    return $remainder;
+                }
+            }
+
+            return $positionFigures->share($amount);
+        }
 
         if ($earlier->isNotEmpty() && ($earlierTotal + $amount) === $full->gross) {
             $remainder = self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $amount);
@@ -733,6 +743,25 @@ final class InvoiceFigures
         }
 
         return $full->share($amount);
+    }
+
+    /**
+     * Strict tax-line remainder (original invoice minus all earlier credit
+     * notes) with NO pro-rata fallback: returns null if any earlier note is an
+     * imported paper note without tax lines or if any rate bucket turns negative.
+     *
+     * @param  Collection<int, CreditNote>  $earlier
+     */
+    public static function exactRemainderForCreditNote(Invoice $invoice, Collection $earlier, int $expectedGross): ?self
+    {
+        if ($earlier->contains(fn (CreditNote $note) => $note->isImported())) {
+            return null;
+        }
+
+        $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
+        $full = self::forInvoice($invoice);
+
+        return self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $expectedGross);
     }
 
     /**
@@ -803,7 +832,10 @@ final class InvoiceFigures
         }
 
         $amount = (int) $creditNote->amount;
-        $smallBusiness = (bool) ($block['smallBusiness'] ?? false);
+        $vatNoteText = trim((string) ($block['vatNote'] ?? ''));
+        $smallBusiness = is_bool($block['smallBusiness'] ?? null)
+            ? (bool) $block['smallBusiness']
+            : $vatNoteText !== '';
         $vatLines = is_array($block['vatLines'] ?? null) ? $block['vatLines'] : [];
         $rates = [];
 
@@ -823,8 +855,21 @@ final class InvoiceFigures
             $rates[] = ['rate' => $rate, 'net' => $net, 'vat' => $vat];
         }
 
-        if ($rates === [] && $smallBusiness) {
-            $rates = [['rate' => 0, 'net' => $amount, 'vat' => 0]];
+        // Pre-v0.27.2 snapshots froze single-rate net/vatRate/vat/vatNote without vatLines or smallBusiness.
+        if ($rates === []) {
+            $legacyNet = self::parseEuroCents((string) ($block['net'] ?? ''));
+            $legacyVat = self::parseEuroCents((string) ($block['vat'] ?? ''));
+            $legacyRate = self::parseRateBasisPoints((string) ($block['vatRate'] ?? ''));
+
+            if ($smallBusiness) {
+                $netVal = $legacyNet ?? $amount;
+
+                if ($netVal === $amount) {
+                    $rates = [['rate' => 0, 'net' => $amount, 'vat' => 0]];
+                }
+            } elseif ($legacyRate !== null && $legacyNet !== null && $legacyVat !== null && ($legacyNet + $legacyVat) === $amount) {
+                $rates = [['rate' => $legacyRate, 'net' => $legacyNet, 'vat' => $legacyVat]];
+            }
         }
 
         if ($rates === []) {
@@ -839,7 +884,7 @@ final class InvoiceFigures
         }
 
         $rate = count($rates) === 1 ? $rates[0]['rate'] : ($smallBusiness ? 0 : $rates[0]['rate']);
-        $vatNote = $smallBusiness ? (is_string($block['vatNote'] ?? null) && $block['vatNote'] !== '' ? $block['vatNote'] : $full->vatNote) : null;
+        $vatNote = $smallBusiness ? ($vatNoteText !== '' ? $vatNoteText : $full->vatNote) : null;
 
         return new self($amount, $net, $vat, $rate, $vatNote, $rates, $smallBusiness);
     }

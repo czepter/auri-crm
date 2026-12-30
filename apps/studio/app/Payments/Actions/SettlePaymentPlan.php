@@ -11,6 +11,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoicePaymentRule;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
@@ -93,7 +94,7 @@ class SettlePaymentPlan
                     $recorded[$installment->public_id] = $this->settlePaid($plan, $installment, $decisions[$installment->public_id] ?? [], $actor);
                 }
 
-                return DB::transaction(function () use ($plan, $recorded, $actor) {
+                return DB::transaction(function () use ($plan, $decisions, $recorded, $actor) {
                     ClientCase::query()->whereKey($plan->case_id)->lockForUpdate()->first();
                     Quote::query()->where('case_id', $plan->case_id)->orderBy('id')->lockForUpdate()->get();
                     $locked = PaymentPlan::query()->lockForUpdate()->findOrFail($plan->id);
@@ -103,11 +104,26 @@ class SettlePaymentPlan
                     }
 
                     $dropped = [];
-                    $installments = $locked->installments()->orderBy('id')->lockForUpdate()->get()->sortBy('sort_order')->values();
+                    $installments = $locked->installments()->with('invoice.creditNotes')->orderBy('id')->lockForUpdate()->get()->sortBy('sort_order')->values();
                     $this->refuseUndatedTicks($installments);
 
                     foreach ($installments as $installment) {
-                        if ($installment->isCancelled() || (int) $installment->paid_amount > 0) {
+                        if ($installment->isCancelled()) {
+                            continue;
+                        }
+
+                        if ((int) $installment->paid_amount > 0) {
+                            $decision = $decisions[$installment->public_id] ?? [];
+
+                            if (($decision['action'] ?? 'keep') === 'credit' && $installment->invoice !== null) {
+                                $confirmed = (int) ($decision['amount'] ?? $installment->paid_amount);
+                                $credited = (int) $this->settlementCreditNotes($locked, $installment)->sum('amount');
+
+                                if ($credited !== $confirmed) {
+                                    throw ValidationException::withMessages(['plan' => __('payments.settleSumMismatch')]);
+                                }
+                            }
+
                             continue;
                         }
 
@@ -158,32 +174,96 @@ class SettlePaymentPlan
                 continue;
             }
 
-            $key = $this->settlementKey($plan, $installment);
+            $invoiceId = $installment->invoice->id;
+            $confirmed = (int) ($decision['amount'] ?? $installment->paid_amount);
+            $resolved = $this->resolveCreditPlan($plan, $installment, $confirmed);
 
-            if ($installment->invoice->creditNotes->contains('settlement_key', $key)) {
+            if ($resolved['delta'] === 0) {
                 continue;
             }
 
-            $invoiceId = $installment->invoice->id;
-            $amount = (int) ($decision['amount'] ?? $installment->paid_amount);
-            $itemIds = $this->rateItemIds($installment);
-
             $this->issueCreditNote->preflight(
                 $installment->invoice,
-                $amount,
+                $resolved['delta'],
                 refundInstallment: $installment,
-                itemIds: $itemIds,
-                settlementKey: $key,
+                itemIds: $resolved['itemIds'],
+                settlementKey: $resolved['partKey'],
                 additionalPlannedOnInvoice: $plannedByInvoice[$invoiceId] ?? 0,
                 additionalPlannedItemIds: $plannedItemsByInvoice[$invoiceId] ?? [],
             );
 
-            $plannedByInvoice[$invoiceId] = ($plannedByInvoice[$invoiceId] ?? 0) + $amount;
+            $plannedByInvoice[$invoiceId] = ($plannedByInvoice[$invoiceId] ?? 0) + $resolved['delta'];
 
-            if ($itemIds !== null) {
-                $plannedItemsByInvoice[$invoiceId] = [...($plannedItemsByInvoice[$invoiceId] ?? []), ...$itemIds];
+            if ($resolved['itemIds'] !== null) {
+                $plannedItemsByInvoice[$invoiceId] = [...($plannedItemsByInvoice[$invoiceId] ?? []), ...$resolved['itemIds']];
             }
         }
+    }
+
+    /**
+     * @return Collection<int, CreditNote>
+     */
+    private function settlementCreditNotes(PaymentPlan $plan, PaymentInstallment $installment): Collection
+    {
+        $invoice = $installment->invoice;
+
+        if ($invoice === null) {
+            return collect();
+        }
+
+        $key = $this->settlementKey($plan, $installment);
+
+        return CreditNote::query()
+            ->where('invoice_id', $invoice->id)
+            ->where(fn ($q) => $q->where('settlement_key', $key)->orWhere('settlement_key', 'like', $key.':part:%'))
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * @return array{already: int, delta: int, partKey: string, itemIds: list<int>|null, notes: Collection<int, CreditNote>}
+     */
+    private function resolveCreditPlan(PaymentPlan $plan, PaymentInstallment $installment, int $confirmedAmount): array
+    {
+        $invoice = $installment->invoice;
+        $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan.case']);
+
+        if ($invoice->creditNotes->contains('refund_allocation_unclear', true)) {
+            throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);
+        }
+
+        $documentedOnInvoice = (int) $invoice->creditNotes->sum('amount');
+        $stripeRefunded = (int) $installment->stripeCheckoutSettlements
+            ->where('applied', true)
+            ->sum('refunded_amount');
+
+        if ($stripeRefunded > $documentedOnInvoice) {
+            throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);
+        }
+
+        $notes = $this->settlementCreditNotes($plan, $installment);
+        $already = (int) $notes->sum('amount');
+
+        if ($already > $confirmedAmount) {
+            throw ValidationException::withMessages([
+                'amount' => __('payments.settleAlreadyExceedsAmount', ['refunded' => $already / 100]),
+            ]);
+        }
+
+        $key = $this->settlementKey($plan, $installment);
+        $delta = $confirmedAmount - $already;
+
+        if ($delta === 0) {
+            return ['already' => $already, 'delta' => 0, 'partKey' => $key, 'itemIds' => null, 'notes' => $notes];
+        }
+
+        $partKey = $already === 0 ? $key : "{$key}:part:".($notes->count() + 1);
+        $hasUnallocated = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
+        $invoiceFigures = InvoiceFigures::forInvoice($invoice);
+        $completesInvoice = ($documentedOnInvoice + $delta) === $invoiceFigures->gross;
+        $itemIds = (count($invoiceFigures->rates) > 1 && $hasUnallocated && $completesInvoice) ? null : $this->rateItemIds($installment);
+
+        return ['already' => $already, 'delta' => $delta, 'partKey' => $partKey, 'itemIds' => $itemIds, 'notes' => $notes];
     }
 
     /** @return list<int>|null */
@@ -231,26 +311,29 @@ class SettlePaymentPlan
             return ['action' => 'keep', 'amount' => (int) $installment->paid_amount];
         }
 
-        $key = $this->settlementKey($plan, $installment);
-        $existing = CreditNote::query()->where('settlement_key', $key)->first();
+        $confirmed = (int) ($decision['amount'] ?? $installment->paid_amount);
+        $resolved = $this->resolveCreditPlan($plan, $installment, $confirmed);
 
-        if ($existing !== null) {
-            return ['action' => 'credit', 'amount' => (int) $existing->amount, 'number' => $existing->number];
+        if ($resolved['delta'] === 0) {
+            return [
+                'action' => 'credit',
+                'amount' => $resolved['already'],
+                'number' => $resolved['notes']->last()?->number,
+            ];
         }
 
-        $amount = (int) ($decision['amount'] ?? $installment->paid_amount);
         $note = ($this->issueCreditNote)(
             $installment->invoice,
-            $amount,
+            $resolved['delta'],
             __('payments.settleCreditReason'),
             $actor,
-            idempotencyKey: $key,
-            settlementKey: $key,
+            idempotencyKey: $resolved['partKey'],
+            settlementKey: $resolved['partKey'],
             refundInstallment: $installment,
-            itemIds: $this->rateItemIds($installment),
+            itemIds: $resolved['itemIds'],
         );
 
-        return ['action' => 'credit', 'amount' => (int) $note->amount, 'number' => $note->number];
+        return ['action' => 'credit', 'amount' => $resolved['already'] + (int) $note->amount, 'number' => $note->number];
     }
 
     private function settlementKey(PaymentPlan $plan, PaymentInstallment $installment): string
