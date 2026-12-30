@@ -152,7 +152,7 @@ it('M-01: reconciles mixed VAT rates, invoice discount and cent rounding across 
             ['title' => 'Buch C', 'quantity' => 1, 'unit_price' => 10_001, 'vat_rate' => 700],
         ],
         attributes: [
-            'discount_type' => DiscountType::Fixed->value,
+            'discount_type' => DiscountType::Amount->value,
             'discount_value' => 100,
         ],
     );
@@ -409,16 +409,20 @@ it('M-01: supports optional item_ids on REST API and MCP (including get_invoice 
     $apiNote = CreditNote::query()->where('public_id', $apiResponse->json('data.id'))->sole();
     expect($apiNote->credited_item_ids)->toBe([$item7Id]);
 
-    // MCP issue_credit_note with item_ids credits the remaining 19 % position
+    // MCP issue_credit_note (shared by HTTP /mcp and stdio local 'studio') exposes item_ids in its schema and credits the remaining 19 % position
     request()->headers->set('Authorization', $bearer);
     $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
+    $schema = $tool->toArray()['inputSchema'] ?? [];
+    expect($schema['properties']['item_ids']['type'] ?? null)->toBe('array')
+        ->and($schema['required'] ?? [])->not->toContain('amount');
+
     $mcpResponse = app()->call([$tool, 'handle'], ['request' => new McpRequest([
         'invoice' => $invoice->public_id,
         'item_ids' => [$item19Id],
         'reason' => 'MCP Position 19 %',
     ])]);
 
-    expect($mcpResponse->isError())->toBeFalse()
+    expect($mcpResponse->getStructuredContent()['created'] ?? null)->toBeTrue()
         ->and($mcpResponse->getStructuredContent()['creditNote']['amount'] ?? null)->toBe(11_900);
 
     $mcpNote = CreditNote::query()->where('public_id', $mcpResponse->getStructuredContent()['creditNote']['id'])->sole();

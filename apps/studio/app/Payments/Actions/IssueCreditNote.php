@@ -14,6 +14,7 @@ use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\PaymentSettings;
 use App\Support\AuditLogger;
 use Illuminate\Support\Collection;
@@ -45,9 +46,12 @@ class IssueCreditNote
         private readonly AllocateDocumentNumber $allocate,
     ) {}
 
+    /**
+     * @param  list<int>|null  $itemIds
+     */
     public function __invoke(
         Invoice $invoice,
-        int $amount,
+        ?int $amount,
         string $reason,
         ?User $actor = null,
         ?string $issuedOn = null,
@@ -57,12 +61,26 @@ class IssueCreditNote
         ?string $settlementKey = null,
         ?PaymentInstallment $refundInstallment = null,
         bool $skipStripeRefund = false,
+        ?array $itemIds = null,
     ): CreditNote {
         if ($invoice->isCancelled() || $invoice->paidAmount() === 0) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
         }
 
-        if ($amount < 1) {
+        $normalizedItemIds = null;
+
+        if ($itemIds !== null) {
+            $normalizedItemIds = self::validateAndNormalizeItemIds($invoice, $itemIds);
+            $derivedAmount = InvoiceFigures::forItems($invoice, $normalizedItemIds)->gross;
+
+            if ($amount !== null && $amount !== $derivedAmount) {
+                throw ValidationException::withMessages(['amount' => __('payments.creditNoteItemsAmountMismatch')]);
+            }
+
+            $amount = $derivedAmount;
+        }
+
+        if ($amount === null || $amount < 1) {
             $remaining = $invoice->paidAmount() - (int) $invoice->creditNotes()->sum('amount');
 
             throw ValidationException::withMessages([
@@ -96,12 +114,73 @@ class IssueCreditNote
                 $settlementKey,
                 $refundInstallment,
                 $skipStripeRefund,
+                $normalizedItemIds,
             );
         } finally {
             DB::selectOne('select pg_advisory_unlock(?, ?)', [self::ADVISORY_LOCK_NAMESPACE, $invoice->id]);
         }
     }
 
+    /**
+     * @param  array<int, mixed>  $itemIds
+     * @return list<int>
+     */
+    public static function validateAndNormalizeItemIds(Invoice $invoice, array $itemIds): array
+    {
+        if ($itemIds === []) {
+            throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteItemsRequired')]);
+        }
+
+        $invoice->loadMissing(['items.installment', 'installments.plan.case']);
+        $validIds = $invoice->items->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $parsed = [];
+
+        foreach ($itemIds as $raw) {
+            if (! is_int($raw) && ! (is_string($raw) && ctype_digit($raw))) {
+                throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteItemsInvalid')]);
+            }
+
+            $id = (int) $raw;
+
+            if ($id < 1 || ! in_array($id, $validIds, true)) {
+                throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteItemsInvalid')]);
+            }
+
+            $parsed[] = $id;
+        }
+
+        if (count($parsed) !== count(array_unique($parsed))) {
+            throw ValidationException::withMessages(['item_ids' => __('payments.creditNoteItemsInvalid')]);
+        }
+
+        sort($parsed);
+
+        return array_values($parsed);
+    }
+
+    /**
+     * @param  list<int>|null  $stored
+     * @param  list<int>|null  $requested
+     */
+    private static function sameItemSelection(?array $stored, ?array $requested): bool
+    {
+        if ($stored === null && $requested === null) {
+            return true;
+        }
+
+        if ($stored === null || $requested === null) {
+            return false;
+        }
+
+        $a = array_values(array_map('intval', $stored));
+        $b = array_values(array_map('intval', $requested));
+        sort($a);
+        sort($b);
+
+        return $a === $b;
+    }
+
+    /** @param  list<int>|null  $itemIds */
     private function issue(
         Invoice $invoice,
         int $amount,
@@ -115,8 +194,9 @@ class IssueCreditNote
         ?string $settlementKey,
         ?PaymentInstallment $refundInstallment,
         bool $skipStripeRefund,
+        ?array $itemIds,
     ): CreditNote {
-        $existingCompleted = $this->findCompletedReplay($invoice, $requestToken, $amount, $settlementKey, $refundInstallment);
+        $existingCompleted = $this->findCompletedReplay($invoice, $requestToken, $amount, $settlementKey, $refundInstallment, $itemIds);
 
         if ($existingCompleted !== null) {
             return $existingCompleted;
@@ -134,6 +214,7 @@ class IssueCreditNote
             $template,
             $settlementKey,
             $refundInstallment,
+            $itemIds,
         );
 
         if ($reconciledMatch !== null) {
@@ -159,6 +240,7 @@ class IssueCreditNote
             $settlementKey,
             $refundInstallment,
             $skipStripeRefund,
+            $itemIds,
         ): array {
             if ($invoice->case_id !== null) {
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
@@ -188,7 +270,8 @@ class IssueCreditNote
             if ($existingAttempt !== null) {
                 if ($existingAttempt->invoice_id !== $locked->id
                     || (int) $existingAttempt->amount !== $amount
-                    || $existingAttempt->refund_installment_id !== $refundInstallment?->id) {
+                    || $existingAttempt->refund_installment_id !== $refundInstallment?->id
+                    || ! self::sameItemSelection($existingAttempt->credited_item_ids, $itemIds)) {
                     throw ValidationException::withMessages([
                         'amount' => $existingAttempt->status === 'pending'
                             ? __('payments.creditNotePendingMismatch', ['amount' => ((int) $existingAttempt->amount) / 100])
@@ -226,6 +309,10 @@ class IssueCreditNote
                 throw ValidationException::withMessages(['amount' => __('payments.unclearQuoteNotIssuable')]);
             }
 
+            $locked->loadMissing(['items.installment', 'installments.plan.case']);
+            $invoiceFigures = InvoiceFigures::forInvoice($locked);
+            $existingCreditNotes = $locked->creditNotes()->get();
+
             $otherPendingAttempts = CreditNoteRefundAttempt::query()
                 ->where('invoice_id', $locked->id)
                 ->where('status', 'pending')
@@ -233,8 +320,34 @@ class IssueCreditNote
                 ->lockForUpdate()
                 ->get();
 
+            $alreadyCreditedAmount = (int) $existingCreditNotes->sum('amount');
             $reservedOnInvoice = (int) $otherPendingAttempts->sum('amount');
-            $remaining = (int) $installments->sum('paid_amount') - (int) $locked->creditNotes()->sum('amount') - $reservedOnInvoice;
+            $remaining = (int) $installments->sum('paid_amount') - $alreadyCreditedAmount - $reservedOnInvoice;
+
+            $isFullInvoiceCredit = $amount === $invoiceFigures->gross
+                && $alreadyCreditedAmount === 0
+                && $reservedOnInvoice === 0;
+
+            if ($itemIds === null && count($invoiceFigures->rates) > 1 && ! $isFullInvoiceCredit) {
+                throw ValidationException::withMessages([
+                    'item_ids' => __('payments.creditNoteMixedVatRequiresItems'),
+                ]);
+            }
+
+            if ($itemIds !== null) {
+                $alreadyCreditedItemIds = $existingCreditNotes
+                    ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
+                    ->merge($otherPendingAttempts->flatMap(fn (CreditNoteRefundAttempt $pending) => is_array($pending->credited_item_ids) ? $pending->credited_item_ids : []))
+                    ->map(fn ($id) => (int) $id)
+                    ->unique()
+                    ->all();
+
+                if (array_intersect($itemIds, $alreadyCreditedItemIds) !== []) {
+                    throw ValidationException::withMessages([
+                        'item_ids' => __('payments.creditNoteItemAlreadyCredited'),
+                    ]);
+                }
+            }
 
             if ($amount > $remaining) {
                 throw ValidationException::withMessages([
@@ -270,6 +383,7 @@ class IssueCreditNote
                     refundedAmount: 0,
                     hasStripe: $hasStripe,
                     stripeRefundSkipped: $stripeRefundSkipped,
+                    creditedItemIds: $itemIds,
                 );
 
                 CreditNoteRefundAttempt::query()->create([
@@ -278,6 +392,7 @@ class IssueCreditNote
                     'credit_note_id' => $note->id,
                     'refund_installment_id' => $refundInstallment?->id,
                     'amount' => $amount,
+                    'credited_item_ids' => $itemIds,
                     'status' => 'completed',
                     'steps' => [],
                 ]);
@@ -302,6 +417,7 @@ class IssueCreditNote
                 'invoice_id' => $locked->id,
                 'refund_installment_id' => $refundInstallment?->id,
                 'amount' => $amount,
+                'credited_item_ids' => $itemIds,
                 'status' => 'pending',
                 'steps' => $steps,
             ]);
@@ -353,15 +469,18 @@ class IssueCreditNote
             $template,
             $settlementKey,
             $hasStripe,
+            creditedItemIds: $itemIds,
         );
     }
 
+    /** @param  list<int>|null  $itemIds */
     private function findCompletedReplay(
         Invoice $invoice,
         string $requestToken,
         int $amount,
         ?string $settlementKey,
         ?PaymentInstallment $refundInstallment,
+        ?array $itemIds,
     ): ?CreditNote {
         if ($settlementKey !== null) {
             $existingBySettlement = CreditNote::query()->where('settlement_key', $settlementKey)->first();
@@ -382,7 +501,8 @@ class IssueCreditNote
 
         if ($existingAttempt->invoice_id !== $invoice->id
             || (int) $existingAttempt->amount !== $amount
-            || $existingAttempt->refund_installment_id !== $refundInstallment?->id) {
+            || $existingAttempt->refund_installment_id !== $refundInstallment?->id
+            || ! self::sameItemSelection($existingAttempt->credited_item_ids, $itemIds)) {
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteTokenMismatch')]);
         }
 
@@ -391,6 +511,7 @@ class IssueCreditNote
             : CreditNote::query()->find($existingAttempt->credit_note_id);
     }
 
+    /** @param  list<int>|null  $itemIds */
     private function reconcilePendingAttempts(
         Invoice $invoice,
         string $requestToken,
@@ -403,6 +524,7 @@ class IssueCreditNote
         ?DocumentTemplate $template,
         ?string $settlementKey,
         ?PaymentInstallment $refundInstallment,
+        ?array $itemIds,
     ): ?CreditNote {
         $pendingAttempts = CreditNoteRefundAttempt::query()
             ->where('invoice_id', $invoice->id)
@@ -450,7 +572,8 @@ class IssueCreditNote
             $sameToken = $pending->request_token === $requestToken;
             $sameRequest = $sameToken
                 && (int) $pending->amount === $amount
-                && $pending->refund_installment_id === $refundInstallment?->id;
+                && $pending->refund_installment_id === $refundInstallment?->id
+                && self::sameItemSelection($pending->credited_item_ids, $itemIds);
 
             if ($succeededSteps === []) {
                 $pending->delete();
@@ -473,6 +596,7 @@ class IssueCreditNote
                         $template,
                         $settlementKey,
                         hasStripe: true,
+                        creditedItemIds: $pending->credited_item_ids,
                     );
 
                     continue;
@@ -492,6 +616,7 @@ class IssueCreditNote
                     template: $template,
                     settlementKey: $isSettle ? $pending->request_token : null,
                     hasStripe: true,
+                    creditedItemIds: $pending->credited_item_ids,
                 );
 
                 if ($sameToken) {
@@ -520,10 +645,11 @@ class IssueCreditNote
                 template: $template,
                 settlementKey: $isSettle ? $pending->request_token : null,
                 hasStripe: true,
+                creditedItemIds: null,
             );
 
             if ($sameToken) {
-                if ($amount === $succeededAmount && $pending->refund_installment_id === $refundInstallment?->id) {
+                if ($amount === $succeededAmount && $pending->refund_installment_id === $refundInstallment?->id && $itemIds === null) {
                     $matchedNote = $partialNote;
 
                     continue;
@@ -538,6 +664,7 @@ class IssueCreditNote
 
     /**
      * @param  list<array{settlement_id: int, payment_intent_id: string, amount: int, step_key: string, status: string, stripe_refund_id: ?string}>  $steps
+     * @param  list<int>|null  $creditedItemIds
      */
     private function finalizeAttempt(
         Invoice $invoice,
@@ -552,6 +679,7 @@ class IssueCreditNote
         ?DocumentTemplate $template,
         ?string $settlementKey,
         bool $hasStripe,
+        ?array $creditedItemIds = null,
     ): CreditNote {
         [$creditNote, $createdNow] = DB::transaction(function () use (
             $invoice,
@@ -566,6 +694,7 @@ class IssueCreditNote
             $template,
             $settlementKey,
             $hasStripe,
+            $creditedItemIds,
         ): array {
             if ($invoice->case_id !== null) {
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
@@ -608,11 +737,13 @@ class IssueCreditNote
                 refundIds: $ids,
                 refundedAmount: $refunded,
                 hasStripe: $hasStripe,
+                creditedItemIds: $creditedItemIds,
             );
 
             $lockedAttempt->forceFill([
                 'status' => 'completed',
                 'amount' => $amount,
+                'credited_item_ids' => $creditedItemIds,
                 'credit_note_id' => $creditNote->id,
                 'steps' => $steps,
             ])->save();
@@ -629,6 +760,7 @@ class IssueCreditNote
 
     /**
      * @param  list<string>  $refundIds
+     * @param  list<int>|null  $creditedItemIds
      */
     private function createCreditNote(
         Invoice $locked,
@@ -644,6 +776,7 @@ class IssueCreditNote
         int $refundedAmount,
         bool $hasStripe,
         bool $stripeRefundSkipped = false,
+        ?array $creditedItemIds = null,
     ): CreditNote {
         $number = ($this->allocate)(documentType: DocumentType::CreditNote)['number'];
 
@@ -651,6 +784,7 @@ class IssueCreditNote
             'number' => $number,
             'issued_at' => $issuedOn === null ? now() : now()->setDateFrom($issuedOn),
             'amount' => $amount,
+            'credited_item_ids' => $creditedItemIds,
             'reason' => $reason,
             'intro' => $intro,
             'outro' => $outro,
@@ -668,6 +802,7 @@ class IssueCreditNote
                 'number' => $number,
                 'invoice_number' => $locked->number,
                 'amount' => $amount,
+                'credited_item_ids' => $creditedItemIds,
                 'reason' => $reason,
                 'stripe_refunded' => $hasStripe ? $refundedAmount : null,
                 'stripe_refund_skipped' => $stripeRefundSkipped ? true : null,

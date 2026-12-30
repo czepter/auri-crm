@@ -901,6 +901,9 @@
     "withoutStripeRefundConfirmTitle": "Ohne Stripe-Erstattung erstellen?",
     "withoutStripeRefundConfirmAction": "Ohne Stripe-Erstattung erstellen",
     "wholePositionsOnly": "Nur ganze Positionen",
+    "alreadyCredited": "Bereits gutgeschrieben",
+    "unallocatedCreditTitle": "Bestehende Gutschrift ohne Positionszuordnung",
+    "unallocatedCreditBody": "Bereits gutgeschrieben: {amount}. Zuordnung zu einzelnen Positionen fehlt.",
     "stripeRefundCap": "Stripe erstattet {amount}",
     "exceeds": "Höchstens {amount} — nur ganze Positionen"
   },

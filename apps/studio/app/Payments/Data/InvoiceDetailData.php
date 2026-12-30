@@ -20,7 +20,7 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 class InvoiceDetailData extends Data
 {
     /**
-     * @param  list<array{title: string, description: ?string, quantity: int, unitPrice: int, total: int, gross: int}>  $items
+     * @param  list<array{id: int, title: string, description: ?string, quantity: int, unitPrice: int, total: int, gross: int}>  $items
      * @param  list<TimelineEntryData>  $timeline  next steps first, then newest first
      * @param  list<array{id: string, label: string, paidOn: string}>  $editableTicks
      */
@@ -91,6 +91,7 @@ class InvoiceDetailData extends Data
             quoteId: $quote?->public_id,
             quoteNumber: $quote?->number,
             items: $invoice->items->values()->map(fn (InvoiceItem $item, int $index) => [
+                'id' => (int) $item->id,
                 'title' => $item->title,
                 'description' => $item->description,
                 'quantity' => (int) $item->quantity,
@@ -175,62 +176,10 @@ class InvoiceDetailData extends Data
      */
     public static function itemGrosses(Invoice $invoice, ?InvoiceFigures $figures = null): array
     {
-        $figures ??= InvoiceFigures::forInvoice($invoice);
-        $items = $invoice->items->values();
-        $grosses = [];
-        $pickedTotal = 0;
-        $freeRaw = [];
+        $breakdown = InvoiceFigures::itemBreakdown($invoice, $figures);
 
-        foreach ($items as $index => $item) {
-            if ($item->installment !== null) {
-                $amount = (int) $item->installment->amount;
-                $grosses[$index] = $amount;
-                $pickedTotal += $amount;
-            } else {
-                $freeRaw[$index] = max(0, InvoiceFigures::forPositions(collect([$item]), null, null, $invoice->isImported(), $invoice)->gross);
-            }
-        }
-
-        if ($freeRaw !== []) {
-            $freeTarget = max(0, $figures->gross - $pickedTotal);
-            $rawSum = array_sum($freeRaw);
-
-            if ($rawSum === 0) {
-                foreach (array_keys($freeRaw) as $index) {
-                    $grosses[$index] = 0;
-                }
-            } elseif ($rawSum === $freeTarget) {
-                foreach ($freeRaw as $index => $raw) {
-                    $grosses[$index] = $raw;
-                }
-            } else {
-                $allocated = 0;
-                $remainders = [];
-
-                foreach ($freeRaw as $index => $raw) {
-                    $exact = ($freeTarget * $raw) / $rawSum;
-                    $floor = (int) floor($exact);
-                    $grosses[$index] = $floor;
-                    $allocated += $floor;
-                    $remainders[$index] = $exact - $floor;
-                }
-
-                arsort($remainders);
-                $leftover = $freeTarget - $allocated;
-
-                foreach (array_keys($remainders) as $index) {
-                    if ($leftover <= 0) {
-                        break;
-                    }
-
-                    $grosses[$index]++;
-                    $leftover--;
-                }
-            }
-        }
-
-        ksort($grosses);
-
-        return array_values($grosses);
+        return $invoice->items->values()
+            ->map(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0))
+            ->all();
     }
 }

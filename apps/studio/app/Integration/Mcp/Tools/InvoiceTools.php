@@ -204,12 +204,13 @@ final class InvoiceTools
             new ToolDefinition(
                 name: 'issue_credit_note',
                 title: 'Issue a credit note',
-                description: 'Draw a Gutschrift number against a paid invoice. `amount` is in cents and at most what was paid and not yet credited; a Stripe payment is refunded. issued_on may not lie before the invoice or the latest Gutschrift. With `send` the invoice\'s contact is mailed the Gutschrift. Immutable once issued. For a Gutschrift that already exists on paper use import_credit_note. Identical repeats never refund a second time; pass a distinct `request_token` to issue another Gutschrift with the same amount and reason.',
+                description: 'Draw a Gutschrift number against a paid invoice. Pass `item_ids` (from get_invoice) to credit specific positions; required for partial credit notes on invoices with mixed VAT rates. `amount` is in cents (derived from `item_ids` when omitted, validated for equality when both are given) and at most what was paid and not yet credited; a Stripe payment is refunded. issued_on may not lie before the invoice or the latest Gutschrift. With `send` the invoice\'s contact is mailed the Gutschrift. Immutable once issued. For a Gutschrift that already exists on paper use import_credit_note. Identical repeats never refund a second time; pass a distinct `request_token` to issue another Gutschrift with the same amount and reason.',
                 method: 'POST',
                 path: '/invoices/{invoice}/credit-notes',
                 schema: fn (JsonSchema $schema) => [
                     'invoice' => $schema->string()->description('The invoice public id')->required(),
-                    'amount' => $schema->integer()->min(1)->description('Cents')->required(),
+                    'item_ids' => $schema->array()->items($schema->integer()->min(1))->min(1)->description('Invoice item IDs (from get_invoice) to credit. Required for partial credit notes on mixed-VAT invoices.'),
+                    'amount' => $schema->integer()->min(1)->nullable()->description('Cents. Required unless item_ids is given.'),
                     'reason' => $schema->string()->max(1000)->required(),
                     'issued_on' => $schema->string()->nullable()->description('YYYY-MM-DD, never in the future. Defaults to today.'),
                     'intro' => $schema->string()->nullable(),

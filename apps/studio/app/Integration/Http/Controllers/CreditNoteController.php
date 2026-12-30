@@ -41,7 +41,9 @@ class CreditNoteController extends Controller
         $validated = $request->validate([
             ...$rules,
             'issued_on' => [...$rules['issued_on'], fn (string $attribute, mixed $value, \Closure $fail) => AdminInvoiceController::notBeforeLatestCreditNote($invoice, $attribute, $value, $fail)],
-            'amount' => ['required', 'integer', 'min:1'],
+            'item_ids' => ['nullable', 'array', 'min:1'],
+            'item_ids.*' => ['integer'],
+            'amount' => ['required_without:item_ids', 'nullable', 'integer', 'min:1'],
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
             'without_stripe_refund' => ['sometimes', 'boolean'],
@@ -55,7 +57,7 @@ class CreditNoteController extends Controller
 
         $note = $issue(
             $invoice,
-            $validated['amount'],
+            $validated['amount'] ?? null,
             $validated['reason'],
             EnsureApiTokenScope::userOf($principal),
             $validated['issued_on'] ?? null,
@@ -63,6 +65,7 @@ class CreditNoteController extends Controller
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
             idempotencyKey: $refundToken,
             skipStripeRefund: $request->boolean('without_stripe_refund'),
+            itemIds: $validated['item_ids'] ?? null,
         );
 
         $invoice->creditNoteDraft()->delete();
@@ -91,6 +94,8 @@ class CreditNoteController extends Controller
             ...AdminInvoiceController::creditNoteRules(),
             'taken' => ['array'],
             'taken.*' => ['boolean'],
+            'item_ids' => ['nullable', 'array'],
+            'item_ids.*' => ['integer'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
         ]));

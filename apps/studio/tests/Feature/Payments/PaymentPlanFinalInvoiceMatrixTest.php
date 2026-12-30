@@ -623,7 +623,8 @@ it('A19: matches QuoteDeviation in Studio with final invoice PDF deviation after
         app(MarkInstallmentPaid::class)($row, SettledVia::Transfer, '2026-08-21', 'UEB-A19');
     }
 
-    app(IssueCreditNote::class)($inv1->fresh(), 21_400, 'Fotobuch storniert');
+    $fotobuch = $inv1->fresh('items')->items->firstWhere('title', 'Fotobuch');
+    app(IssueCreditNote::class)($inv1->fresh(), 21_400, 'Fotobuch storniert', itemIds: [$fotobuch->id]);
 
     $inv2 = app(IssueInvoice::class)($r2->fresh());
     $merge = app(InvoiceMergeData::class)->forInvoice($inv2->fresh())['invoice'];

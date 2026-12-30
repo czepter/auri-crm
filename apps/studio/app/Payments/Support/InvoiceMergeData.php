@@ -532,14 +532,25 @@ class InvoiceMergeData implements MergeDataProvider
         }
 
         $invoice = $creditNote->invoice;
-        $figures = InvoiceFigures::forInvoice($invoice)->share((int) $creditNote->amount);
+        $selectedIds = is_array($creditNote->credited_item_ids) && $creditNote->credited_item_ids !== []
+            ? array_values(array_map('intval', $creditNote->credited_item_ids))
+            : null;
+
+        if ($selectedIds !== null) {
+            $invoice->loadMissing(['items.installment', 'installments.plan.case']);
+            $figures = InvoiceFigures::forItems($invoice, $selectedIds);
+            $description = $this->descriptionForItems($invoice, $selectedIds);
+        } else {
+            $figures = InvoiceFigures::forInvoice($invoice)->share((int) $creditNote->amount);
+            $description = $this->description($invoice);
+        }
 
         return [
             'number' => $creditNote->number,
             'date' => $creditNote->issued_at->format('d.m.Y'),
             'servicePeriod' => $project?->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y')
                 ?? $invoice->issued_at->format('d.m.Y'),
-            'description' => $this->description($invoice),
+            'description' => $description,
             'reason' => $creditNote->reason,
             'net' => DocumentMergeData::money($figures->net),
             'vatRate' => $figures->ratePercentage(),
@@ -555,5 +566,31 @@ class InvoiceMergeData implements MergeDataProvider
             'invoiceNumber' => $invoice->number,
             'invoiceDate' => $invoice->issued_at->format('d.m.Y'),
         ];
+    }
+
+    /** @param  list<int>  $itemIds */
+    private function descriptionForItems(Invoice $invoice, array $itemIds): string
+    {
+        $selected = $invoice->items
+            ->filter(fn (InvoiceItem $item) => in_array((int) $item->id, $itemIds, true))
+            ->values();
+
+        if ($selected->isEmpty() || $selected->count() === $invoice->items->count()) {
+            return $this->description($invoice);
+        }
+
+        if ($selected->whereNull('payment_installment_id')->isNotEmpty()) {
+            return $selected->pluck('title')->implode(', ');
+        }
+
+        if ($selected->contains(fn (InvoiceItem $item) => $item->installment !== null && $item->title !== PaymentPlanData::labelForInstallment($item->installment))) {
+            return $selected->pluck('title')->implode('; ');
+        }
+
+        $rates = $selected
+            ->map(fn (InvoiceItem $item) => $item->installment !== null ? PaymentPlanData::labelForInstallment($item->installment) : $item->title)
+            ->implode(', ');
+
+        return collect([$invoice->case?->name, $rates])->filter()->implode(' — ');
     }
 }

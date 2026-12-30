@@ -381,6 +381,250 @@ final class InvoiceFigures
         return new self($gross, $net, $gross - $net, $this->rate, $this->vatNote, $rates, $this->smallBusiness);
     }
 
+    /**
+     * Exact net, VAT-by-rate and gross per invoice item reconciled per VAT rate
+     * bucket to the invoice's own figures (including invoice discounts and cent
+     * rounding), so disjoint position credit notes sum back to the invoice.
+     *
+     * @return array<int, array{gross: int, net: int, vat: int, rates: list<array{rate: int, net: int, vat: int}>}>
+     */
+    public static function itemBreakdown(Invoice $invoice, ?self $full = null): array
+    {
+        $invoice->loadMissing(['items.installment', 'installments.plan.case']);
+        $full ??= self::forInvoice($invoice);
+        $items = $invoice->items->values();
+
+        if ($items->isEmpty()) {
+            return [];
+        }
+
+        if ($items->count() === 1) {
+            $only = $items->first();
+
+            return [
+                $only->id => [
+                    'gross' => $full->gross,
+                    'net' => $full->net,
+                    'vat' => $full->vat,
+                    'rates' => $full->rates,
+                ],
+            ];
+        }
+
+        $standardVat = $invoice->isImported();
+        $frozen = ! $standardVat && $invoice->exists && $invoice->vat_mode !== null;
+        $settings = $frozen ? null : StudioSettings::current();
+        $smallBusiness = ! $standardVat && ($frozen ? $invoice->vat_mode : $settings->vat_mode) === 'small_business';
+        $defaultRate = match (true) {
+            $smallBusiness => 0,
+            $frozen => (int) $invoice->vat_rate,
+            $standardVat => (int) ($full->rates[0]['rate'] ?? $settings->vat_rate),
+            default => $settings->effectiveVatRate(),
+        };
+
+        [$picked, $free] = $items->partition(fn (InvoiceItem $item) => $item->payment_installment_id !== null);
+
+        $breakdown = [];
+        $remainingByRate = [];
+
+        foreach ($full->rates as $line) {
+            $r = (int) $line['rate'];
+            $remainingByRate[$r] ??= ['net' => 0, 'vat' => 0];
+            $remainingByRate[$r]['net'] += (int) $line['net'];
+            $remainingByRate[$r]['vat'] += (int) $line['vat'];
+        }
+
+        $pickedGross = 0;
+
+        foreach ($picked as $item) {
+            $fig = self::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null);
+            $breakdown[$item->id] = [
+                'gross' => $fig->gross,
+                'net' => $fig->net,
+                'vat' => $fig->vat,
+                'rates' => $fig->rates,
+            ];
+            $pickedGross += $fig->gross;
+
+            foreach ($fig->rates as $line) {
+                $r = (int) $line['rate'];
+                $remainingByRate[$r] ??= ['net' => 0, 'vat' => 0];
+                $remainingByRate[$r]['net'] -= (int) $line['net'];
+                $remainingByRate[$r]['vat'] -= (int) $line['vat'];
+            }
+        }
+
+        if ($free->isNotEmpty()) {
+            $freeByRate = [];
+
+            foreach ($free as $item) {
+                $rate = $smallBusiness ? 0 : (int) ($item->vat_rate ?? $defaultRate);
+                $freeByRate[$rate][] = $item;
+            }
+
+            $canAllocateByRate = true;
+
+            foreach ($remainingByRate as $r => $bucket) {
+                if ($bucket['net'] < 0 || $bucket['vat'] < 0) {
+                    $canAllocateByRate = false;
+                    break;
+                }
+
+                if (($bucket['net'] > 0 || $bucket['vat'] > 0) && ! isset($freeByRate[$r])) {
+                    $canAllocateByRate = false;
+                    break;
+                }
+            }
+
+            if ($canAllocateByRate) {
+                foreach ($freeByRate as $rate => $group) {
+                    $weights = [];
+
+                    foreach ($group as $item) {
+                        $weights[$item->id] = max(0, $item->asQuoteItem()->discountedLineTotal());
+                    }
+
+                    $targetNet = max(0, $remainingByRate[$rate]['net'] ?? 0);
+                    $targetVat = max(0, $remainingByRate[$rate]['vat'] ?? 0);
+                    $nets = self::allocateInteger($targetNet, $weights);
+                    $vatWeights = array_sum($nets) > 0 ? $nets : $weights;
+                    $vats = self::allocateInteger($targetVat, $vatWeights);
+
+                    foreach ($group as $item) {
+                        $n = $nets[$item->id] ?? 0;
+                        $v = $vats[$item->id] ?? 0;
+                        $breakdown[$item->id] = [
+                            'gross' => $n + $v,
+                            'net' => $n,
+                            'vat' => $v,
+                            'rates' => [['rate' => $rate, 'net' => $n, 'vat' => $v]],
+                        ];
+                    }
+                }
+            } else {
+                $rawWeights = [];
+
+                foreach ($free as $item) {
+                    $rawWeights[$item->id] = max(0, self::forPositions(collect([$item]), null, null, $standardVat, $invoice)->gross);
+                }
+
+                $grosses = self::allocateInteger(max(0, $full->gross - $pickedGross), $rawWeights);
+
+                foreach ($free as $item) {
+                    $g = $grosses[$item->id] ?? 0;
+                    $rate = $smallBusiness ? 0 : (int) ($item->vat_rate ?? $defaultRate);
+                    $fig = $standardVat && $item->vat_rate === null
+                        ? $full->share($g)
+                        : self::fromGross($g, $rate, $smallBusiness ? $full->vatNote : null, $smallBusiness);
+                    $breakdown[$item->id] = [
+                        'gross' => $fig->gross,
+                        'net' => $fig->net,
+                        'vat' => $fig->vat,
+                        'rates' => $fig->rates,
+                    ];
+                }
+            }
+        }
+
+        return $breakdown;
+    }
+
+    /**
+     * Exact credit-note figures for a specific set of invoice item IDs.
+     *
+     * @param  list<int>  $itemIds
+     */
+    public static function forItems(Invoice $invoice, array $itemIds): self
+    {
+        $full = self::forInvoice($invoice);
+        $breakdown = self::itemBreakdown($invoice, $full);
+        $byRate = [];
+
+        foreach ($itemIds as $itemId) {
+            $entry = $breakdown[$itemId] ?? null;
+
+            if ($entry === null) {
+                continue;
+            }
+
+            foreach ($entry['rates'] as $line) {
+                $rate = (int) $line['rate'];
+                $byRate[$rate] ??= ['rate' => $rate, 'net' => 0, 'vat' => 0];
+                $byRate[$rate]['net'] += (int) $line['net'];
+                $byRate[$rate]['vat'] += (int) $line['vat'];
+            }
+        }
+
+        $rates = collect($byRate)
+            ->filter(fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0)
+            ->sortByDesc('net')
+            ->values()
+            ->all();
+
+        if ($rates === []) {
+            $rates = [['rate' => $full->smallBusiness ? 0 : $full->rate, 'net' => 0, 'vat' => 0]];
+        }
+
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+        $isSmallBusiness = $full->smallBusiness && ! collect($rates)->contains(fn (array $line) => $line['rate'] > 0);
+        $rate = count($rates) === 1 ? $rates[0]['rate'] : ($isSmallBusiness ? 0 : $rates[0]['rate']);
+
+        return new self($net + $vat, $net, $vat, $rate, $isSmallBusiness ? $full->vatNote : null, $rates, $isSmallBusiness);
+    }
+
+    /**
+     * Largest-remainder integer allocation summing exactly to $total.
+     *
+     * @param  array<int, int>  $weights
+     * @return array<int, int>
+     */
+    private static function allocateInteger(int $total, array $weights): array
+    {
+        if ($weights === []) {
+            return [];
+        }
+
+        $sum = array_sum($weights);
+
+        if ($total <= 0 || $sum <= 0) {
+            return array_fill_keys(array_keys($weights), 0);
+        }
+
+        if ($sum === $total) {
+            return $weights;
+        }
+
+        $result = [];
+        $remainders = [];
+        $allocated = 0;
+
+        foreach ($weights as $key => $weight) {
+            $exact = ($total * $weight) / $sum;
+            $floor = (int) floor($exact);
+            $result[$key] = $floor;
+            $allocated += $floor;
+            $remainders[$key] = $exact - $floor;
+        }
+
+        $order = array_keys($remainders);
+        $positions = array_flip($order);
+        usort($order, fn (int $a, int $b) => ($remainders[$b] <=> $remainders[$a]) ?: ($positions[$a] <=> $positions[$b]));
+
+        $leftover = $total - $allocated;
+
+        foreach ($order as $key) {
+            if ($leftover <= 0) {
+                break;
+            }
+
+            $result[$key]++;
+            $leftover--;
+        }
+
+        return $result;
+    }
+
     private static function forGross(int $gross, ?Quote $quote, bool $byLine, ?Invoice $invoice = null): self
     {
         $frozen = $invoice !== null && $invoice->exists && $invoice->vat_mode !== null;

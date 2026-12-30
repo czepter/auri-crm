@@ -104,6 +104,11 @@ return [
     'creditNotePartialRefunded' => ':amount € wurden bereits über Stripe erstattet und als Gutschrift :number belegt. Der übrige Betrag konnte nicht erstattet werden.',
     'creditNotePendingMismatch' => 'Offene Erstattung über :amount € für diese Rechnung',
     'creditNoteTokenMismatch' => 'Dieser Gutschrift-Versuch gehört zu einem anderen Betrag.',
+    'creditNoteItemsRequired' => 'Mindestens eine Position wählen.',
+    'creditNoteItemsInvalid' => 'Ausgewählte Position gehört nicht zu dieser Rechnung.',
+    'creditNoteItemsAmountMismatch' => 'Betrag passt nicht zu den gewählten Positionen.',
+    'creditNoteItemAlreadyCredited' => 'Mindestens eine gewählte Position wurde bereits gutgeschrieben.',
+    'creditNoteMixedVatRequiresItems' => 'Bei gemischten Steuersätzen Positionen für die Teilgutschrift wählen.',
 
     // #418: die Gründe, die auf Storno und Gutschrift landen, wenn der Plan
     // als Ganzes abgewickelt wird.

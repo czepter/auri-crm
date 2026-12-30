@@ -17,6 +17,7 @@ class CreditNoteRefundAttempt extends Model
         'credit_note_id',
         'refund_installment_id',
         'amount',
+        'credited_item_ids',
         'status',
         'steps',
     ];
@@ -25,6 +26,7 @@ class CreditNoteRefundAttempt extends Model
     {
         return [
             'amount' => 'integer',
+            'credited_item_ids' => 'array',
             'steps' => 'array',
         ];
     }

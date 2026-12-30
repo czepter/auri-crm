@@ -1055,6 +1055,7 @@ recipient: string | null,
 quoteId: string | null,
 quoteNumber: string | null,
 items: {
+id: number,
 title: string,
 description: string | null,
 quantity: number,

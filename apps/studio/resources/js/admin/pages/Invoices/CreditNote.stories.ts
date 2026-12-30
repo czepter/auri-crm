@@ -69,8 +69,8 @@ const meta = {
       quoteId: 'q-3',
       quoteNumber: 'AN-2026-3',
       items: [
-        { title: 'Restzahlung', description: null, quantity: 1, unitPrice: 29_500, total: 29_500, gross: 29_500 },
-        { title: 'Album', description: 'Leinen, 30 x 30 cm', quantity: 1, unitPrice: 39_000, total: 39_000, gross: 39_000 },
+        { id: 1, title: 'Restzahlung', description: null, quantity: 1, unitPrice: 29_500, total: 29_500, gross: 29_500 },
+        { id: 2, title: 'Album', description: 'Leinen, 30 x 30 cm', quantity: 1, unitPrice: 39_000, total: 39_000, gross: 39_000 },
       ],
       net: 68_500,
       vat: 0,
