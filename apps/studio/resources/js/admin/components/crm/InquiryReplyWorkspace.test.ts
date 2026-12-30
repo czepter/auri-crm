@@ -419,6 +419,35 @@ describe('InquiryReplyWorkspace', () => {
     expect(findButton(root, 'Stand neu laden')).toBeUndefined()
   })
 
+  it('Nachfix: sends partialReply.token only when subject and body are unchanged, otherwise uses fresh replyToken', async () => {
+    const root = mountWorkspace({
+      replyToken: 'fresh-tok-2',
+      partialReply: {
+        token: 'partial-tok-1',
+        subject: 'Euer Termin am 12.06.2027 ist noch frei',
+        body: 'Hallo Charlotte, der 12.06.2027 ist bei uns noch frei.',
+      },
+    } as never)
+    await nextTick()
+
+    // Unchanged template matching the open partial delivery reuses partialReply.token
+    findButton(root, 'Antwort senden')!.click()
+    await nextTick()
+    expect(postCalls).toHaveLength(1)
+    expect(postCalls[0].data.send_token).toBe('partial-tok-1')
+
+    // Deliberately changed body after reload uses fresh replyToken (no deadlock)
+    const bodyInput = root.querySelector<HTMLTextAreaElement>('textarea[name="body"]')!
+    bodyInput.value = 'Komplett neue Nachricht.'
+    bodyInput.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    findButton(root, 'Antwort senden')!.click()
+    await nextTick()
+    expect(postCalls).toHaveLength(2)
+    expect(postCalls[1].data.send_token).toBe('fresh-tok-2')
+  })
+
   it('blocks sending on replyBlocker, missing permission, offline, or unresolved placeholders', async () => {
     const blockedRoot = mountWorkspace({ replyBlocker: 'Charlotte hat keine E-Mail-Adresse.' })
     await nextTick()

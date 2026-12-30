@@ -7,6 +7,7 @@ use App\Automation\Models\WorkflowRun;
 use App\Automation\Models\WorkflowVersion;
 use App\Automation\Notifications\AutomationReminder;
 use App\Crm\Actions\RemoveCaseContact;
+use App\Crm\Actions\SetPrimaryContact;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\LeadStage;
@@ -3278,4 +3279,295 @@ it('Fund 3: resolves >24h API and MCP inquiry reply replays across all case thre
     expect($mcpReplay->isError())->toBeFalse()
         ->and($sentCount)->toBe(2)
         ->and((string) $mcpReplay->content())->toContain($t0->public_id);
+});
+
+it('Nachfix Fund 1: never hijacks a deliberate new send with identical text in Studio, Drawer, API, or MCP after newer messages or with a new Idempotency-Key', function () {
+    // 1. Studio & Drawer: Day 1 partial fail M1 -> c2 deleted -> M2 staff -> M3 client asks to resend -> Day 3 resend MUST mail c1 as M4.
+    [$case1, , $c1] = openInquiry(email: 'nf1-c1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'nf1-c2@example.test']);
+    $case1->attachContact($c2, CaseContactRole::Partner);
+
+    $sent1 = [];
+    $mock1 = $this->mock(NotificationService::class);
+    $mock1->shouldReceive('send')->zeroOrMoreTimes();
+    $mock1->shouldReceive('sendNow')->andReturnUsing(function (Contact $contact) use (&$sent1, $c2) {
+        if ($contact->id === $c2->id) {
+            throw new RuntimeException('SMTP refused c2');
+        }
+        $sent1[] = $contact->email;
+    });
+
+    $pInit = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case1->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'Termin & Pakete',
+            'body' => 'Hier sind unsere Pakete.',
+            'send_token' => $pInit['replyToken'],
+            'expected_latest_message_id' => null,
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $this->actingAs($this->staff, 'staff')
+        ->delete("/anfragen/{$case1->public_id}/kontakte/{$c2->public_id}")
+        ->assertRedirect();
+
+    $thread1 = $case1->latestThread()->firstOrFail();
+    $m1 = $thread1->messages()->sole();
+
+    $pFollowUp = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case1->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'Kurze Rückfrage',
+            'body' => 'Passt euch Donnerstag?',
+            'send_token' => $pFollowUp['replyToken'],
+            'expected_latest_message_id' => $m1->public_id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $m3 = app(PostMessage::class)($thread1, $c1, 'Ich habe die erste Mail gelöscht, schick sie mir bitte nochmal!');
+
+    $sentOnDay3 = [];
+    $mock1->shouldReceive('sendNow')->byDefault();
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sentOnDay3) {
+            $sentOnDay3[] = $contact->email;
+        });
+
+    $pDay3 = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case1->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $previewDay3 = $this->actingAs($this->staff, 'staff')
+        ->getJson("/anfragen/{$case1->public_id}/antwort-vorschau")
+        ->assertOk()
+        ->json();
+
+    expect($pDay3['partialReply'] ?? null)->toBeNull()
+        ->and($previewDay3['partialReply'] ?? null)->toBeNull();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'Termin & Pakete',
+            'body' => 'Hier sind unsere Pakete.',
+            'send_token' => $pDay3['replyToken'],
+            'expected_latest_message_id' => $m3->public_id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($sentOnDay3)->toBe(['nf1-c1@example.test'])
+        ->and($thread1->messages()->count())->toBe(4)
+        ->and($thread1->latestMessage()->firstOrFail()->id)->not->toBe($m3->id)
+        ->and($m1->fresh()->delivery_state)->toBe('failed');
+
+    // 2. REST-API: new Idempotency-Key after correcting BOTH c1 and c2 emails MUST create a new message and deliver to both fixed addresses.
+    [$case2, , $b1] = openInquiry(email: 'p1b-c1-typo@example.test');
+    $b2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'p1b-c2-typo@example.test']);
+    $case2->attachContact($b2, CaseContactRole::Partner);
+
+    $apiSent = [];
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$apiSent) {
+            if ($contact->email === 'p1b-c2-typo@example.test') {
+                throw new RuntimeException('SMTP refused typo c2');
+            }
+            $apiSent[] = $contact->email;
+        });
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('nf1-api', [Capability::ManageMessages->value, Capability::ManageLeads->value])->plainTextToken;
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'p1b-key-1')
+        ->postJson("/api/cases/{$case2->public_id}/lead/reply", [
+            'subject' => 'API Pakete',
+            'body' => 'Hier sind unsere Pakete.',
+        ])
+        ->assertStatus(502);
+
+    $apiM1 = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case2->id))->sole();
+    $b1->update(['email' => 'p1b-c1-fixed@example.test']);
+    $b2->update(['email' => 'p1b-c2-fixed@example.test']);
+    $apiSent = [];
+
+    $apiSecond = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'p1b-key-2-brand-new')
+        ->postJson("/api/cases/{$case2->public_id}/lead/reply", [
+            'subject' => 'API Pakete',
+            'body' => 'Hier sind unsere Pakete.',
+            'expected_latest_message_id' => $apiM1->public_id,
+        ])
+        ->assertCreated();
+
+    expect($apiSecond->json('message.id'))->not->toBe($apiM1->public_id)
+        ->and($apiSent)->toEqualCanonicalizing(['p1b-c1-fixed@example.test', 'p1b-c2-fixed@example.test']);
+
+    // 3. MCP reply_inquiry: new expected_latest_message_id after c2 removed & c1 replies MUST deliver to c1 (never 0 mails).
+    [$case3, , $mC1] = openInquiry(email: 'nf1-mcp-c1@example.test');
+    $mC2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'nf1-mcp-c2@example.test']);
+    $case3->attachContact($mC2, CaseContactRole::Partner);
+
+    $mcpSent = [];
+    $mcpMock = $this->mock(NotificationService::class);
+    $mcpMock->shouldReceive('send')->zeroOrMoreTimes();
+    $mcpMock->shouldReceive('sendNow')->andReturnUsing(function (Contact $contact) use (&$mcpSent, $mC2) {
+        if ($contact->id === $mC2->id) {
+            throw new RuntimeException('SMTP refused mC2');
+        }
+        $mcpSent[] = $contact->email;
+    });
+
+    request()->headers->set('Authorization', $bearer);
+    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'reply_inquiry'));
+
+    $mcp1 = app()->call([$tool, 'handle'], ['request' => new McpRequest([
+        'case' => $case3->public_id,
+        'subject' => 'MCP Pakete',
+        'body' => 'Hier sind unsere Pakete.',
+    ])]);
+    expect($mcp1->isError())->toBeTrue();
+
+    app(RemoveCaseContact::class)($case3, $mC2);
+    $mcpThread = $case3->latestThread()->firstOrFail();
+    $mcpClientMsg = app(PostMessage::class)($mcpThread, $mC1, 'Bitte nochmal schicken!');
+
+    $mcpSent = [];
+    $mcp2 = app()->call([$tool, 'handle'], ['request' => new McpRequest([
+        'case' => $case3->public_id,
+        'subject' => 'MCP Pakete',
+        'body' => 'Hier sind unsere Pakete.',
+        'expected_latest_message_id' => $mcpClientMsg->public_id,
+    ])]);
+
+    expect($mcp2->isError())->toBeFalse()
+        ->and($mcpSent)->toBe(['nf1-mcp-c1@example.test']);
+});
+
+it('Nachfix Fund 2: searches only the active target thread and never jumps back to an older thread or leaks removed history into the portal', function () {
+    // 1. Active recipient a3 on T2 MUST receive reply even when older T1 has a failed message with identical text.
+    [$caseA, , $a1] = openInquiry(email: 'p2a-c1@example.test');
+    $a2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'p2a-c2@example.test']);
+    $a3 = Contact::factory()->create(['name' => 'Planerin', 'email' => 'p2a-c3@example.test']);
+    $caseA->attachContact($a2, CaseContactRole::Partner);
+    $caseA->attachContact($a3, 'Planerin');
+
+    $sentA = [];
+    $mockA = $this->mock(NotificationService::class);
+    $mockA->shouldReceive('send')->zeroOrMoreTimes();
+    $mockA->shouldReceive('sendNow')->andReturnUsing(function (Contact $contact) use (&$sentA, $a2) {
+        if ($contact->id === $a2->id) {
+            throw new RuntimeException('SMTP refused a2');
+        }
+        $sentA[] = $contact->email;
+    });
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseA->public_id}")
+        ->post("/anfragen/{$caseA->public_id}/antworten", [
+            'subject' => 'Standardantwort',
+            'body' => 'Hallo, euer Termin ist frei.',
+            'send_token' => 'p2a-t1-tok',
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $this->actingAs($this->staff, 'staff')->get("/anfragen/{$caseA->public_id}")->assertOk();
+
+    app(RemoveCaseContact::class)($caseA, $a2);
+    $t2A = app(StartThread::class)($caseA, $a3, 'Neue Frage auf T2', 'Ich habe eine Frage.');
+    $t2ALatest = $t2A->messages()->sole();
+
+    $sentA = [];
+    $propsA = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseA->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($propsA['conversation']['id'])->toBe($t2A->public_id)
+        ->and($propsA['partialReply'] ?? null)->toBeNull();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseA->public_id}")
+        ->post("/anfragen/{$caseA->public_id}/antworten", [
+            'subject' => 'Standardantwort',
+            'body' => 'Hallo, euer Termin ist frei.',
+            'send_token' => $propsA['replyToken'],
+            'expected_latest_message_id' => $t2ALatest->public_id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($sentA)->toBe(['p2a-c3@example.test'])
+        ->and($t2A->fresh()->workState())->toBe('wartet');
+
+    // 2. Removed T1 history MUST NOT leak into new primary b3's portal (neither with new token nor even if T1's send_token is passed).
+    [$caseB, , $b1] = openInquiry(email: 'p2b-c1@example.test');
+    $b2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'p2b-c2@example.test']);
+    $caseB->attachContact($b2, CaseContactRole::Partner);
+
+    $sentB = [];
+    $mockB = $this->mock(NotificationService::class);
+    $mockB->shouldReceive('send')->zeroOrMoreTimes();
+    $mockB->shouldReceive('sendNow')->andReturnUsing(function (Contact $contact) use (&$sentB, $b2) {
+        if ($contact->id === $b2->id) {
+            throw new RuntimeException('SMTP refused b2');
+        }
+        $sentB[] = $contact->email;
+    });
+
+    $t1B = app(StartThread::class)($caseB, $b1, 'Vertraulich', 'STRENG VERTRAULICH VON B1');
+    $t1B->participants()->firstOrCreate(['contact_id' => $b2->id]);
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseB->public_id}")
+        ->post("/anfragen/{$caseB->public_id}/antworten", [
+            'subject' => 'Standardantwort',
+            'body' => 'Hallo, euer Termin ist frei.',
+            'send_token' => 'p2b-t1-tok',
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $b3 = Contact::factory()->create(['name' => 'Echter Kunde', 'email' => 'p2b-b3@example.test']);
+    $caseB->attachContact($b3, CaseContactRole::Partner);
+    app(SetPrimaryContact::class)($caseB, $b3);
+    app(RemoveCaseContact::class)($caseB, $b1);
+    app(RemoveCaseContact::class)($caseB, $b2);
+
+    $t2B = app(StartThread::class)($caseB, $b3, 'Anfrage von B3', 'Hallo, ich bin B3.');
+    $t2BLatest = $t2B->messages()->sole();
+
+    $sentB = [];
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseB->public_id}")
+        ->post("/anfragen/{$caseB->public_id}/antworten", [
+            'subject' => 'Standardantwort',
+            'body' => 'Hallo, euer Termin ist frei.',
+            'send_token' => 'p2b-t1-tok',
+            'expected_latest_message_id' => $t2BLatest->public_id,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($sentB)->toBe(['p2b-b3@example.test'])
+        ->and($t2B->fresh()->workState())->toBe('wartet');
+
+    StudioSettings::query()->update(['portal_messaging_mode' => 'any']);
+    StudioSettings::forgetCurrent();
+    useSurface(Surface::PORTAL);
+    $portalB3 = $this->actingAs($b3, 'portal')
+        ->get('/nachrichten')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect(json_encode($portalB3, JSON_UNESCAPED_UNICODE))
+        ->not->toContain('STRENG VERTRAULICH VON B1')
+        ->toContain('Hallo, ich bin B3.');
 });
