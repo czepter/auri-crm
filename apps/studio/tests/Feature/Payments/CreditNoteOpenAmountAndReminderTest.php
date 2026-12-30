@@ -12,30 +12,41 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Support\DocumentMergeData;
 use App\Enums\StaffRole;
+use App\Gallery\Models\Gallery;
+use App\Gallery\Support\GalleryDownloadGate;
+use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\ReadPaymentColumn;
 use App\Payments\Actions\RecordInvoicePayment;
 use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Data\InvoiceRowData;
+use App\Payments\Data\PaymentPlanData;
 use App\Payments\Data\PortalPaymentPlanData;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Events\InstallmentPaid;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Jobs\RenderInvoiceJob;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Notifications\PaymentReminder;
+use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Support\InvoiceMergeData;
 use App\Portal\Screens\ReadClientNextStep;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Staff\Screens\ReadStartOfDay;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -489,4 +500,321 @@ it('uses the same open amount after credits in workflow mail placeholders and pa
     expect(app(AutomationConditions::class)->holds(AutomationCondition::PaymentOpen, $project->fresh()))->toBeFalse()
         ->and($project->fresh()->paymentPlan->owedRate())->toBeNull()
         ->and(PortalPaymentPlanData::forCase($project->fresh())->openTotal)->toBe(0);
+});
+
+it('Z-01 (Diff-1, Bestand-1, PO-1): books the reduced open remainder in Studio and API after a partial credit note, refuses overpayment, and settles cleanly to Paid with 0 € thank-you mail', function () {
+    Notification::fake();
+    [$project, $contact, $invoice, , $freeInstallment, $admin] = setupCombiFreeInvoice(settlePlan: true);
+
+    $free1 = $invoice->items->whereNull('payment_installment_id')->values()[0];
+    app(IssueCreditNote::class)($invoice, null, 'Album entfällt', $admin, itemIds: [$free1->id]);
+
+    $row = InvoiceRowData::fromModel($invoice->fresh(['items', 'installments', 'creditNotes', 'views', 'contact', 'case']));
+    expect($row->openAmount)->toBe(11_900)
+        ->and($row->openInstallments)->toHaveCount(1)
+        ->and($row->openInstallments[0]['remaining'])->toBe(11_900);
+
+    // Overpayment beyond reduced open remainder (119 €) must fail with 422
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'paid_on' => today()->toDateString(),
+            'method' => SettledVia::Transfer->value,
+            'amount' => 23_800,
+            'expected_remaining' => 11_900,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
+
+    // Booking the exact reduced open remainder (119 €) with expected_remaining = 11_900 succeeds
+    Notification::fake();
+    Event::fake([InstallmentPaid::class]);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+            'paid_on' => today()->toDateString(),
+            'method' => SettledVia::Transfer->value,
+            'amount' => 11_900,
+            'expected_remaining' => 11_900,
+            'send_thanks' => true,
+        ])
+        ->assertSuccessful();
+
+    Event::assertDispatched(InstallmentPaid::class);
+
+    $freshFree = $freeInstallment->fresh(['invoice.items', 'invoice.creditNotes', 'invoice.installments']);
+    $freshInvoice = $invoice->fresh(['items', 'installments', 'creditNotes']);
+
+    expect($freshFree->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and((int) $freshFree->paid_amount)->toBe(11_900)
+        ->and($freshFree->remaining())->toBe(0)
+        ->and($freshInvoice->openAmount())->toBe(0)
+        ->and($freshInvoice->status())->toBe('paid');
+
+    Notification::assertSentTo($contact, PaymentThankYouMail::class, function (PaymentThankYouMail $mail) {
+        return $mail->remaining === 0;
+    });
+
+    // API POST /api/payment-installments/{id}/paid (exactAmount: true) accepts reduced open remainder after credit note
+    $projectApi = bookedContactProject();
+    $contactApi = $projectApi->primaryContact();
+    $contactApi->update(['email' => 'api-z01.'.uniqid().'@example.test']);
+    Quote::factory()->create([
+        'case_id' => $projectApi->id,
+        'status' => QuoteStatus::Accepted,
+        'accepted_at' => now(),
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $planApi = app(CreatePaymentPlan::class)($projectApi, 20_000, [today()->subDays(5)->toDateString()]);
+    $rateApi = $planApi->installments()->sole();
+    $invApi = app(IssueInvoice::class)($rateApi, $admin);
+    app(MarkInstallmentPaid::class)($rateApi->fresh(), SettledVia::Transfer, today()->subDays(4)->toDateString(), 'B-API-1', $admin, amount: 10_000);
+    app(IssueCreditNote::class)($invApi->fresh(), 5_000, 'Nachlass API', $admin);
+
+    [, $plain] = ApiToken::issue('z01-token', ['payments:write'], $admin);
+    useSurface(Surface::API);
+
+    // Overpayment via API (100 € instead of 50 € open) -> 422
+    $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', 'z01-overpay')
+        ->postJson("/api/payment-installments/{$rateApi->public_id}/paid", [
+            'paid_on' => today()->toDateString(),
+            'method' => SettledVia::Transfer->value,
+            'amount' => 10_000,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('amount');
+
+    // Exact reduced remainder (50 €) -> 200 and status Paid
+    $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', 'z01-exact')
+        ->postJson("/api/payment-installments/{$rateApi->public_id}/paid", [
+            'paid_on' => today()->toDateString(),
+            'method' => SettledVia::Transfer->value,
+            'amount' => 5_000,
+        ])
+        ->assertSuccessful();
+
+    expect($rateApi->fresh()->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and((int) $rateApi->fresh()->paid_amount)->toBe(15_000)
+        ->and($invApi->fresh(['items', 'installments', 'creditNotes'])->status())->toBe('paid');
+});
+
+it('Z-02 (Diff-2, PO-2): sets invoice status to paid, empties openInstallments, and hides transfer block on portal invoice page when free position is credited to 0 €', function () {
+    Notification::fake();
+    [$project, $contact, $invoice, , $freeInstallment, $admin] = setupCombiFreeInvoice(settlePlan: true);
+
+    $freeItemIds = $invoice->items->whereNull('payment_installment_id')->pluck('id')->all();
+    app(IssueCreditNote::class)($invoice, null, 'Komplett gutgeschrieben', $admin, itemIds: $freeItemIds);
+
+    $freshInvoice = $invoice->fresh(['items', 'installments', 'creditNotes', 'views', 'contact', 'case']);
+    $row = InvoiceRowData::fromModel($freshInvoice);
+
+    expect($freshInvoice->isPaid())->toBeTrue()
+        ->and($row->status)->toBe('paid')
+        ->and($row->statusLabel)->toBe('Bezahlt')
+        ->and($row->openAmount)->toBe(0)
+        ->and($row->overdueAmount)->toBe(0)
+        ->and($row->openInstallments)->toBe([])
+        ->and($row->dueOn)->toBeNull();
+
+    // Portal invoice detail page shows status 'paid' without transfer block or due date
+    useSurface(Surface::PORTAL);
+    $props = $this->actingAs($contact, 'portal')
+        ->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['invoice']['status'])->toBe('paid')
+        ->and($props['invoice']['payment'])->toBe([]);
+});
+
+it('Z-03 (Diff-3): matches settlement_key using public_id on multi-rate invoices without credited_item_ids', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $project = bookedContactProject();
+    $contact = $project->primaryContact();
+    $contact->update(['email' => 'z03.'.uniqid().'@example.test']);
+    Quote::factory()->create([
+        'case_id' => $project->id,
+        'status' => QuoteStatus::Accepted,
+        'accepted_at' => now(),
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+
+    $plan = app(CreatePaymentPlan::class)($project, 100_000, [
+        today()->subDays(20)->toDateString(),
+        today()->subDays(10)->toDateString(),
+    ]);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+    $rates[0]->update(['amount' => 50_000]);
+    $rates[1]->update(['amount' => 50_000]);
+    [$r1, $r2] = [$rates[0], $rates[1]];
+
+    $invoice = app(IssueInvoice::class)([$r1, $r2], $admin);
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, today()->subDays(15)->toDateString(), 'B-1', $admin);
+    app(MarkInstallmentPaid::class)($r2->fresh(), SettledVia::Transfer, today()->subDays(12)->toDateString(), 'B-2', $admin, amount: 30_000);
+
+    // Legacy settlement credit note with settlement_key using public_id and credited_item_ids = null
+    CreditNote::query()->create([
+        'invoice_id' => $invoice->id,
+        'number' => 'GS-LEGACY-Z03',
+        'amount' => 20_000,
+        'reason' => 'Abwicklung Altbestand',
+        'issued_at' => now()->subDays(5),
+        'credited_item_ids' => null,
+        'settlement_key' => "settle:{$plan->public_id}:{$r2->public_id}",
+    ]);
+
+    $freshR2 = $r2->fresh(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments']);
+    $freshInvoice = $invoice->fresh(['items', 'installments.plan', 'creditNotes']);
+
+    expect($freshR2->attributedCreditedAmount())->toBe(20_000)
+        ->and($freshR2->remaining())->toBe(0)
+        ->and($freshInvoice->openAmount())->toBe(0)
+        ->and($freshInvoice->isPaid())->toBeTrue();
+});
+
+it('Z-04 (Bestand-2, PO-3): keeps Studio plan, Dashboard KPIs, Anrufen column, and GalleryDownloadGate aligned with Portal and Mail after credit notes', function () {
+    Notification::fake();
+    [$project, $contact, $invoice, , $freeInstallment, $admin] = setupCombiFreeInvoice(settlePlan: true);
+
+    $freeItems = $invoice->items->whereNull('payment_installment_id')->values();
+    $gallery = Gallery::factory()->for($project, 'case')->create([
+        'download_rule' => 'after_payment',
+        'download_invoice_id' => $invoice->id,
+    ]);
+
+    // Escalate free installment so it appears in ReadPaymentColumn
+    $freeInstallment->forceFill([
+        'first_reminder_sent_at' => now()->subDays(16),
+        'second_reminder_sent_at' => now()->subDays(9),
+        'reminder_escalated_at' => now()->subDay(),
+    ])->save();
+
+    // 1. Partial credit on free1 (119 €) -> 119 € open everywhere
+    app(IssueCreditNote::class)($invoice, null, 'Teilgutschrift', $admin, itemIds: [$freeItems[0]->id]);
+
+    $dashboardPartial = app(ReadStartOfDay::class)($admin);
+    $columnPartial = app(ReadPaymentColumn::class)($admin);
+    $escalatedRow = $columnPartial->firstWhere('projectId', $project->public_id);
+
+    expect($dashboardPartial['kpis']['open'])->toBe(11_900)
+        ->and($dashboardPartial['kpis']['overdue'])->toBe(11_900)
+        ->and($escalatedRow)->not->toBeNull()
+        ->and($escalatedRow->whatTail)->toContain('119')
+        ->and(GalleryDownloadGate::allows($gallery->fresh()))->toBeFalse()
+        ->and(GalleryDownloadGate::openAmount($gallery->fresh()))->toBe(11_900);
+
+    // 2. Credit remaining free2 (119 €) -> 0 € open everywhere, gallery unlocks, Anrufen row disappears
+    app(IssueCreditNote::class)($invoice->fresh(), null, 'Restgutschrift', $admin, itemIds: [$freeItems[1]->id]);
+
+    $dashboardZero = app(ReadStartOfDay::class)($admin);
+    $columnZero = app(ReadPaymentColumn::class)($admin);
+
+    expect($dashboardZero['kpis']['open'])->toBe(0)
+        ->and($dashboardZero['kpis']['overdue'])->toBe(0)
+        ->and($columnZero->firstWhere('projectId', $project->public_id))->toBeNull()
+        ->and(GalleryDownloadGate::allows($gallery->fresh()))->toBeTrue()
+        ->and(GalleryDownloadGate::openAmount($gallery->fresh()))->toBeNull();
+
+    // 3. PaymentPlanData (Studio plan + API /cases/{case}/money) agrees after partial credit on plan rate
+    $projectPlan = bookedContactProject();
+    $contactPlan = $projectPlan->primaryContact();
+    $contactPlan->update(['email' => 'plan-z04.'.uniqid().'@example.test']);
+    Quote::factory()->create([
+        'case_id' => $projectPlan->id,
+        'status' => QuoteStatus::Accepted,
+        'accepted_at' => now(),
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $plan = app(CreatePaymentPlan::class)($projectPlan, 20_000, [today()->subDays(5)->toDateString()]);
+    $rate = $plan->installments()->sole();
+    $invPlan = app(IssueInvoice::class)($rate, $admin);
+    app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Transfer, today()->subDays(4)->toDateString(), 'B-P1', $admin, amount: 10_000);
+    app(IssueCreditNote::class)($invPlan->fresh(), 5_000, 'Nachlass Plan', $admin);
+
+    $planData = PaymentPlanData::fromModel($plan->fresh(['installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments']));
+    expect($planData->openTotal)->toBe(5_000)
+        ->and($planData->installments[0]->remaining)->toBe(5_000);
+});
+
+it('Z-05 (Bestand-3): hides 0 € projectless drafts from inbox, refreshes stale draft amounts after partial credit, and scopes portal credit notes per installment', function () {
+    Notification::fake();
+    [$project, $contact, $invoice, $rate, $freeInstallment, $admin] = setupCombiFreeInvoice(settlePlan: true);
+
+    $free1 = $invoice->items->whereNull('payment_installment_id')->values()[0];
+
+    // Pre-existing AwaitingApproval draft created BEFORE partial credit note (contains stale 238,00 €)
+    $draft = AutomationRun::create([
+        'idempotency_key' => DraftPaymentReminders::secondReminderDraftKey($freeInstallment),
+        'anchorable_type' => $freeInstallment->getMorphClass(),
+        'anchorable_id' => $freeInstallment->id,
+        'fired_at' => now()->subDays(2),
+        'status' => AutomationRunStatus::AwaitingApproval,
+        'subject' => 'Zweite Erinnerung',
+        'body' => 'Zu Rechnung '.$invoice->number.' sind noch 238,00 € offen.',
+        'contact_ids' => [$contact->id],
+    ]);
+
+    app(IssueCreditNote::class)($invoice, null, 'Album storniert', $admin, itemIds: [$free1->id]);
+
+    // 3b: Both reminderPreview and AutomationDraftController::compose reflect updated 119,00 € (not stale 238,00 €)
+    $preview = $this->actingAs($admin, 'staff')
+        ->getJson("/rechnungen/{$invoice->public_id}/erinnerung")
+        ->assertOk()
+        ->json();
+    expect($preview['message'])->toContain('119,00')
+        ->and($preview['message'])->not->toContain('238,00');
+
+    $composeProps = $this->actingAs($admin, 'staff')
+        ->get("/posteingang/entwuerfe/{$draft->public_id}/senden")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($composeProps['body'])->toContain('119,00')
+        ->and($composeProps['body'])->not->toContain('238,00');
+
+    // 3c: Portal creditNotes on combi invoice shows free1 credit note ONLY under free installment, not under plan rate
+    $portalPlan = PortalPaymentPlanData::forCase($project->fresh());
+    $portalRate = collect($portalPlan->installments)->firstWhere('id', $rate->public_id);
+    $portalFree = collect($portalPlan->installments)->firstWhere('id', $freeInstallment->public_id);
+
+    expect($portalRate->creditNotes)->toBe([])
+        ->and($portalFree->creditNotes)->toHaveCount(1)
+        ->and($portalFree->creditNotes[0]['amount'])->toBe(11_900);
+
+    // 3a: Projectless invoice (case_id = null) credited to 0 € hides its open draft in AutomationRun::awaitingFor()
+    $soloContact = Contact::factory()->create(['name' => 'Solo Kunde', 'email' => 'solo.'.uniqid().'@example.test']);
+    $soloInvoice = app(IssueInvoice::class)->positions(
+        $soloContact,
+        null,
+        [
+            ['title' => 'Print A', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Print B', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        dueOn: today()->subDays(10)->toDateString(),
+        attributes: ['issued_on' => today()->subDays(20)->toDateString()],
+        actor: $admin,
+    );
+    $soloInvoice->forceFill(['sent_at' => now()->subDays(18)])->save();
+    $soloInst = $soloInvoice->installments()->sole();
+    app(RecordInvoicePayment::class)($soloInvoice->fresh(), SettledVia::Transfer, today()->subDays(12)->toDateString(), 'SOLO-1', $admin, amount: 11_900);
+
+    $soloDraft = AutomationRun::create([
+        'idempotency_key' => DraftPaymentReminders::secondReminderDraftKey($soloInst),
+        'anchorable_type' => $soloInst->getMorphClass(),
+        'anchorable_id' => $soloInst->id,
+        'fired_at' => now()->subDay(),
+        'status' => AutomationRunStatus::AwaitingApproval,
+        'subject' => 'Zweite Erinnerung Solo',
+        'body' => 'Noch 119,00 € offen.',
+        'contact_ids' => [$soloContact->id],
+    ]);
+
+    expect(AutomationRun::awaitingFor($admin)->pluck('id')->all())->toContain($soloDraft->id);
+
+    app(IssueCreditNote::class)($soloInvoice->fresh(), 11_900, 'Rest erlassen', $admin);
+
+    expect(AutomationRun::awaitingFor($admin)->pluck('id')->all())->not->toContain($soloDraft->id);
 });
