@@ -382,6 +382,24 @@ describe('InquiryReplyWorkspace', () => {
     expect(routerReload).toHaveBeenCalledOnce()
   })
 
+  it('D-2: hides Stand neu laden and shows partial-delivery warning when replyPartialPending is true', async () => {
+    nextPostBehavior = {
+      type: 'error',
+      errors: {
+        reply: 'Ein Teil der Empfänger hat diese Antwort bereits erhalten. Betreff und Text unverändert erneut senden.',
+      },
+    }
+    const root = mountWorkspace({ replyPartialPending: true } as never)
+    await nextTick()
+
+    findButton(root, 'Antwort senden')!.click()
+    await nextTick()
+
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Teilweise gesendet')
+    expect(root.querySelector('[role="alert"]')?.textContent).not.toContain('Stand veraltet')
+    expect(findButton(root, 'Stand neu laden')).toBeUndefined()
+  })
+
   it('blocks sending on replyBlocker, missing permission, offline, or unresolved placeholders', async () => {
     const blockedRoot = mountWorkspace({ replyBlocker: 'Charlotte hat keine E-Mail-Adresse.' })
     await nextTick()

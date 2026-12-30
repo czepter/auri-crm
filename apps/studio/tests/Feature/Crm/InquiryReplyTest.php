@@ -2365,3 +2365,210 @@ it('F2 (Weg 3 — Doppelabsturz mit zwei send_tokens): overwrites unsent thread 
         ->toContain('BETREFF ABSTURZ 1')
         ->not->toContain('GEHEIMER BETREFF ABSTURZ 2');
 });
+
+it('D-2 / B-3 / D-4: handles partial-retry banner flag, contact email PATCH without double-send, fresh token after inquiryChanged, and 0-delivery crash ordering', function () {
+    // 1. D-2 & B-3: partial failure -> PATCH /anfragen/{case} to fix c2 email -> GET redirect preserves replyToken -> retry sends only to c2.
+    [$case1, , $c1] = openInquiry(email: 'b3-c1@example.test');
+    $c2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'b3-c2-typo@example.test']);
+    $case1->attachContact($c2, CaseContactRole::Partner);
+
+    $sent1 = [];
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$sent1) {
+            if ($contact->email === 'b3-c2-typo@example.test') {
+                throw new RuntimeException('Invalid recipient address');
+            }
+            $sent1[] = $contact->id;
+        });
+
+    $p0 = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case1->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $tok1 = $p0['replyToken'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'B-3 Betreff',
+            'body' => 'B-3 Text',
+            'send_token' => $tok1,
+            'expected_latest_message_id' => null,
+        ])
+        ->assertRedirect("/anfragen/{$case1->public_id}")
+        ->assertSessionHasErrors('mail');
+
+    // D-2: editing text after partial failure flashes replyPartialPending=true (NOT stale-tab reload).
+    $pAfterMail = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case1->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $latestFailed1 = collect($pAfterMail['conversation']['messages'])->last()['id'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'B-3 Geändert',
+            'body' => 'B-3 Text geändert',
+            'send_token' => $pAfterMail['replyToken'],
+            'expected_latest_message_id' => $latestFailed1,
+        ])
+        ->assertRedirect("/anfragen/{$case1->public_id}")
+        ->assertSessionHasErrors('reply');
+
+    $pAfterPartialErr = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case1->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($pAfterPartialErr['replyToken'])->toBe($tok1)
+        ->and($pAfterPartialErr['replyPartialPending'] ?? null)->toBeTrue();
+
+    // B-3: Staff fixes c2's email directly on /anfragen/{case} via PATCH and follows GET redirect -> replyToken MUST stay $tok1!
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->patch("/anfragen/{$case1->public_id}", [
+            'people' => [
+                ['id' => $c1->public_id, 'name' => $c1->name, 'email' => $c1->email, 'role' => CaseContactRole::Primary->value],
+                ['id' => $c2->public_id, 'name' => $c2->name, 'email' => 'b3-c2-fixed@example.test', 'role' => CaseContactRole::Partner->value],
+            ],
+        ])
+        ->assertRedirect("/anfragen/{$case1->public_id}")
+        ->assertSessionHasNoErrors();
+
+    $pAfterPatch = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case1->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $latestAfterPatch = collect($pAfterPatch['conversation']['messages'])->last()['id'];
+
+    expect($pAfterPatch['replyToken'])->toBe($tok1);
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case1->public_id}")
+        ->post("/anfragen/{$case1->public_id}/antworten", [
+            'subject' => 'B-3 Betreff',
+            'body' => 'B-3 Text',
+            'send_token' => $pAfterPatch['replyToken'],
+            'expected_latest_message_id' => $latestAfterPatch,
+        ])
+        ->assertRedirect("/anfragen/{$case1->public_id}")
+        ->assertSessionHasNoErrors();
+
+    $msgs1 = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $case1->id))->get();
+    expect($sent1)->toBe([$c1->id, $c2->id])
+        ->and($msgs1)->toHaveCount(1)
+        ->and($msgs1->sole()->delivery_state)->toBe('sent');
+
+    // 2. D-4(a): Partial failure -> intervening client reply M2 -> stale Tab 1 gets crm.inquiryChanged -> GET redirect gives FRESH replyToken so new reply to M2 succeeds.
+    [$case2, , $d1] = openInquiry(email: 'd4a-c1@example.test');
+    $d2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'd4a-c2@example.test']);
+    $case2->attachContact($d2, CaseContactRole::Partner);
+
+    $failD2Once = true;
+    $mock2 = $this->mock(NotificationService::class);
+    $mock2->shouldReceive('send')->zeroOrMoreTimes();
+    $mock2->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$failD2Once, $d2) {
+            if ($contact->id === $d2->id && $failD2Once) {
+                $failD2Once = false;
+                throw new RuntimeException('SMTP refused d2');
+            }
+        });
+
+    $p2Init = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case2->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $d4Tok = $p2Init['replyToken'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'D-4a Alt',
+            'body' => 'Alter Text',
+            'send_token' => $d4Tok,
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $thread2 = $case2->latestThread()->firstOrFail();
+    $m1 = $thread2->messages()->sole();
+    $m2 = app(PostMessage::class)($thread2, $d1, 'Danke, kurze Rückfrage!');
+
+    // Stale Tab 1 submits new text with stale expected_latest_message_id=$m1 -> crm.inquiryChanged.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Antwort auf Rückfrage',
+            'body' => 'Hier meine Antwort auf deine Rückfrage.',
+            'send_token' => $d4Tok,
+            'expected_latest_message_id' => $m1->public_id,
+        ])
+        ->assertRedirect("/anfragen/{$case2->public_id}")
+        ->assertSessionHasErrors('reply');
+
+    $p2AfterStale = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$case2->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $latest2 = collect($p2AfterStale['conversation']['messages'])->last()['id'];
+
+    expect($p2AfterStale['replyToken'])->not->toBe($d4Tok)
+        ->and($p2AfterStale['replyPartialPending'] ?? false)->toBeFalse()
+        ->and($latest2)->toBe($m2->public_id);
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$case2->public_id}")
+        ->post("/anfragen/{$case2->public_id}/antworten", [
+            'subject' => 'Antwort auf Rückfrage',
+            'body' => 'Hier meine Antwort auf deine Rückfrage.',
+            'send_token' => $p2AfterStale['replyToken'],
+            'expected_latest_message_id' => $latest2,
+        ])
+        ->assertSessionHasNoErrors();
+
+    // 3. D-4(b): 0-delivery crash M1 (id=1) -> Tab 2 sends M2 (id=2) -> subsequent send with M1's token MUST NOT land chronologically before M2.
+    [$case3] = openInquiry(email: 'd4b@example.test');
+    $crashOnce = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function () use (&$crashOnce) {
+            if ($crashOnce) {
+                $crashOnce = false;
+                Fiber::suspend();
+            }
+        });
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case3,
+        $this->staff,
+        'Absturz 0-Delivery',
+        'Abgestürzt vor Versand',
+        'd4b-tok-1',
+    )))->start();
+
+    $m2Real = app(ReplyToInquiry::class)(
+        $case3,
+        $this->staff,
+        'Erste echte Nachricht',
+        'Erste echte Nachricht',
+        'd4b-tok-2',
+    );
+
+    app(ReplyToInquiry::class)(
+        $case3,
+        $this->staff,
+        'Zweite echte Nachricht',
+        'Zweite echte Nachricht',
+        'd4b-tok-1',
+        checkExpectedLatestMessage: true,
+        expectedLatestMessageId: $m2Real->public_id,
+    );
+
+    $bodies = $case3->latestThread()->firstOrFail()->messages()
+        ->where(fn ($q) => $q->whereNull('delivery_state')->orWhere('delivery_state', '!=', 'sending'))
+        ->pluck('body')
+        ->all();
+
+    expect($bodies)->toBe(['Erste echte Nachricht', 'Zweite echte Nachricht']);
+});
