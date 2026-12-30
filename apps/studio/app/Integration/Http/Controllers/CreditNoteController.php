@@ -43,7 +43,8 @@ class CreditNoteController extends Controller
             'issued_on' => [...$rules['issued_on'], fn (string $attribute, mixed $value, \Closure $fail) => AdminInvoiceController::notBeforeLatestCreditNote($invoice, $attribute, $value, $fail)],
             'positions' => ['nullable', 'array', 'min:1'],
             'positions.*' => ['integer', 'min:1'],
-            'amount' => ['required_without:positions', 'nullable', 'integer', 'min:1'],
+            'amount' => ['required_without_all:positions,refund_amount', 'nullable', 'integer', 'min:1'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
             'without_stripe_refund' => ['sometimes', 'boolean'],
@@ -69,6 +70,7 @@ class CreditNoteController extends Controller
             idempotencyKey: $refundToken,
             skipStripeRefund: $request->boolean('without_stripe_refund'),
             itemIds: $itemIds,
+            refundAmount: isset($validated['refund_amount']) ? (int) $validated['refund_amount'] : null,
         );
 
         $invoice->creditNoteDraft()->delete();

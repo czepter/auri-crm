@@ -1,12 +1,24 @@
 <script setup lang="ts">/*
  * #418. Jede Rate mit dem, was mit ihr passiert: nicht ausgestellt wird
  * gelöscht, ausgestellt und offen storniert, bezahlt behalten. Nur die
- * bezahlte Rate hat eine Wahl, und nur sie bekommt ein Feld.
+ * bezahlte oder teilbezahlte Rate hat eine Wahl, und nur sie bekommt ein Feld.
  */
 import { computed, reactive, ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
+import { Alert, AlertDescription } from '@/ui/alert'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
+import { Checkbox } from '@/ui/checkbox'
 import {
   Dialog,
   DialogBody,
@@ -27,16 +39,17 @@ const { t } = useI18n()
 type Row = App.Payments.Data.PaymentInstallmentData
 
 const open = ref(false)
+const confirmingSkipStripe = ref(false)
 
 const rows = computed(() => props.plan.installments.filter((row) => row.status !== 'cancelled'))
 
 const canChoose = (row: Row) => row.settleCreditable > 0
 
-const choices = reactive<Record<string, { action: 'keep' | 'credit'; amount: string }>>(
+const choices = reactive<Record<string, { action: 'keep' | 'credit'; amount: string; withoutStripeRefund: boolean }>>(
   Object.fromEntries(
     props.plan.installments
       .filter((row) => row.status !== 'cancelled' && canChoose(row))
-      .map((row) => [row.id, { action: 'keep' as const, amount: centsToEuros(row.settleCreditable) }]),
+      .map((row) => [row.id, { action: 'keep' as const, amount: centsToEuros(row.settleCreditable), withoutStripeRefund: false }]),
   ),
 )
 
@@ -48,11 +61,11 @@ function outcome(row: Row): string {
   return row.invoiceNumber ? 'settleVoid' : 'settleDelete'
 }
 
-const form = useForm<{ decisions: Record<string, { action: string; amount?: number }> }>({ decisions: {} })
+const form = useForm<{ decisions: Record<string, { action: string; amount?: number; without_stripe_refund?: boolean }> }>({ decisions: {} })
 
-function submit() {
+function buildDecisions(): Record<string, { action: string; amount?: number; without_stripe_refund?: boolean }> | null {
   form.clearErrors()
-  const decisions: Record<string, { action: string; amount?: number }> = {}
+  const decisions: Record<string, { action: string; amount?: number; without_stripe_refund?: boolean }> = {}
 
   for (const [id, choice] of Object.entries(choices)) {
     if (choice.action === 'credit') {
@@ -60,20 +73,48 @@ function submit() {
 
       if (amount === null || Number.isNaN(amount)) {
         form.setError(`decisions.${id}.amount` as never, t('common.invalid.amount'))
-        return
+        return null
       }
 
-      decisions[id] = { action: 'credit', amount }
+      decisions[id] = {
+        action: 'credit',
+        amount,
+        ...(choice.withoutStripeRefund ? { without_stripe_refund: true } : {}),
+      }
     } else {
       decisions[id] = { action: 'keep' }
     }
   }
+
+  return decisions
+}
+
+const hasStripeSkip = computed(() =>
+  rows.value.some((row) => row.settledVia === 'stripe' && choices[row.id]?.action === 'credit' && choices[row.id]?.withoutStripeRefund),
+)
+
+function doSubmit() {
+  confirmingSkipStripe.value = false
+  const decisions = buildDecisions()
+  if (decisions === null) return
 
   form
     .transform(() => ({ decisions }))
     .post(`/zahlungsplaene/${props.plan.id}/abwickeln`, {
       onSuccess: () => (open.value = false),
     })
+}
+
+function submit() {
+  const decisions = buildDecisions()
+  if (decisions === null) return
+
+  if (hasStripeSkip.value) {
+    confirmingSkipStripe.value = true
+    return
+  }
+
+  doSubmit()
 }
 </script>
 
@@ -117,7 +158,16 @@ function submit() {
 
               <span v-else class="w-[130px] flex-none text-small text-ink-2">{{ row.status === 'credited' && row.paidAmount === 0 ? row.statusLabel : $t(`payments.${outcome(row)}`) }}</span>
             </div>
-            <p v-if="row.status === 'partial'" class="m-0 text-small text-ink-2">{{ $t('payments.settlePartialNoCredit') }}</p>
+            <p v-if="row.status === 'partial' && row.remaining > 0" class="m-0 text-small text-ink-2">
+              {{ $t('payments.settlePartialVoidNote', { amount: formatEuros(row.remaining) }) }}
+            </p>
+            <label v-if="canChoose(row) && choices[row.id].action === 'credit' && row.settledVia === 'stripe'" class="mt-1 flex items-center gap-2">
+              <Checkbox v-model="choices[row.id].withoutStripeRefund" />
+              {{ $t('creditNoteBuilder.withoutStripeRefund') }}
+            </label>
+            <Alert v-if="canChoose(row) && choices[row.id].action === 'credit' && row.settledVia === 'stripe' && choices[row.id].withoutStripeRefund" variant="warning" class="mt-1">
+              <AlertDescription>{{ $t('creditNoteBuilder.withoutStripeRefundWarning') }}</AlertDescription>
+            </Alert>
           </div>
 
           <p v-if="Object.keys(form.errors).length" role="alert" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>
@@ -134,4 +184,17 @@ function submit() {
       </DialogFooter>
     </DialogContent>
   </Dialog>
+
+  <AlertDialog v-model:open="confirmingSkipStripe">
+    <AlertDialogContent>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{{ $t('creditNoteBuilder.withoutStripeRefundConfirmTitle') }}</AlertDialogTitle>
+        <AlertDialogDescription>{{ $t('creditNoteBuilder.withoutStripeRefundWarning') }}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogFooter>
+        <AlertDialogAction @click="doSubmit">{{ $t('creditNoteBuilder.withoutStripeRefundConfirmAction') }}</AlertDialogAction>
+        <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
 </template>

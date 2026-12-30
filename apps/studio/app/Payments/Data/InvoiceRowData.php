@@ -22,7 +22,7 @@ class InvoiceRowData extends Data
     /**
      * @param  list<array{id: string, remaining: int}>  $openInstallments
      * @param  list<DocumentViewData>  $views
-     * @param  list<array{id: string, number: string, amount: int, issuedOn: string, reason: ?string, hasDocument: bool, imported: bool, fileName: ?string, stripeRefundSkippedAt: ?string, stripeRefundSkippedByName: ?string}>  $creditNotes
+     * @param  list<array{id: string, number: string, amount: int, refundAmount: int, issuedOn: string, reason: ?string, hasDocument: bool, imported: bool, fileName: ?string, stripeRefundSkippedAt: ?string, stripeRefundSkippedByName: ?string}>  $creditNotes
      */
     public function __construct(
         public string $id,
@@ -68,6 +68,8 @@ class InvoiceRowData extends Data
         public ?string $automationInstallmentId = null,
         public ?string $automationPausedAt = null,
         public bool $secondReminderDraftPending = false,
+        public int $refunded = 0,
+        public int $refundable = 0,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -149,6 +151,7 @@ class InvoiceRowData extends Data
                 'id' => $note->public_id,
                 'number' => $note->number,
                 'amount' => (int) $note->amount,
+                'refundAmount' => $note->effectiveRefundAmount(),
                 'issuedOn' => $note->issued_at->setTimezone($timezone)->format('Y-m-d'),
                 'reason' => $note->reason,
                 'hasDocument' => ! $note->isImported() || $note->pdf_path !== null || $note->hasFile(),
@@ -175,6 +178,8 @@ class InvoiceRowData extends Data
             automationInstallmentId: $automationRate?->public_id,
             automationPausedAt: $automationRate?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
             secondReminderDraftPending: $reminderRate?->hasPendingSecondReminderDraft() ?? false,
+            refunded: $invoice->refundedAmount(),
+            refundable: $invoice->refundableAmount(),
         );
     }
 }

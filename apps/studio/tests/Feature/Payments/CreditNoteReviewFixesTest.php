@@ -2812,103 +2812,45 @@ it('PO Einbehalt (Greta): retained settlement remainder on a mixed-VAT invoice i
     ], $admin);
     expect($settledB->isSettled())->toBeTrue();
 
-    $counterBefore = NumberCounter::where('document_type', DocumentType::CreditNote->value)->count();
     $fake = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($fake);
 
     useSurface(Surface::ADMIN);
 
+    // Under Auftragsstorno (settled plan), remaining Einbehalt (40 €) IS now refundable pro-rata across mixed VAT rates
     foreach ([$invA->fresh(), $invB->fresh()] as $tag => $inv) {
         $props = $this->actingAs($admin, 'staff')
             ->get("/rechnungen/{$inv->public_id}/gutschrift/neu")
             ->assertOk()
             ->viewData('page')['props'];
-        expect($props['canCreditFullRemainder'] ?? null)->toBeFalse();
+        expect($props['isOrderCancelled'] ?? null)->toBeTrue()
+            ->and($props['creditable'] ?? null)->toBe(4_000)
+            ->and($props['ownCreditBlockedMessage'] ?? null)->toBeNull();
 
-        // UI submit: positions: [1] AND scalar 4_000 (with & without_stripe_refund) -> 422
-        $this->actingAs($admin, 'staff')
-            ->from("/rechnungen/{$inv->public_id}/gutschrift/neu")
-            ->post("/rechnungen/{$inv->public_id}/gutschrift", [
-                'positions' => [1],
-                'reason' => 'Einbehalt Pos 1',
-            ])
-            ->assertSessionHasErrors('positions');
-
-        $this->actingAs($admin, 'staff')
-            ->from("/rechnungen/{$inv->public_id}/gutschrift/neu")
-            ->post("/rechnungen/{$inv->public_id}/gutschrift", [
-                'amount' => 4_000,
-                'reason' => 'Einbehalt Skalar',
-            ])
-            ->assertSessionHasErrors();
-
-        $this->actingAs($admin, 'staff')
-            ->from("/rechnungen/{$inv->public_id}/gutschrift/neu")
-            ->post("/rechnungen/{$inv->public_id}/gutschrift", [
-                'amount' => 4_000,
-                'reason' => 'Einbehalt ohne Stripe',
-                'without_stripe_refund' => true,
-            ])
-            ->assertSessionHasErrors();
-
-        // Preview -> 422
         $this->actingAs($admin, 'staff')
             ->postJson("/rechnungen/{$inv->public_id}/gutschrift/vorschau", [
                 'amount' => 4_000,
+                'refund_amount' => 4_000,
                 'reason' => 'Vorschau Einbehalt',
             ])
-            ->assertUnprocessable();
+            ->assertOk();
 
-        // REST API -> 422 (with & without_stripe_refund)
-        useSurface(Surface::API);
-        Auth::forgetGuards();
-        $bearer = 'Bearer '.$admin->createToken("einb-{$tag}", [Capability::ManageContracts->value])->plainTextToken;
-
-        $this->withHeader('Authorization', $bearer)
-            ->withHeader('Idempotency-Key', "einb-api-pos-{$tag}")
-            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
-                'positions' => [1],
-                'reason' => 'API Einbehalt Pos',
-            ])
-            ->assertUnprocessable();
-
-        $this->withHeader('Authorization', $bearer)
-            ->withHeader('Idempotency-Key', "einb-api-scalar-{$tag}")
-            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+        // Refunding remaining 40 € with without_stripe_refund succeeds with exact pro-rata tax lines
+        $this->actingAs($admin, 'staff')
+            ->post("/rechnungen/{$inv->public_id}/gutschrift", [
                 'amount' => 4_000,
-                'reason' => 'API Einbehalt Skalar',
-            ])
-            ->assertUnprocessable();
-
-        $this->withHeader('Authorization', $bearer)
-            ->withHeader('Idempotency-Key', "einb-api-skip-{$tag}")
-            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
-                'amount' => 4_000,
-                'reason' => 'API Einbehalt ohne Stripe',
+                'refund_amount' => 4_000,
+                'reason' => 'Einbehalt erstattet',
                 'without_stripe_refund' => true,
             ])
-            ->assertUnprocessable();
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
 
-        // MCP -> error (with & without_stripe_refund)
-        request()->headers->set('Authorization', $bearer);
-        $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
-        $mcpScalar = app()->call([$tool, 'handle'], ['request' => new McpRequest([
-            'invoice' => $inv->public_id,
-            'amount' => 4_000,
-            'reason' => 'MCP Einbehalt',
-            'without_stripe_refund' => true,
-        ])]);
-        expect($mcpScalar->isError())->toBeTrue();
-
-        useSurface(Surface::ADMIN);
-        Auth::forgetGuards();
+        expect($inv->fresh(['creditNotes'])->creditNotes)->toHaveCount(2)
+            ->and($inv->fresh(['installments', 'creditNotes'])->refundableAmount())->toBe(0);
     }
 
-    // Zero Stripe calls, zero new credit notes, zero number counters allocated
-    expect($fake->requests)->toBeEmpty()
-        ->and(CreditNote::query()->where('invoice_id', $invA->id)->count())->toBe(1)
-        ->and(CreditNote::query()->where('invoice_id', $invB->id)->count())->toBe(1)
-        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe($counterBefore);
+    expect($fake->requests)->toBeEmpty();
 });
 
 it('W-02 (Fund 2): itemBreakdown preserves explicit invoice_items.vat_rate on picked installments alongside free positions without mixing foreign VAT rates', function () {
@@ -3195,8 +3137,10 @@ it('W-04 (Fund 4 & v0.27.2 settlement_key): hasSettledPlanRetention matches by s
 
     $invBFresh = $invB->fresh(['creditNotes', 'items', 'installments.plan']);
     expect(IssueCreditNote::hasSettledPlanRetention($invBFresh, $invBFresh->creditNotes))->toBeTrue();
-    expect(fn () => app(IssueCreditNote::class)($invBFresh, 4_000, 'Einbehalt v0.27.2', $admin))
-        ->toThrow(ValidationException::class);
+    // Under Auftragsstorno (settled plan), v0.27.2 Einbehalt is now refundable pro-rata while preserving exact VAT conservation
+    $cnRet = app(IssueCreditNote::class)($invBFresh, 4_000, 'Einbehalt v0.27.2', $admin);
+    expect((int) $cnRet->amount)->toBe(4_000)
+        ->and($invBFresh->fresh(['installments', 'creditNotes'])->refundableAmount())->toBe(0);
 });
 
 it('X-Greta: mixed-VAT invoices allow only full open remainder without positions (UI, preview, REST, MCP), allow remainder recovery after mid-Stripe partial failure, and keep SettlePaymentPlan with Einbehalt working', function () {
@@ -4094,12 +4038,7 @@ it('Y-03 (Fund 3 Greta A): partially paid mixed-VAT invoice refuses credit note 
     app(MarkInstallmentPaid::class)($k1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_y03_k1', checkoutSessionId: 'cs_test_y03_k1');
     $kombi = app(IssueInvoice::class)([$k1->fresh(), $k2->fresh()], dispatchRender: false)->fresh(['installments', 'items']);
 
-    // Settle plan keeping k1 (k2 is cancelled -> paidAmount 50_000 < gross 100_000)
-    $settled = app(SettlePaymentPlan::class)($plan->fresh(), [
-        $k1->public_id => ['action' => 'keep'],
-    ], $admin);
-    expect($settled->isSettled())->toBeTrue();
-
+    // Active (non-cancelled) partially paid mixed-VAT combo invoice (k1 paid 50_000, k2 open 50_000 -> paidAmount < gross) stays blocked with outside-Auri message
     $fakeZero = new FakeStripeHttpClient([]);
     ApiRequestor::setHttpClient($fakeZero);
 
@@ -4130,6 +4069,12 @@ it('Y-03 (Fund 3 Greta A): partially paid mixed-VAT invoice refuses credit note 
         ->and(CreditNote::query()->where('invoice_id', $kombi->id)->count())->toBe(0)
         ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe(0)
         ->and($kombi->fresh()->isCancelled())->toBeFalse();
+
+    // Now settle plan keeping k1 (k2 cancelled -> settled plan), then verify Stripe Dashboard refund webhook neither reopens nor double-refunds
+    $settled = app(SettlePaymentPlan::class)($plan->fresh(), [
+        $k1->public_id => ['action' => 'keep'],
+    ], $admin);
+    expect($settled->isSettled())->toBeTrue();
 
     // 4. Direct refund in Stripe Dashboard (charge.refunded / refund.created webhook) neither reopens the invoice nor refunds again
     app()->call([new ProcessStripeWebhookEvent([

@@ -408,4 +408,54 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     fetchSpy.mockRestore()
     app.unmount()
   })
+
+  it('Order cancellation mode: enters partial refund on open partial rate, shows total gross + unpaid void note, and posts amount + refund_amount', async () => {
+    const base = meta.args!.invoice!
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: true },
+        creditable: 20_000,
+        isOrderCancelled: true,
+        unpaidPartialAmount: 30_000,
+        stripeRefundable: 20_000,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-st-ui-1',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    expect(root.textContent).toContain('300,00')
+    const refundInput = root.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
+    expect(refundInput.value).toBe('200.00')
+
+    refundInput.value = '120.00'
+    refundInput.dispatchEvent(new Event('input'))
+    await settle()
+
+    // Document total = 300 € unpaid + 120 € refund = 420,00 €
+    expect(root.textContent).toContain('420,00')
+
+    const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
+    reason.value = 'Auftragsstorno Teil-Erstattung'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy.mock.calls[0][1]).toMatchObject({
+      amount: 42_000,
+      refund_amount: 12_000,
+    })
+    expect(postSpy.mock.calls[0][1]).not.toHaveProperty('positions')
+
+    app.unmount()
+  })
 })

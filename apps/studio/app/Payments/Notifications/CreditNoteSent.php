@@ -41,9 +41,14 @@ class CreditNoteSent extends Notification
         }
         $default = MailDefaults::resolve('credit_note_sent', $data);
 
+        $effectiveRefund = $this->creditNote->effectiveRefundAmount();
+        $refundSentence = ($effectiveRefund > 0 && $effectiveRefund < (int) $this->creditNote->amount)
+            ? "\n\nErstattet werden {$data['creditNote']['refundAmount']}."
+            : '';
+
         $subject = $default['subject'] ?? "Gutschrift {$this->creditNote->number}";
         $body = $default['message']
-            ?? "Hallo {$data['contact']['name']},\n\nanbei die Gutschrift {$this->creditNote->number} zur Rechnung {$this->creditNote->invoice->number}.";
+            ?? "Hallo {$data['contact']['name']},\n\nanbei die Gutschrift {$this->creditNote->number} zur Rechnung {$this->creditNote->invoice->number}.{$refundSentence}";
 
         $message = $this->composedMail($subject, $body);
 

@@ -251,6 +251,9 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
                     <a v-if="note.hasDocument" class="block truncate" :title="note.number" :href="noteUrl(note)" target="_blank">{{ note.number }}</a>
                     <span v-else class="block truncate" :title="note.number">{{ note.number }}</span>
                     <span class="block text-small text-ink-2">{{ dayWithWeekday(note.issuedOn) }}</span>
+                    <span v-if="note.refundAmount !== undefined && note.refundAmount > 0 && note.refundAmount < note.amount" class="block text-small text-ink-2 tabular-nums">
+                      {{ $t('invoiceDetail.refundedSub', { amount: formatEuros(note.refundAmount) }) }}
+                    </span>
                     <span v-if="note.stripeRefundSkippedAt" class="block text-small text-destructive">
                       {{
                         note.stripeRefundSkippedByName
@@ -278,8 +281,8 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
                 </li>
               </ul>
 
-              <div v-if="live && (row.paidAmount > row.credited || creditable)" class="mt-4 flex flex-wrap gap-2">
-                <Button v-if="row.paidAmount > row.credited" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
+              <div v-if="live && ((row.refundable ?? Math.max(0, row.paidAmount - row.credited)) > 0 || creditable)" class="mt-4 flex flex-wrap gap-2">
+                <Button v-if="(row.refundable ?? Math.max(0, row.paidAmount - row.credited)) > 0" :as="Link" variant="outline" :href="`/rechnungen/${row.id}/gutschrift/neu`">{{ $t(hasCreditNoteDraft ? 'payments.creditNoteDraft' : 'payments.creditNote') }}</Button>
                 <Button v-if="creditable" variant="outline" type="button" @click="importCreditNote()">{{ $t('creditNoteImport.title') }}</Button>
               </div>
             </template>

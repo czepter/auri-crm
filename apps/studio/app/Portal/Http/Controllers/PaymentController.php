@@ -147,7 +147,8 @@ class PaymentController extends Controller
                     ->map(fn ($note) => [
                         'id' => $note->public_id,
                         'number' => $note->number,
-                        'amount' => $note->amount,
+                        'amount' => (int) $note->amount,
+                        'refundAmount' => $note->effectiveRefundAmount(),
                         'issuedOn' => $note->issued_at->format('Y-m-d'),
                         'hasDocument' => ! $note->isImported() || $note->pdf_path !== null,
                     ])

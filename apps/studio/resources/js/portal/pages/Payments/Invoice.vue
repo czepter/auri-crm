@@ -28,7 +28,7 @@ const props = defineProps<{
     status: string
     statusLabel: string
     hasDocument: boolean
-    creditNotes: { id: string; number: string; amount: number; issuedOn: string; hasDocument: boolean }[]
+    creditNotes: { id: string; number: string; amount: number; refundAmount?: number; issuedOn: string; hasDocument: boolean }[]
   }
   payInstallmentId: string | null
   paymentProcessing?: boolean
@@ -81,7 +81,7 @@ function payNow() {
               :target="note.hasDocument ? '_blank' : undefined"
               class="min-w-0 [overflow-wrap:anywhere] text-muted-foreground"
               :class="note.hasDocument && 'hover:text-foreground'"
-            >{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}</component>
+            >{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}<template v-if="note.refundAmount !== undefined && note.refundAmount > 0 && note.refundAmount < note.amount"> · {{ $t('portal.creditNoteRefund', { amount: formatEuros(note.refundAmount) }) }}</template></component>
             <span class="shrink-0 whitespace-nowrap">−{{ formatEuros(note.amount) }}</span>
           </p>
         </div>

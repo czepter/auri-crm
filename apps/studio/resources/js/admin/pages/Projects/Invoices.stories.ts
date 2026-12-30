@@ -43,6 +43,8 @@ const rechnung = (
     automationInstallmentId: null,
     automationPausedAt: null,
     secondReminderDraftPending: false,
+    refunded: 0,
+    refundable: 0,
     ...row,
 })
 
@@ -55,7 +57,7 @@ const anzahlung = rechnung({
     credited: 20000,
     status: 'paid',
     statusLabel: 'Bezahlt',
-    creditNotes: [{ id: 'cn-1', number: 'G-2026-003', amount: 20000, issuedOn: '2026-07-10', reason: null, hasDocument: true, imported: false, fileName: null, stripeRefundSkippedAt: null, stripeRefundSkippedByName: null }],
+    creditNotes: [{ id: 'cn-1', number: 'G-2026-003', amount: 20000, refundAmount: 20000, issuedOn: '2026-07-10', reason: null, hasDocument: true, imported: false, fileName: null, stripeRefundSkippedAt: null, stripeRefundSkippedByName: null }],
 })
 
 const rest = rechnung({

@@ -155,6 +155,7 @@ class ExportContactDsgvoData
                         'number' => $note->number,
                         'issued_on' => $note->issued_at->toDateString(),
                         'amount' => (int) $note->amount,
+                        'refund_amount' => $note->effectiveRefundAmount(),
                         'file_name' => $note->file_name,
                     ])->all(),
                 ])->all(),

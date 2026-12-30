@@ -577,12 +577,12 @@ it('B16: blocks UndoInstallmentPayment after credit note or settled payment plan
 // B17: Gutschrift-Obergrenze & Teil-/Vollgutschriften
 it('B17: enforces paidAmount minus creditedAmount cap on credit notes', function () {
     $admin = staffMember(StaffRole::Admin);
-    [, , , [$r1], [$inv1]] = matrixBSetup([50_000]);
+    [, , , [$r1], [$inv1]] = matrixBSetup([30_000]);
 
     expect(fn () => app(IssueCreditNote::class)($inv1->fresh(), 10_000, 'Unbezahlt', actor: $admin))
         ->toThrow(ValidationException::class);
 
-    app(MarkInstallmentPaid::class)($r1, SettledVia::Transfer, '2026-08-20', 'UEB-B17', actor: $admin, amount: 30_000);
+    app(MarkInstallmentPaid::class)($r1, SettledVia::Transfer, '2026-08-20', 'UEB-B17', actor: $admin);
     app(IssueCreditNote::class)($inv1->fresh(), 20_000, 'Teil 1', actor: $admin);
 
     expect(fn () => app(IssueCreditNote::class)($inv1->fresh(), 15_000, 'Zu hoch', actor: $admin))

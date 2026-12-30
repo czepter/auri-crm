@@ -150,7 +150,7 @@ it('lists the invoices of a contact without paths or hashes', function () {
 
     expect($data['invoices'])->toBe([[
         'number' => '2019-0114', 'issued_on' => '2019-06-21', 'amount' => 119_000, 'status' => 'overdue', 'file_name' => 'alt.pdf',
-        'credit_notes' => [['number' => 'GS-1', 'issued_on' => '2019-08-02', 'amount' => 5_000, 'file_name' => 'gs.pdf']],
+        'credit_notes' => [['number' => 'GS-1', 'issued_on' => '2019-08-02', 'amount' => 5_000, 'refund_amount' => 0, 'file_name' => 'gs.pdf']],
     ]])
         ->and($json)->not->toContain('legacy-documents/');
 });

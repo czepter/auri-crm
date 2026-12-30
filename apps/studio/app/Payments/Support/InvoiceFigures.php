@@ -241,7 +241,7 @@ final class InvoiceFigures
      * installment appear only there; multi-installment and unallocated notes
      * appear on every installment they cover.
      *
-     * @return list<array{id: string, number: string, amount: int, issuedOn: string, hasDocument: bool}>
+     * @return list<array{id: string, number: string, amount: int, refundAmount: int, issuedOn: string, hasDocument: bool}>
      */
     public static function creditNotesForInstallment(PaymentInstallment $installment): array
     {
@@ -261,6 +261,7 @@ final class InvoiceFigures
             'id' => $note->public_id,
             'number' => $note->number,
             'amount' => (int) $note->amount,
+            'refundAmount' => $note->effectiveRefundAmount(),
             'issuedOn' => $note->issued_at->format('Y-m-d'),
             'hasDocument' => ! $note->isImported() || $note->pdf_path !== null,
         ];

@@ -138,31 +138,55 @@ async function openSettleDialog(installments: TestInstallment[]) {
 }
 
 describe('SettlePlanDialog & CaseRail credited status handling', () => {
-  it('F1: keeps open partial rates non-selectable with an explicit no-credit notice in SettlePlanDialog', async () => {
+  it('offers keep/credit with unpaid void note and Stripe skip confirmation for open partial rates', async () => {
     const openPartial = installment({
       id: 'ra-partial-open',
       label: 'Anzahlung',
       amount: 50_000,
       paidAmount: 20_000,
       remaining: 30_000,
+      settledVia: 'stripe',
+      settledViaLabel: 'Stripe',
       status: 'partial',
       statusLabel: 'Teilzahlung',
       invoiceStatus: 'partial',
       invoiceStatusLabel: 'Teilzahlung',
-      settleCreditable: 0,
+      settleCreditable: 20_000,
     })
 
     const { app, dialog } = await openSettleDialog([openPartial])
 
-    expect(dialog.querySelectorAll('[role="combobox"]')).toHaveLength(0)
-    expect(dialog.textContent).toContain(de.payments.settleKeep)
-    expect(dialog.textContent).toContain('Gutschrift und Erstattung für offene Teilzahlung in Auri nicht möglich.')
+    expect(dialog.querySelectorAll('[role="combobox"]')).toHaveLength(1)
+    expect(dialog.textContent).toContain('300,00')
+
+    // Switch to credit, change refund to 120 €, check "Ohne Stripe-Erstattung", confirm AlertDialog
+    dialog.querySelector<HTMLElement>('[data-option="credit"]')!.click()
+    await settle()
+
+    const amountInput = dialog.querySelector<HTMLInputElement>('input')!
+    expect(amountInput.value).toBe('200.00')
+    amountInput.value = '120.00'
+    amountInput.dispatchEvent(new Event('input'))
+    await settle()
+
+    const skipBtn = dialog.querySelector<HTMLButtonElement>('button[role="checkbox"]')!
+    skipBtn.click()
+    await settle()
+    expect(dialog.textContent).toContain('Der Kunde bekommt über Auri kein Geld zurück')
 
     dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await settle()
+    expect(post).not.toHaveBeenCalled()
+
+    const alertDialog = document.querySelector<HTMLElement>('[role="alertdialog"]')!
+    const confirmBtn = [...alertDialog.querySelectorAll('button')].find((b) => b.textContent?.includes('Ohne Stripe-Erstattung erstellen'))!
+    confirmBtn.click()
+    await settle()
 
     expect(post).toHaveBeenCalledWith('/zahlungsplaene/plan-1/abwickeln', {
-      decisions: {},
+      decisions: {
+        'ra-partial-open': { action: 'credit', amount: 12_000, without_stripe_refund: true },
+      },
     })
     app.unmount()
   })

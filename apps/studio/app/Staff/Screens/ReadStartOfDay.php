@@ -187,11 +187,22 @@ class ReadStartOfDay
         $paidSum = (int) $paidRates->sum(fn (PaymentInstallment $rate) => $rate->effectivePaidAmount());
         $receivedCount = $paidRates->filter(fn (PaymentInstallment $rate) => $rate->effectivePaidAmount() > 0)->count();
 
-        $creditedSum = (int) CreditNote::query()
+        $monthCredits = CreditNote::query()
             ->own()
             ->where('issued_at', '>=', $monthStart->utc())
             ->where('issued_at', '<', $nextMonthStart->utc())
-            ->sum('amount');
+            ->with(['invoice.installments', 'invoice.creditNotes'])
+            ->get(['id', 'invoice_id', 'amount', 'refund_amount', 'imported_at']);
+
+        // Legacy rows without refund_amount may exceed paid_amount; cap per invoice via refundedAmount().
+        $creditedSum = (int) $monthCredits
+            ->groupBy('invoice_id')
+            ->sum(function ($notes): int {
+                $invoice = $notes->first()->invoice;
+                $raw = (int) $notes->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+
+                return $invoice === null ? $raw : min($invoice->refundedAmount(), $raw);
+            });
 
         return [
             'open' => $open,
@@ -316,8 +327,8 @@ class ReadStartOfDay
         }
 
         $paid = (int) $rates->sum(fn (PaymentInstallment $rate) => $rate->effectivePaidAmount());
-        $credited = (int) $standingInvoices->sum(fn (Invoice $invoice) => $invoice->creditedAmount());
-        $netPaid = max(0, $paid - $credited);
+        $refunded = (int) $standingInvoices->sum(fn (Invoice $invoice) => $invoice->refundedAmount());
+        $netPaid = max(0, $paid - $refunded);
         $open = (int) $rates
             ->filter(fn (PaymentInstallment $rate) => in_array($rate->status, PaymentInstallmentStatus::open(), true) && ! $rate->isCoveredByFreeInvoices())
             ->sum(fn (PaymentInstallment $rate) => $rate->remaining());

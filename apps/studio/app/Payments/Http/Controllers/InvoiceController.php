@@ -145,9 +145,13 @@ class InvoiceController extends Controller
                     : null;
 
                 $hasMixedVat = count(InvoiceFigures::forInvoice($invoice)->rates) > 1;
+                $isOrderCancelled = $invoice->isOrderCancelled();
+                $openPartialUnpaid = $isOrderCancelled ? $invoice->openPartialPlanUnpaidAmount() : 0;
 
-                if ($hasMixedVat || ! empty($draft->payload['credit_full_remainder'])) {
-                    $amount = max(0, $invoice->paidAmount() - $invoice->creditedAmount());
+                if ($isOrderCancelled && isset($draft->payload['refund_amount'])) {
+                    $amount = $openPartialUnpaid + max(0, (int) $draft->payload['refund_amount']);
+                } elseif ($hasMixedVat || ! empty($draft->payload['credit_full_remainder'])) {
+                    $amount = $openPartialUnpaid + $invoice->refundableAmount();
                 } elseif ($draftPositions !== null) {
                     $draftItemIds = collect($draftPositions)
                         ->map(fn (int $pos) => (int) $items[$pos - 1]->id)
@@ -833,9 +837,12 @@ class InvoiceController extends Controller
     {
         self::authorizeProject($invoice->case);
 
-        $creditable = $invoice->paidAmount() - $invoice->creditedAmount();
+        $invoice->loadMissing(['case.primaryShoot', 'installments.plan', 'items.installment', 'creditNotes']);
+        $isOrderCancelled = $invoice->isOrderCancelled();
+        $unpaidPartialAmount = $isOrderCancelled ? $invoice->openPartialPlanUnpaidAmount() : 0;
+        $creditable = $invoice->refundableAmount();
 
-        abort_if($invoice->isCancelled() || $creditable <= 0, 404);
+        abort_if($invoice->isCancelled() || $invoice->paidAmount() <= 0 || ($creditable <= 0 && $unpaidPartialAmount <= 0), 404);
 
         $pendingAttempt = CreditNoteRefundAttempt::query()
             ->where('invoice_id', $invoice->id)
@@ -892,32 +899,36 @@ class InvoiceController extends Controller
 
         $hasMixedVat = count($detail->taxLines) > 1;
         $hasImportedCreditNote = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->isImported());
-        $remainderOnly = $hasMixedVat;
-        $hasSettledRetention = $hasMixedVat && IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes);
+        $remainderOnly = ! $isOrderCancelled && $hasMixedVat;
+        $hasSettledRetention = ! $isOrderCancelled && $hasMixedVat && IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes);
 
-        $canCreditFullRemainder = $hasMixedVat
-            ? ($creditable > 0 && $invoice->paidAmount() === $detail->gross && ! $hasSettledRetention)
-            : ($invoice->creditNotes->isNotEmpty()
-                && $creditable > 0
-                && $invoice->paidAmount() === $detail->gross
-                && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable));
+        $canCreditFullRemainder = $isOrderCancelled
+            ? ($creditable > 0 || $unpaidPartialAmount > 0)
+            : ($hasMixedVat
+                ? ($creditable > 0 && $invoice->paidAmount() === $detail->gross && ! $hasSettledRetention)
+                : ($invoice->creditNotes->isNotEmpty()
+                    && $creditable > 0
+                    && $invoice->paidAmount() === $detail->gross
+                    && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable)));
 
         $ownCreditBlockedMessage = null;
 
         if ($hasImportedCreditNote) {
             $ownCreditBlockedMessage = IssueCreditNote::importedPaperBlocksOwnMessage($invoice);
-        } elseif (IssueCreditNote::hasOpenPartialPlanRate($invoice, $invoice->installments)) {
+        } elseif (! $isOrderCancelled && IssueCreditNote::hasOpenPartialPlanRate($invoice, $invoice->installments)) {
             $ownCreditBlockedMessage = __('payments.creditNotePartialPlanRateBlocked');
         } elseif ($hasMixedVat && $invoice->creditNotes->isNotEmpty()
             && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
             $ownCreditBlockedMessage = IssueCreditNote::remainderTaxUnclearMessage($invoice);
-        } elseif ($hasMixedVat && ! $canCreditFullRemainder) {
+        } elseif (! $isOrderCancelled && $hasMixedVat && ! $canCreditFullRemainder) {
             $ownCreditBlockedMessage = IssueCreditNote::mixedVatBlockedMessage($invoice, $invoice->creditNotes);
         }
 
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => $detail,
             'creditable' => $creditable,
+            'isOrderCancelled' => $isOrderCancelled,
+            'unpaidPartialAmount' => $unpaidPartialAmount,
             'stripeRefundable' => min($creditable, $stripeRefundable),
             'creditedPositions' => $creditedPositions,
             'pendingPositions' => $pendingPositions,
@@ -944,6 +955,7 @@ class InvoiceController extends Controller
             'positions' => ['nullable', 'array'],
             'positions.*' => ['integer', 'min:1'],
             'credit_full_remainder' => ['sometimes', 'boolean'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
         ]));
@@ -974,7 +986,8 @@ class InvoiceController extends Controller
             'issued_on' => [...$this->creditNoteRules()['issued_on'], fn (string $attribute, mixed $value, \Closure $fail) => $this->notBeforeLatestCreditNote($invoice, $attribute, $value, $fail)],
             'positions' => ['nullable', 'array', 'min:1'],
             'positions.*' => ['integer', 'min:1'],
-            'amount' => ['required_without:positions', 'nullable', 'integer', 'min:1'],
+            'amount' => ['required_without_all:positions,refund_amount', 'nullable', 'integer', 'min:1'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
             'refund_token' => ['nullable', 'string', 'max:128'],
@@ -996,6 +1009,7 @@ class InvoiceController extends Controller
             idempotencyKey: $validated['refund_token'] ?? null,
             skipStripeRefund: $request->boolean('without_stripe_refund'),
             itemIds: $itemIds,
+            refundAmount: isset($validated['refund_amount']) ? (int) $validated['refund_amount'] : null,
         );
 
         $invoice->creditNoteDraft()->delete();
@@ -1044,14 +1058,16 @@ class InvoiceController extends Controller
             'positions' => ['nullable', 'array', 'min:1'],
             'positions.*' => ['integer', 'min:1'],
             'amount' => ['nullable', 'integer', 'min:0'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'refund_token' => ['nullable', 'string', 'max:128'],
             'format' => ['nullable', 'in:pdf,mail'],
         ]);
 
-        $invoice->load(['case', 'contact', 'installments.plan.case', 'items.installment', 'creditNotes']);
+        $invoice->load(['case.primaryShoot', 'contact', 'installments.plan.case', 'items.installment', 'creditNotes']);
 
         $creditedItemIds = null;
+        $refundAmount = isset($validated['refund_amount']) ? (int) $validated['refund_amount'] : null;
         $amount = (int) ($validated['amount'] ?? 0);
 
         if (isset($validated['positions'])) {
@@ -1063,6 +1079,9 @@ class InvoiceController extends Controller
             }
 
             $amount = $derivedAmount;
+        } elseif ($amount === 0 && $refundAmount !== null) {
+            $openUnpaid = $invoice->isOrderCancelled() ? $invoice->openPartialPlanUnpaidAmount() : 0;
+            $amount = $openUnpaid + $refundAmount;
         }
 
         $issue->preflight(
@@ -1071,12 +1090,14 @@ class InvoiceController extends Controller
             itemIds: $creditedItemIds,
             checkStripe: false,
             requestToken: $validated['refund_token'] ?? null,
+            refundAmount: $refundAmount,
         );
 
         $note = (new CreditNote([
             'number' => __('payments.previewNumber'),
             'issued_at' => isset($validated['issued_on']) ? now()->setDateFrom($validated['issued_on']) : now(),
             'amount' => $amount,
+            'refund_amount' => $refundAmount ?? $amount,
             'credited_item_ids' => $creditedItemIds,
             'reason' => $validated['reason'] ?? '',
             'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),

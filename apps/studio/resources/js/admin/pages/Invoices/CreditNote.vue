@@ -13,15 +13,18 @@ import { Checkbox } from '@/ui/checkbox'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { DatePicker } from '@/ui/date-picker'
 import { Field } from '@/ui/field'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Textarea } from '@/ui/textarea'
-import { formatEuros } from '@/lib/money'
+import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
 import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 
-type Draft = { taken?: boolean[]; positions?: number[]; credit_full_remainder?: boolean; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
+type Draft = { taken?: boolean[]; positions?: number[]; credit_full_remainder?: boolean; refund_amount?: number | null; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
 
 const props = defineProps<{
   invoice: App.Payments.Data.InvoiceDetailData
   creditable: number
+  isOrderCancelled?: boolean
+  unpaidPartialAmount?: number
   stripeRefundable?: number
   creditedPositions?: number[]
   pendingPositions?: number[] | null
@@ -35,10 +38,17 @@ const props = defineProps<{
 }>()
 
 const row = computed(() => props.invoice.row)
+const cancelledMode = computed(() => Boolean(props.isOrderCancelled))
+const unpaidPartial = computed(() => cancelledMode.value ? (props.unpaidPartialAmount ?? 0) : 0)
+const refundInput = ref(centsToEuros(props.draft?.refund_amount ?? props.creditable))
+const refundCents = computed(() => {
+  const parsed = eurosToCents(refundInput.value)
+  return parsed === null || Number.isNaN(parsed) ? null : parsed
+})
 const creditedSet = computed(() => new Set(props.creditedPositions ?? []))
 const positionOf = (item: App.Payments.Data.InvoiceDetailData['items'][number], index: number) => item.position ?? index + 1
 const isCredited = (position: number) => creditedSet.value.has(position)
-const selectable = computed(() => !props.remainderOnly && props.invoice.items.length > 1)
+const selectable = computed(() => !cancelledMode.value && !props.remainderOnly && props.invoice.items.length > 1)
 const hasSelectablePositionWithinCreditable = computed(() =>
   props.invoice.items.some((item, index) => !creditedSet.value.has(positionOf(item, index)) && item.gross > 0 && item.gross <= props.creditable),
 )
@@ -63,20 +73,33 @@ const selectedPositions = computed(() =>
     .filter(({ pos, index }) => !creditedSet.value.has(pos) && (!selectable.value || taken.value[index]))
     .map(({ pos }) => pos),
 )
-const amount = computed(() =>
-  creditFullRemainder.value
+const amount = computed(() => {
+  if (cancelledMode.value) {
+    return unpaidPartial.value + Math.max(0, refundCents.value ?? 0)
+  }
+  return creditFullRemainder.value
     ? props.creditable
     : props.invoice.items.reduce(
         (sum, item, index) => sum + (!creditedSet.value.has(positionOf(item, index)) && (!selectable.value || taken.value[index]) ? item.gross : 0),
         0,
-      ),
+      )
+})
+const effectiveRefundAmount = computed(() => (cancelledMode.value ? Math.max(0, refundCents.value ?? 0) : amount.value))
+const over = computed(() => {
+  if (cancelledMode.value) {
+    return refundCents.value !== null && refundCents.value > props.creditable
+  }
+  return !creditFullRemainder.value && amount.value > props.creditable
+})
+const invalidCancelledRefund = computed(() =>
+  cancelledMode.value && (refundCents.value === null || refundCents.value < (unpaidPartial.value > 0 ? 0 : 1)),
 )
-const over = computed(() => !creditFullRemainder.value && amount.value > props.creditable)
 const cannotSubmit = computed(() =>
   form.processing
   || Boolean(props.ownCreditBlockedMessage)
-  || (Boolean(props.remainderOnly) && !props.canCreditFullRemainder)
-  || (!creditFullRemainder.value && selectedPositions.value.length === 0)
+  || invalidCancelledRefund.value
+  || (!cancelledMode.value && Boolean(props.remainderOnly) && !props.canCreditFullRemainder)
+  || (!cancelledMode.value && !creditFullRemainder.value && selectedPositions.value.length === 0)
   || amount.value <= 0
   || over.value,
 )
@@ -91,12 +114,14 @@ const form = useForm({
   without_stripe_refund: false,
 })
 const stripeRefundAmount = computed(() =>
-  props.invoice.hasStripePayment && !form.without_stripe_refund && props.stripeRefundable !== undefined && amount.value > 0 && props.stripeRefundable < amount.value
+  props.invoice.hasStripePayment && !form.without_stripe_refund && props.stripeRefundable !== undefined && effectiveRefundAmount.value > 0 && props.stripeRefundable < effectiveRefundAmount.value
     ? props.stripeRefundable
     : null,
 )
 const payload = computed(() => ({
-  ...(creditFullRemainder.value ? {} : { positions: selectedPositions.value }),
+  ...(cancelledMode.value
+    ? { refund_amount: refundCents.value ?? 0 }
+    : (creditFullRemainder.value ? {} : { positions: selectedPositions.value })),
   amount: amount.value,
   issued_on: form.issued_on || null,
   reason: form.reason,
@@ -116,7 +141,7 @@ function doSubmit() {
 }
 
 function submit() {
-  if (props.invoice.hasStripePayment && form.without_stripe_refund) {
+  if (props.invoice.hasStripePayment && effectiveRefundAmount.value > 0 && form.without_stripe_refund) {
     confirmingSkipStripe.value = true
     return
   }
@@ -128,8 +153,8 @@ function saveDraft() {
     ...data,
     issued_on: data.issued_on || null,
     taken: taken.value,
-    credit_full_remainder: creditFullRemainder.value,
-    ...(creditFullRemainder.value ? {} : { positions: selectedPositions.value }),
+    credit_full_remainder: cancelledMode.value ? false : creditFullRemainder.value,
+    ...(cancelledMode.value ? { refund_amount: refundCents.value ?? 0 } : (creditFullRemainder.value ? {} : { positions: selectedPositions.value })),
   })).put(`/rechnungen/${row.value.id}/gutschrift/entwurf`)
 }
 </script>
@@ -213,11 +238,23 @@ function saveDraft() {
               </tr>
             </tbody>
           </table>
-          <p v-if="!creditFullRemainder" class="m-0 text-small text-ink-2">{{ $t('creditNoteBuilder.wholePositionsOnly') }}</p>
-          <label v-if="canCreditFullRemainder && !remainderOnly" class="flex items-center gap-2">
+          <p v-if="!cancelledMode && !creditFullRemainder" class="m-0 text-small text-ink-2">{{ $t('creditNoteBuilder.wholePositionsOnly') }}</p>
+          <label v-if="!cancelledMode && canCreditFullRemainder && !remainderOnly" class="flex items-center gap-2">
             <Checkbox v-model="creditFullRemainder" />
             {{ $t('creditNoteBuilder.creditFullRemainder', { amount: formatEuros(creditable) }) }}
           </label>
+
+          <div v-if="cancelledMode" class="grid gap-2">
+            <p v-if="unpaidPartial > 0" class="m-0 text-small text-ink-2 tabular-nums">
+              {{ $t('creditNoteBuilder.unpaidCancelledNote', { amount: formatEuros(unpaidPartial) }) }}
+            </p>
+            <Field :label="$t('creditNoteBuilder.refundAmount')" :error="errors.refund_amount">
+              <InputGroup class="w-[180px]">
+                <InputGroupInput v-model="refundInput" class="tabular-nums" type="text" inputmode="decimal" required />
+                <InputGroupAddon align="inline-end">€</InputGroupAddon>
+              </InputGroup>
+            </Field>
+          </div>
 
           <div class="flex items-start gap-8 max-[640px]:flex-col max-[640px]:gap-4">
             <Field class="min-w-0 flex-1 max-[640px]:w-full" :label="$t('quotes.outro')">
@@ -228,10 +265,12 @@ function saveDraft() {
               <span class="text-right">−{{ formatEuros(amount) }}</span>
             </div>
           </div>
-          <p v-if="over" class="m-0 text-right text-small text-destructive">{{ $t('creditNoteBuilder.exceeds', { amount: formatEuros(creditable) }) }}</p>
+          <p v-if="over" class="m-0 text-right text-small text-destructive">
+            {{ cancelledMode ? $t('creditNoteBuilder.exceedsRefund', { amount: formatEuros(creditable) }) : $t('creditNoteBuilder.exceeds', { amount: formatEuros(creditable) }) }}
+          </p>
           <p v-if="stripeRefundAmount !== null" class="m-0 text-right text-small text-ink-2 tabular-nums">{{ $t('creditNoteBuilder.stripeRefundCap', { amount: formatEuros(stripeRefundAmount) }) }}</p>
 
-          <Field :label="$t('creditNoteBuilder.reason')" :error="errors.reason ?? errors.positions ?? errors.amount">
+          <Field :label="$t('creditNoteBuilder.reason')" :error="errors.reason ?? errors.positions ?? errors.amount ?? errors.refund_amount">
             <Textarea v-model="form.reason" rows="3" maxlength="1000" required />
           </Field>
 
@@ -240,12 +279,12 @@ function saveDraft() {
             {{ $t('creditNoteBuilder.send') }}
           </label>
 
-          <label v-if="invoice.hasStripePayment" class="flex items-center gap-2">
+          <label v-if="invoice.hasStripePayment && effectiveRefundAmount > 0" class="flex items-center gap-2">
             <Checkbox v-model="form.without_stripe_refund" />
             {{ $t('creditNoteBuilder.withoutStripeRefund') }}
           </label>
 
-          <Alert v-if="invoice.hasStripePayment && form.without_stripe_refund" variant="warning">
+          <Alert v-if="invoice.hasStripePayment && effectiveRefundAmount > 0 && form.without_stripe_refund" variant="warning">
             <AlertDescription>{{ $t('creditNoteBuilder.withoutStripeRefundWarning') }}</AlertDescription>
           </Alert>
         </form>

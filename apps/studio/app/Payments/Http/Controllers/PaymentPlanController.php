@@ -153,6 +153,7 @@ class PaymentPlanController extends Controller
             'decisions' => ['nullable', 'array'],
             'decisions.*.action' => ['required', 'in:keep,credit'],
             'decisions.*.amount' => ['nullable', 'integer', 'min:1'],
+            'decisions.*.without_stripe_refund' => ['sometimes', 'boolean'],
         ]);
 
         $settle($paymentPlan, $validated['decisions'] ?? [], auth('staff')->user());

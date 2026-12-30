@@ -55,6 +55,7 @@ const meta = {
             id: 'gs-2',
             number: 'GS-2026-002',
             amount: 10_000,
+            refundAmount: 10_000,
             issuedOn: '2026-09-11',
             reason: 'Zweite Kamera nicht erbracht',
             hasDocument: true,
@@ -82,6 +83,8 @@ const meta = {
         automationInstallmentId: null,
         automationPausedAt: null,
         secondReminderDraftPending: false,
+        refunded: 0,
+        refundable: 0,
       },
       {
         id: 'in-15',
@@ -127,6 +130,8 @@ const meta = {
         automationInstallmentId: null,
         automationPausedAt: null,
         secondReminderDraftPending: false,
+        refunded: 0,
+        refundable: 0,
       },
       {
         id: 'in-16',
@@ -172,6 +177,8 @@ const meta = {
         automationInstallmentId: null,
         automationPausedAt: null,
         secondReminderDraftPending: false,
+        refunded: 0,
+        refundable: 0,
       },
     ],
   },
@@ -204,8 +211,8 @@ const imported = {
   fileName: 'rechnung-2019-0114.pdf',
   openInstallments: [],
   creditNotes: [
-    { id: 'gs-9', number: 'GS-2019-007', amount: 23_800, issuedOn: '2019-08-02', reason: 'Album entfällt', hasDocument: true, imported: true, fileName: 'gutschrift.pdf', stripeRefundSkippedAt: null, stripeRefundSkippedByName: null },
-    { id: 'gs-10', number: 'GS-2019-011', amount: 11_900, issuedOn: '2019-09-12', reason: '', hasDocument: false, imported: true, fileName: null, stripeRefundSkippedAt: null, stripeRefundSkippedByName: null },
+    { id: 'gs-9', number: 'GS-2019-007', amount: 23_800, refundAmount: 0, issuedOn: '2019-08-02', reason: 'Album entfällt', hasDocument: true, imported: true, fileName: 'gutschrift.pdf', stripeRefundSkippedAt: null, stripeRefundSkippedByName: null },
+    { id: 'gs-10', number: 'GS-2019-011', amount: 11_900, refundAmount: 0, issuedOn: '2019-09-12', reason: '', hasDocument: false, imported: true, fileName: null, stripeRefundSkippedAt: null, stripeRefundSkippedByName: null },
   ],
 }
 

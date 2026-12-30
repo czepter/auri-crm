@@ -44,6 +44,7 @@ use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Notifications\PaymentReminder;
 use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Support\InvoiceMergeData;
@@ -60,6 +61,8 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Stripe\ApiRequestor;
+use Tests\Support\FakeStripeHttpClient;
 
 uses(RefreshDatabase::class);
 
@@ -486,7 +489,7 @@ it('uses the same open amount after credits in workflow mail placeholders and pa
     $invoice = app(IssueInvoice::class)($rate, $admin);
     $invoice->forceFill(['sent_at' => now()->subDays(10)])->save();
 
-    // Partial payment 100 € + 50 € credit note -> 50 € open
+    // Partial payment 100 € + 50 € credit note (Nachlass) -> 50 € open
     app(MarkInstallmentPaid::class)(
         $rate->fresh(),
         SettledVia::Transfer,
@@ -495,7 +498,14 @@ it('uses the same open amount after credits in workflow mail placeholders and pa
         $admin,
         amount: 10_000,
     );
-    app(IssueCreditNote::class)($invoice->fresh(), 5_000, 'Nachlass', $admin);
+    CreditNote::create([
+        'invoice_id' => $invoice->id,
+        'number' => 'GS-WF-1',
+        'issued_at' => now(),
+        'amount' => 5_000,
+        'refund_amount' => 0,
+        'reason' => 'Nachlass',
+    ]);
 
     [$filled] = app(WorkflowPlaceholders::class)->fill('Offen: {Betrag}', $project->fresh(), $contact);
     $portalPlan = PortalPaymentPlanData::forCase($project->fresh());
@@ -505,7 +515,14 @@ it('uses the same open amount after credits in workflow mail placeholders and pa
         ->and(app(AutomationConditions::class)->holds(AutomationCondition::PaymentOpen, $project->fresh()))->toBeTrue();
 
     // Another 50 € credit note -> 0 € open: payment_open becomes false and workflow has no owed rate
-    app(IssueCreditNote::class)($invoice->fresh(), 5_000, 'Rest erlassen', $admin);
+    CreditNote::create([
+        'invoice_id' => $invoice->id,
+        'number' => 'GS-WF-2',
+        'issued_at' => now(),
+        'amount' => 5_000,
+        'refund_amount' => 0,
+        'reason' => 'Rest erlassen',
+    ]);
 
     expect(app(AutomationConditions::class)->holds(AutomationCondition::PaymentOpen, $project->fresh()))->toBeFalse()
         ->and($project->fresh()->paymentPlan->owedRate())->toBeNull()
@@ -584,7 +601,14 @@ it('Z-01 (Diff-1, Bestand-1, PO-1): books the reduced open remainder in Studio a
     $rateApi = $planApi->installments()->sole();
     $invApi = app(IssueInvoice::class)($rateApi, $admin);
     app(MarkInstallmentPaid::class)($rateApi->fresh(), SettledVia::Transfer, today()->subDays(4)->toDateString(), 'B-API-1', $admin, amount: 10_000);
-    app(IssueCreditNote::class)($invApi->fresh(), 5_000, 'Nachlass API', $admin);
+    CreditNote::create([
+        'invoice_id' => $invApi->id,
+        'number' => 'GS-Z01-API',
+        'issued_at' => now(),
+        'amount' => 5_000,
+        'refund_amount' => 0,
+        'reason' => 'Nachlass API',
+    ]);
 
     $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
     useSurface(Surface::API);
@@ -748,7 +772,14 @@ it('Z-04 (Bestand-2, PO-3): keeps Studio plan, Dashboard KPIs, Anrufen column, a
     $rate = $plan->installments()->sole();
     $invPlan = app(IssueInvoice::class)($rate, $admin);
     app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Transfer, today()->subDays(4)->toDateString(), 'B-P1', $admin, amount: 10_000);
-    app(IssueCreditNote::class)($invPlan->fresh(), 5_000, 'Nachlass Plan', $admin);
+    CreditNote::create([
+        'invoice_id' => $invPlan->id,
+        'number' => 'GS-Z04-PLAN',
+        'issued_at' => now(),
+        'amount' => 5_000,
+        'refund_amount' => 0,
+        'reason' => 'Nachlass Plan',
+    ]);
 
     $planData = PaymentPlanData::fromModel($plan->fresh(['installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments']));
     expect($planData->openTotal)->toBe(5_000)
@@ -1092,7 +1123,14 @@ it('AA-04 (B2): includes Partial installments in PaymentPlan::owedRate and accou
     app(IssueInvoice::class)($rates[1], $admin);
 
     app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'B2-1', $admin, amount: 10_000);
-    app(IssueCreditNote::class)($inv1->fresh(), 5_000, 'Nachlass Rate 1', $admin);
+    CreditNote::create([
+        'invoice_id' => $inv1->id,
+        'number' => 'GS-AA04-1',
+        'issued_at' => now(),
+        'amount' => 5_000,
+        'refund_amount' => 0,
+        'reason' => 'Nachlass Rate 1',
+    ]);
 
     // owedRate() must pick Partial Rate 1 (50 €), NOT Rate 2 (500 €)
     expect($plan->fresh()->owedRate()?->id)->toBe($rates[0]->id);
@@ -1101,7 +1139,14 @@ it('AA-04 (B2): includes Partial installments in PaymentPlan::owedRate and accou
 
     // Now settle Rate 2 fully and credit remaining 50 € on Rate 1 -> 0 € open total
     app(MarkInstallmentPaid::class)($rates[1]->fresh(), SettledVia::Transfer, today()->subDays(2)->toDateString(), 'B2-2', $admin);
-    app(IssueCreditNote::class)($inv1->fresh(), 5_000, 'Rest Rate 1', $admin);
+    CreditNote::create([
+        'invoice_id' => $inv1->id,
+        'number' => 'GS-AA04-2',
+        'issued_at' => now(),
+        'amount' => 5_000,
+        'refund_amount' => 0,
+        'reason' => 'Rest Rate 1',
+    ]);
 
     // Satisfy earlier ReadNextAction steps (form, delivered shoot, gallery) so payment/complete step is reached
     FormInstance::factory()->for($project, 'case')->create();
@@ -1143,10 +1188,24 @@ it('AA-05 (B3): CashFlowForecast deducts credit notes from overdue/due/projects 
     $inv2->forceFill(['issued_at' => now()->startOfMonth(), 'due_on' => now()->startOfMonth()->addDays(10)->toDateString()])->save();
 
     app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, now()->subMonths(2)->toDateString(), 'B3-1', $admin, amount: 10_000);
-    app(IssueCreditNote::class)($inv1->fresh(), 10_000, 'Rest Rate 1 erlassen', $admin);
+    CreditNote::create([
+        'invoice_id' => $inv1->id,
+        'number' => 'GS-AA05-1',
+        'issued_at' => now()->subMonths(2),
+        'amount' => 10_000,
+        'refund_amount' => 0,
+        'reason' => 'Rest Rate 1 erlassen',
+    ]);
 
     app(MarkInstallmentPaid::class)($rates[1]->fresh(), SettledVia::Transfer, now()->startOfMonth()->toDateString(), 'B3-2a', $admin, amount: 5_000);
-    app(IssueCreditNote::class)($inv2->fresh(), 5_000, 'Nachlass Rate 2', $admin);
+    CreditNote::create([
+        'invoice_id' => $inv2->id,
+        'number' => 'GS-AA05-2',
+        'issued_at' => now()->startOfMonth(),
+        'amount' => 5_000,
+        'refund_amount' => 0,
+        'reason' => 'Nachlass Rate 2',
+    ]);
 
     $forecastBeforeFinalPay = CashFlowForecast::build();
     expect($forecastBeforeFinalPay['overdue'])->toBe(0)
@@ -1214,7 +1273,14 @@ it('AA-06 (B4): marks a multi-rate invoice as paid after SettlePaymentPlan::drop
     $rate2 = $plan2->installments()->sole();
     $inv2 = app(IssueInvoice::class)($rate2, $admin);
     app(MarkInstallmentPaid::class)($rate2->fresh(), SettledVia::Transfer, today()->subDays(3)->toDateString(), 'B4-2', $admin, amount: 10_000);
-    app(IssueCreditNote::class)($inv2->fresh(), 10_000, 'Rest gutgeschrieben', $admin);
+    CreditNote::create([
+        'invoice_id' => $inv2->id,
+        'number' => 'GS-AA06-2',
+        'issued_at' => now(),
+        'amount' => 10_000,
+        'refund_amount' => 0,
+        'reason' => 'Rest gutgeschrieben',
+    ]);
 
     $planData2 = PaymentPlanData::fromModel($plan2->fresh(['installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments']));
     expect($planData2->installments[0]->remaining)->toBe(0)
@@ -1456,7 +1522,14 @@ it('BB-03 (Fund 3): CashFlowForecast counts Partial payments in received and pas
     $invoice->forceFill(['issued_at' => now()->startOfMonth(), 'due_on' => now()->startOfMonth()->addDays(10)->toDateString()])->save();
 
     app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Transfer, now()->startOfMonth()->addDay()->toDateString(), 'BB03-1', $admin, amount: 10_000);
-    app(IssueCreditNote::class)($invoice->fresh(), 10_000, 'Rest erlassen', $admin);
+    CreditNote::create([
+        'invoice_id' => $invoice->id,
+        'number' => 'GS-BB03-1',
+        'issued_at' => now()->startOfMonth()->addDay(),
+        'amount' => 10_000,
+        'refund_amount' => 0,
+        'reason' => 'Rest erlassen',
+    ]);
 
     $forecast = CashFlowForecast::build();
     $past = CashFlowForecast::past();
@@ -1783,7 +1856,7 @@ it('CC-02 (Fund 3): reopens Paid installments when imported credit notes are del
         ->and($singleAfter->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
 });
 
-it('DD-01 (F1): rejects credit on open partial rates with 422 before issuing any credit note or closing the plan, while keep still succeeds', function () {
+it('DD-01 (F1 superseded by Auftragsstorno): settles open partial rates cleanly with 0 open remainder and exact GoBD balance for credit and keep', function () {
     Notification::fake();
     $admin = User::factory()->create(['role' => StaffRole::Admin]);
     $project = bookedContactProject();
@@ -1811,40 +1884,27 @@ it('DD-01 (F1): rejects credit on open partial rates with 422 before issuing any
     app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(25)->toDateString(), 'DD01-1', $admin);
     app(MarkInstallmentPaid::class)($rates[1]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'DD01-2', $admin, amount: 20_000);
 
-    // HTTP POST with credit on Rate 1 + open Partial Rate 2 must fail with 422 BEFORE Rate 1 receives any credit note
+    $planData = PaymentPlanData::fromModel($plan->fresh(['installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments']));
+    expect($planData->installments[0]->settleCreditable)->toBe(50_000)
+        ->and($planData->installments[1]->status)->toBe('partial')
+        ->and($planData->installments[1]->settleCreditable)->toBe(20_000);
+
+    // HTTP POST with credit on Rate 1 (500 €) + open Partial Rate 2 (200 € refund -> 500 € GS cancelling 300 € unpaid + 200 € refund) leaves 0 € open everywhere
     $this->actingAs($admin, 'staff')
-        ->postJson("/zahlungsplaene/{$plan->public_id}/abwickeln", [
+        ->post("/zahlungsplaene/{$plan->public_id}/abwickeln", [
             'decisions' => [
                 $rates[0]->public_id => ['action' => 'credit', 'amount' => 50_000],
                 $rates[1]->public_id => ['action' => 'credit', 'amount' => 20_000],
             ],
         ])
-        ->assertUnprocessable();
-
-    $planData = PaymentPlanData::fromModel($plan->fresh(['installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments']));
-    expect($planData->installments[0]->settleCreditable)->toBe(50_000)
-        ->and($planData->installments[1]->status)->toBe('partial')
-        ->and($planData->installments[1]->settleCreditable)->toBe(0);
-
-    expect(CreditNote::query()->whereIn('invoice_id', [$inv1->id, $inv2->id])->count())->toBe(0)
-        ->and($plan->fresh()->settled_at)->toBeNull()
-        ->and($inv2->fresh(['installments', 'creditNotes'])->openAmount())->toBe(30_000);
-
-    // Direct SettlePaymentPlan action also rejects credit on open partial rate
-    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [
-        $rates[1]->public_id => ['action' => 'credit', 'amount' => 20_000],
-    ], $admin))->toThrow(ValidationException::class);
-
-    // Keeping open partial rate succeeds and preserves exact open remainder (300 €) and document balance
-    app(SettlePaymentPlan::class)($plan->fresh(), [
-        $rates[0]->public_id => ['action' => 'credit', 'amount' => 50_000],
-        $rates[1]->public_id => ['action' => 'keep'],
-    ], $admin);
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
 
     expect($plan->fresh()->settled_at)->not->toBeNull()
         ->and($inv1->fresh(['installments', 'creditNotes'])->creditedAmount())->toBe(50_000)
-        ->and($inv2->fresh(['installments', 'creditNotes'])->creditedAmount())->toBe(0)
-        ->and($inv2->fresh(['installments', 'creditNotes'])->openAmount())->toBe(30_000);
+        ->and($inv2->fresh(['installments', 'creditNotes'])->creditedAmount())->toBe(50_000)
+        ->and($inv2->fresh(['installments', 'creditNotes'])->refundedAmount())->toBe(20_000)
+        ->and($inv2->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0);
 });
 
 it('DD-02 (F2): derives settleCreditable from IssueCreditNote across single/mixed VAT, prior credits, and combo credited_item_ids, and accepts the exact prefill', function () {
@@ -1939,7 +1999,14 @@ it('DD-02 (F2): derives settleCreditable from IssueCreditNote across single/mixe
 
     $dataC = PaymentPlanData::fromModel($planC->fresh(['installments.invoice.items', 'installments.invoice.creditNotes', 'installments.invoice.installments']))->installments[0];
     expect($dataC->status)->toBe('credited')
-        ->and($dataC->settleCreditable)->toBe(0);
+        ->and($dataC->settleCreditable)->toBe(10_000);
+
+    $this->actingAs($admin, 'staff')
+        ->post("/zahlungsplaene/{$planC->public_id}/abwickeln", [
+            'decisions' => [$rateC->public_id => ['action' => 'credit', 'amount' => $dataC->settleCreditable]],
+        ])
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
 
     // Case D: paid (single VAT): 200 € paid, 50 € prior GS -> settleCreditable = 150 € -> exact prefill succeeds
     $projD = $makeProject('dd02d');
@@ -2097,8 +2164,8 @@ it('DD-03 (Greta PO): blocks credit notes on invoices with open partially-paid p
         'payments_stripe_mode' => 'test',
         'payments_stripe_test_secret_key' => 'sk_test_dd03',
     ]);
-    $fakeStripe = new \Tests\Support\FakeStripeHttpClient([]);
-    \Stripe\ApiRequestor::setHttpClient($fakeStripe);
+    $fakeStripe = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fakeStripe);
 
     try {
         $project2 = bookedContactProject();
@@ -2127,7 +2194,7 @@ it('DD-03 (Greta PO): blocks credit notes on invoices with open partially-paid p
             'paid_amount' => 20_000,
             'payment_reference' => 'pi_dd03_partial',
         ]);
-        \App\Payments\Models\StripeCheckoutSettlement::create([
+        StripeCheckoutSettlement::create([
             'session_id' => 'cs_test_dd03_partial',
             'payment_installment_id' => $rates2[0]->id,
             'payment_intent_id' => 'pi_dd03_partial',
@@ -2175,7 +2242,7 @@ it('DD-03 (Greta PO): blocks credit notes on invoices with open partially-paid p
             ->and(CreditNote::query()->where('invoice_id', $inv2->id)->count())->toBe(0)
             ->and($inv2->fresh(['installments', 'creditNotes'])->openAmount())->toBe(50_000);
     } finally {
-        \Stripe\ApiRequestor::setHttpClient(null);
+        ApiRequestor::setHttpClient(null);
     }
 
     // 3) Control: fully paid Rate 1 (200 €) + unpaid Rate 2 (300 €) remains unaffected (201)

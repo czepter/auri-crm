@@ -525,7 +525,7 @@ class InvoiceMergeData implements MergeDataProvider
      */
     private function creditNote(?CreditNote $creditNote, ?ClientCase $project): array
     {
-        $keys = ['number', 'date', 'servicePeriod', 'description', 'reason', 'net', 'vatRate', 'vat', 'gross', 'vatNote', 'invoiceNumber', 'invoiceDate'];
+        $keys = ['number', 'date', 'servicePeriod', 'description', 'reason', 'net', 'vatRate', 'vat', 'gross', 'refundAmount', 'vatNote', 'invoiceNumber', 'invoiceDate'];
 
         if ($creditNote === null) {
             return array_fill_keys($keys, '') + ['vatLines' => [], 'smallBusiness' => false];
@@ -537,6 +537,7 @@ class InvoiceMergeData implements MergeDataProvider
             : null;
 
         $figures = InvoiceFigures::forCreditNote($creditNote);
+        $refundCents = $creditNote->effectiveRefundAmount();
 
         if ($selectedIds !== null) {
             $invoice->loadMissing(['items.installment', 'installments.plan.case']);
@@ -556,6 +557,9 @@ class InvoiceMergeData implements MergeDataProvider
             'vatRate' => $figures->ratePercentage(),
             'vat' => DocumentMergeData::money($figures->vat),
             'gross' => DocumentMergeData::money($figures->gross),
+            'refundAmount' => DocumentMergeData::money($refundCents),
+            'refundAmountCents' => $refundCents,
+            'grossCents' => (int) $creditNote->amount,
             'vatNote' => $figures->vatNote ?? '',
             'vatLines' => array_map(fn (array $line) => [
                 'rate' => VatLines::percent($line['rate']).' %',

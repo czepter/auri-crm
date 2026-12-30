@@ -17,6 +17,7 @@ class CreditNoteRefundAttempt extends Model
         'credit_note_id',
         'refund_installment_id',
         'amount',
+        'refund_amount',
         'credited_item_ids',
         'status',
         'steps',
@@ -26,9 +27,15 @@ class CreditNoteRefundAttempt extends Model
     {
         return [
             'amount' => 'integer',
+            'refund_amount' => 'integer',
             'credited_item_ids' => 'array',
             'steps' => 'array',
         ];
+    }
+
+    public function effectiveRefundAmount(): int
+    {
+        return (int) ($this->refund_amount ?? $this->amount);
     }
 
     public function invoice(): BelongsTo

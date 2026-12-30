@@ -908,8 +908,11 @@
     "remainderOnlyBody": "Bereits gutgeschrieben ohne Positionszuordnung: {amount}. Bei gemischten Steuersätzen sind keine einzelnen Positionen mehr wählbar.",
     "mixedVatRemainderOnlyBody": "Bei gemischten Steuersätzen sind keine einzelnen Positionen wählbar.",
     "creditFullRemainder": "Offenen Restbetrag gutschreiben ({amount})",
+    "refundAmount": "Erstattung",
+    "unpaidCancelledNote": "Offener Anteil entfällt: {amount}",
     "stripeRefundCap": "Stripe erstattet {amount}",
-    "exceeds": "Höchstens {amount} — nur ganze Positionen"
+    "exceeds": "Höchstens {amount} — nur ganze Positionen",
+    "exceedsRefund": "Höchstens {amount}"
   },
   "invoiceDetail": {
     "title": "Rechnung {number}",
@@ -928,7 +931,8 @@
     "stripeRefundReviewTitle": "Stripe-Erstattung prüfen",
     "stripeRefundReviewBody": "Frühere Gutschrift keiner Stripe-Rate eindeutig zuzuordnen.",
     "stripeRefundSkippedBy": "Nicht über Stripe erstattet · {name}, {date}",
-    "stripeRefundSkippedAt": "Nicht über Stripe erstattet · {date}"
+    "stripeRefundSkippedAt": "Nicht über Stripe erstattet · {date}",
+    "refundedSub": "Erstattung {amount}"
   },
   "timeline": {
     "created": "Erstellt",
@@ -1940,7 +1944,7 @@
     "settleCredit": "Gutschrift",
     "settleDelete": "Löschen",
     "settleVoid": "Storno",
-    "settlePartialNoCredit": "Gutschrift und Erstattung für offene Teilzahlung in Auri nicht möglich.",
+    "settlePartialVoidNote": "Offener Anteil ({amount}) wird storniert.",
     "invoice": "Rechnung",
     "invoiceDate": "Rechnungsdatum",
     "invoiceAmount": "Betrag",
@@ -2902,6 +2906,7 @@
     "invoiceRemaining": "Restbetrag",
     "invoiceDeviation": "Abweichung vom Angebot",
     "creditNote": "Gutschrift {number}",
+    "creditNoteRefund": "Erstattung {amount}",
     "cancelledOn": "Storniert am {date}",
     "payNowTitle": "Kartenzahlung",
     "payNowRemaining": "{amount} zahlen",

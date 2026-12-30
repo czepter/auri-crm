@@ -97,7 +97,7 @@ const bind = (kind: string, id: string) => ({
 })
 
 const unpaid = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.openInstallments.length > 0
-const creditable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.paidAmount > invoice.credited
+const creditable = (invoice: Invoice) => invoice.status !== 'cancelled' && (invoice.refundable ?? Math.max(0, invoice.paidAmount - invoice.credited)) > 0
 const cancellable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.status !== 'paid' && invoice.paidAmount === 0 && !invoice.hasUndatedTick && !invoice.hasPaidInstallment
 const remindable = (invoice: Invoice) => unpaid(invoice) && !invoice.imported && Boolean(invoice.sentOn) && !invoice.hasPendingStripePayment
 
@@ -458,6 +458,9 @@ const shown = computed(() =>
                 <TableRow v-for="note in invoice.creditNotes" :key="note.id">
                   <TableCell tone="muted" class="pl-8">
                     <span v-if="note.reason" class="block">{{ note.reason }}</span>
+                    <span v-if="note.refundAmount !== undefined && note.refundAmount > 0 && note.refundAmount < note.amount" class="block text-small text-ink-2 tabular-nums">
+                      {{ $t('invoiceDetail.refundedSub', { amount: formatEuros(note.refundAmount) }) }}
+                    </span>
                     <span v-if="note.stripeRefundSkippedAt" class="block text-small text-destructive">
                       {{
                         note.stripeRefundSkippedByName

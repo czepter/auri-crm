@@ -64,6 +64,8 @@ const meta = {
         automationInstallmentId: null,
         automationPausedAt: null,
         secondReminderDraftPending: false,
+        refunded: 0,
+        refundable: 68_500,
       },
       recipient: 'Marie Fuhrmann',
       quoteId: 'q-3',

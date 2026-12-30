@@ -120,6 +120,7 @@ return [
     'creditNoteImportedPaperBlocksOwn' => 'Zu dieser Rechnung existiert eine importierte Papier-Gutschrift ohne Steuerzeilen. Eine weitere Gutschrift ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
     'creditNoteImportedPaperBlocksOwnImported' => 'Zu dieser Rechnung existiert eine importierte Papier-Gutschrift ohne Steuerzeilen. Weitere Gutschrift extern ausstellen und importieren.',
     'creditNotePartialPlanRateBlocked' => 'Gutschrift und Erstattung für eine offene Teilzahlungs-Rate sind in Auri nicht möglich.',
+    'creditNoteRefundAmountRequired' => 'Bei einer teilweise bezahlten Rate muss der Erstattungsbetrag ausdrücklich angegeben werden.',
 
     // #418: die Gründe, die auf Storno und Gutschrift landen, wenn der Plan
     // als Ganzes abgewickelt wird.

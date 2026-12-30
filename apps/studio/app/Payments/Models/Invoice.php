@@ -153,6 +153,50 @@ class Invoice extends Model
         return (int) $this->creditNotes->sum('amount');
     }
 
+    public function refundedAmount(): int
+    {
+        $raw = (int) $this->creditNotes->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+
+        return min($this->paidAmount(), $raw);
+    }
+
+    /** Cash paid and not yet refunded, capped by remaining uncredited invoice gross. */
+    public function refundableAmount(): int
+    {
+        if ($this->isCancelled()) {
+            return 0;
+        }
+
+        return min(
+            max(0, $this->amount() - $this->creditedAmount()),
+            max(0, $this->paidAmount() - $this->refundedAmount()),
+        );
+    }
+
+    public function isOrderCancelled(): bool
+    {
+        $this->loadMissing(['case.primaryShoot', 'installments.plan']);
+
+        if ($this->case?->primaryShoot?->isCancelled()) {
+            return true;
+        }
+
+        return $this->installments->contains(fn (PaymentInstallment $row) => $row->plan?->isSettled() === true);
+    }
+
+    /** Unpaid remainder across open partially-paid plan installments on this invoice. */
+    public function openPartialPlanUnpaidAmount(): int
+    {
+        $this->loadMissing(['installments', 'creditNotes', 'items']);
+
+        return (int) $this->installments
+            ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id !== null
+                && ! $row->isCancelled()
+                && $row->status === PaymentInstallmentStatus::Partial
+                && $row->remaining() > 0)
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+    }
+
     public function isPaid(): bool
     {
         $live = $this->installments->reject->isCancelled();

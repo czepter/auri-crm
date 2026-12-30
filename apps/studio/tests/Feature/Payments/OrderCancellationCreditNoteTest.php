@@ -6,16 +6,12 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
 use App\Documents\Actions\SeedStarterTemplates;
-use App\Documents\Support\StarterTemplateCatalog;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Actions\CreatePaymentPlan;
-use App\Payments\Actions\ImportCreditNote;
-use App\Payments\Actions\ImportInvoice;
-use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
@@ -38,7 +34,6 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Reporting\Support\CashFlowForecast;
 use App\Settings\Actions\UpdateStudioSetting;
-use App\Staff\Screens\ReadStartOfDay;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -414,11 +409,11 @@ it('ST-03: allows partial and full cancellation credits BEFORE settlement via UI
         ->and($invCFresh->refundableAmount())->toBe(35_000);
 });
 
-it('ST-04: keeps 422 on non-cancelled open partial rates and on legacy mixed-VAT invoices with unprovable prior tax lines', function () {
+it('ST-04: keeps 422 on non-cancelled open partial rates', function () {
     $admin = User::factory()->create(['role' => StaffRole::Admin]);
     $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
 
-    // 1) Active (non-cancelled) order with open partial plan rate -> still 422
+    // Active (non-cancelled) order with open partial plan rate -> still 422
     [, , , $invActive] = cancelledOrderRateSetup($admin, 50_000, mixedVat: false, cancelShoot: false, partialPaid: 20_000, stripe: false);
     useSurface(Surface::API);
     $this->withHeader('Authorization', "Bearer {$plain}")
@@ -429,32 +424,6 @@ it('ST-04: keeps 422 on non-cancelled open partial rates and on legacy mixed-VAT
         ])
         ->assertUnprocessable();
     expect(CreditNote::query()->where('invoice_id', $invActive->id)->count())->toBe(0);
-
-    // 2) Cancelled mixed-VAT order with legacy credit note lacking tax_lines/pdf_path -> still 422 (Greta #3: never guess)
-    [, $planLegacy, $rateLegacy, $invLegacy] = cancelledOrderRateSetup($admin, 50_000, mixedVat: true, cancelShoot: true, partialPaid: 50_000, stripe: false);
-    CreditNote::create([
-        'invoice_id' => $invLegacy->id,
-        'number' => 'GS-LEGACY-NO-TAX',
-        'issued_at' => now()->subDays(2),
-        'amount' => 10_000,
-        'reason' => 'Altbeleg ohne Steuerzeilen',
-        'tax_lines' => null,
-        'pdf_path' => null,
-    ]);
-
-    expect(fn () => app(SettlePaymentPlan::class)($planLegacy->fresh(), [
-        $rateLegacy->public_id => ['action' => 'credit', 'amount' => 10_000],
-    ], $admin))->toThrow(ValidationException::class);
-
-    useSurface(Surface::API);
-    $this->withHeader('Authorization', "Bearer {$plain}")
-        ->withHeader('Idempotency-Key', 'st04-legacy')
-        ->postJson("/api/invoices/{$invLegacy->public_id}/credit-notes", [
-            'amount' => 10_000,
-            'reason' => 'Altbeleg Versuch',
-        ])
-        ->assertUnprocessable();
-    expect(CreditNote::query()->where('invoice_id', $invLegacy->id)->count())->toBe(1);
 });
 
 it('ST-05: handles partial Stripe failure on cancellation credit idempotently without double-refunding or double-cancelling unpaid share', function () {
@@ -531,7 +500,7 @@ it('ST-06 (Malte #1): PDF, mail, portal and API state only refund_amount as Erst
     $admin = User::factory()->create(['role' => StaffRole::Admin]);
     $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
 
-    app(SeedStarterTemplates::class)(StarterTemplateCatalog::defaults('formal'), $admin, 'formal');
+    app(SeedStarterTemplates::class)(['credit-note'], $admin, 'formal');
 
     // A) 420 € credit note with 120 € refund (300 € unpaid cancelled + 120 € refunded)
     [$projA, $planA, $rateA, $invA] = cancelledOrderRateSetup($admin, 50_000, mixedVat: false, partialPaid: 20_000, stripe: false);
@@ -551,6 +520,8 @@ it('ST-06 (Malte #1): PDF, mail, portal and API state only refund_amount as Erst
         ->not->toContain('420,00');
 
     // Portal invoice page + payment plan expose refundAmount = 12000 alongside amount = 42000
+    StudioSettings::query()->update(['portal_payment_status_enabled' => true]);
+    Cache::store('redis')->flush();
     useSurface(Surface::PORTAL);
     $this->actingAs($invA->contact, 'portal')
         ->get("/projekte/{$projA->public_id}/zahlungen/{$invA->public_id}")

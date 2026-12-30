@@ -66,7 +66,7 @@ class PaymentInstallmentData extends Data
         // #409: every Gutschrift written against this rate's invoice. `hasDocument` is
         // false between issue and render, for the same reason
         // hasInvoiceDocument is.
-        /** @var list<array{id: string, number: string, amount: int, issuedOn: string, hasDocument: bool}> */
+        /** @var list<array{id: string, number: string, amount: int, refundAmount: int, issuedOn: string, hasDocument: bool}> */
         public array $creditNotes,
         public ?string $invoiceStatus,
         public ?string $invoiceStatusLabel,

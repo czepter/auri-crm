@@ -248,6 +248,8 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
       automationInstallmentId: null,
       automationPausedAt: null,
       secondReminderDraftPending: false,
+      refunded: 0,
+      refundable: 0,
     }
 
     const root = document.createElement('div')
@@ -360,6 +362,8 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
       automationInstallmentId: 'ra-discarded',
       automationPausedAt: null,
       secondReminderDraftPending: false,
+      refunded: 0,
+      refundable: 0,
     }
 
     const root = document.createElement('div')
@@ -409,6 +413,7 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
           id: 'cn-skip-1',
           number: 'GS-2026-01',
           amount: 25_000,
+          refundAmount: 25_000,
           issuedOn: '2026-12-10',
           reason: 'Extern erstattet',
           hasDocument: true,
@@ -436,6 +441,8 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
       automationInstallmentId: null,
       automationPausedAt: null,
       secondReminderDraftPending: false,
+      refunded: 0,
+      refundable: 0,
     }
 
     window.history.replaceState({}, '', '/rechnungen?filter=credits')

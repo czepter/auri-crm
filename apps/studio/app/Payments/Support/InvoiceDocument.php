@@ -2,6 +2,7 @@
 
 namespace App\Payments\Support;
 
+use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Payments\Models\CreditNote;
@@ -78,6 +79,7 @@ final class InvoiceDocument
         public readonly string $outro = '',
         public readonly string $reason = '',
         public readonly string $deviation = '',
+        public readonly string $refundLine = '',
     ) {}
 
     /** @param array<string, mixed> $mergeData */
@@ -136,6 +138,11 @@ final class InvoiceDocument
 
         $invoiceNumber = $note['invoiceNumber'] ?? '';
         $invoiceDate = $note['invoiceDate'] ?? '';
+        $refundCents = isset($note['refundAmountCents']) ? (int) $note['refundAmountCents'] : $creditNote->effectiveRefundAmount();
+        $grossCents = isset($note['grossCents']) ? (int) $note['grossCents'] : (int) $creditNote->amount;
+        $refundLine = ($refundCents > 0 && $refundCents < $grossCents)
+            ? 'Erstattung: '.($note['refundAmount'] ?? DocumentMergeData::money($refundCents))
+            : '';
 
         return new self(
             title: 'Gutschrift',
@@ -164,6 +171,7 @@ final class InvoiceDocument
             intro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($creditNote->intro) ?? '', $mergeData, escape: true),
             outro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($creditNote->outro) ?? '', $mergeData, escape: true),
             reason: trim((string) ($note['reason'] ?? '')),
+            refundLine: $refundLine,
         );
     }
 
