@@ -4150,3 +4150,63 @@ it('Y-03 (Fund 3 Greta A): partially paid mixed-VAT invoice refuses credit note 
         ->and($kombi->fresh()->isCancelled())->toBeFalse()
         ->and($fakeZero->requests)->toBeEmpty();
 });
+
+it('Y-04 (Restfund 2): partially paid imported mixed-VAT invoice shows the import hint instead of outside-Auri across UI, preview, credit note, and cancel', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'Y04 Kunde', 'email' => 'y04@example.test']);
+    $project = ClientCase::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $imported = app(ImportInvoice::class)(
+        [
+            'number' => 'IMP-MIX-Y04',
+            'issued_on' => '2026-06-01',
+            'due_on' => '2026-06-15',
+            'total' => 22_600,
+            'tax_lines' => [
+                ['rate' => 1900, 'net' => 10_000, 'vat' => 1_900],
+                ['rate' => 700, 'net' => 10_000, 'vat' => 700],
+            ],
+            'items' => [
+                ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+                ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+            ],
+        ],
+        $contact,
+        $project,
+        null,
+        $admin,
+    );
+
+    $installment = $imported->installments()->sole();
+    app(MarkInstallmentPaid::class)($installment, SettledVia::Transfer, '2026-06-05', 'BANK-Y04', $admin, amount: 10_000);
+    $imported = $imported->fresh(['installments', 'items', 'creditNotes']);
+
+    // 1. UI form shows import hint (not outside-Auri)
+    $props = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$imported->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($props['ownCreditBlockedMessage'] ?? '')
+        ->toContain('importieren')
+        ->not->toContain('außerhalb von Auri');
+
+    // 2. Preview and IssueCreditNote return 422 with import hint before numbering
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$imported->public_id}/gutschrift/vorschau", [
+            'amount' => 10_000,
+            'reason' => 'Teilbezahlt importiert',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.amount.0', fn ($msg) => str_contains((string) $msg, 'importieren') && ! str_contains((string) $msg, 'außerhalb von Auri'));
+
+    expect(fn () => app(IssueCreditNote::class)($imported->fresh(), 10_000, 'Direkt', $admin))
+        ->toThrow(ValidationException::class, 'importieren');
+
+    // 3. CancelInvoice also shows import hint (not outside-Auri)
+    expect(fn () => app(CancelInvoice::class)($imported->fresh(), CancellationKind::Void, 'Storno', $admin))
+        ->toThrow(ValidationException::class, 'importieren');
+
+    expect(CreditNote::query()->where('invoice_id', $imported->id)->count())->toBe(0)
+        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe(0);
+});
