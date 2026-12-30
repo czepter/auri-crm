@@ -7,6 +7,7 @@ import CreditNote from './CreditNote.vue'
 import meta from './CreditNote.stories'
 
 const postSpy = vi.hoisted(() => vi.fn())
+const putSpy = vi.hoisted(() => vi.fn())
 
 vi.mock('@inertiajs/vue3', async () => {
   const inertia = await import('../../../../../.storybook/inertia')
@@ -30,6 +31,9 @@ vi.mock('@inertiajs/vue3', async () => {
         post: (url: string) => {
           postSpy(url, transformer(form.data()))
         },
+        put: (url: string) => {
+          putSpy(url, transformer(form.data()))
+        },
       })
     },
   }
@@ -38,6 +42,7 @@ vi.mock('@inertiajs/vue3', async () => {
 afterEach(() => {
   document.body.innerHTML = ''
   postSpy.mockReset()
+  putSpy.mockReset()
 })
 
 const settle = async () => {
@@ -264,6 +269,97 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     expect(postSpy.mock.calls[0][1]).toMatchObject({ amount: 7_600 })
     expect(postSpy.mock.calls[0][1]).not.toHaveProperty('positions')
     expect(postSpy.mock.calls[0][1]).not.toHaveProperty('item_ids')
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+  })
+
+  it('N-06: saves credit_full_remainder without positions and restores it from draft even when a smaller position fits within creditable', async () => {
+    const base = meta.args!.invoice!
+    const itemsWithPositions = [
+      { ...base.items[0], position: 1, gross: 29_500 },
+      { ...base.items[1], position: 2, gross: 39_000 },
+    ]
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    // creditable (350 €) > item 1 (295 €), so creditFullRemainder defaults to false unless draft restores it
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
+        creditable: 35_000,
+        creditedPositions: [],
+        unallocatedCreditAmount: 33_500,
+        canCreditFullRemainder: true,
+        draft: { credit_full_remainder: true, taken: [true, true], reason: 'Restentwurf' } as never,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-cn-n06-draft',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // Draft restored creditFullRemainder -> displayed total is 350,00 € (not 685,00 €)
+    expect(root.textContent).toContain('350,00')
+
+    // Clicking "Entwurf speichern" sends credit_full_remainder: true and omits positions
+    const saveBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.includes('Entwurf speichern'))!
+    saveBtn.click()
+    await settle()
+
+    expect(putSpy).toHaveBeenCalledTimes(1)
+    expect(putSpy.mock.calls[0][1]).toMatchObject({ credit_full_remainder: true })
+    expect(putSpy.mock.calls[0][1]).not.toHaveProperty('positions')
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+  })
+
+  it('N-01: locks position selection and explains why when remainderOnly is true on a mixed-VAT invoice with unallocated credit', async () => {
+    const base = meta.args!.invoice!
+    const itemsWithPositions = [
+      { ...base.items[0], position: 1, gross: 11_900 },
+      { ...base.items[1], position: 2, gross: 10_700 },
+    ]
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
+        creditable: 12_600,
+        creditedPositions: [],
+        unallocatedCreditAmount: 10_000,
+        canCreditFullRemainder: true,
+        remainderOnly: true,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-cn-n01-remonly',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // Explains why positions cannot be selected, locks all position checkboxes, and submits exact remainder without positions
+    expect(root.textContent).toContain('gemischten Steuersätzen')
+    const checkboxes = root.querySelectorAll<HTMLButtonElement>('table button[role="checkbox"]')
+    expect(checkboxes).toHaveLength(2)
+    expect(checkboxes[0].disabled).toBe(true)
+    expect(checkboxes[1].disabled).toBe(true)
+
+    const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
+    reason.value = 'Rest nach Altgutschrift'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy.mock.calls[0][1]).toMatchObject({ amount: 12_600 })
+    expect(postSpy.mock.calls[0][1]).not.toHaveProperty('positions')
 
     await new Promise((r) => setTimeout(r, 30))
     app.unmount()
