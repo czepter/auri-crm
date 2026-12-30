@@ -76,10 +76,10 @@ class ReadPaymentColumn
             ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
             ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
             ->tap($mine)
-            ->with(['plan.case', 'invoice.case', 'invoice.contact'])
+            ->with(['plan.case', 'invoice.case', 'invoice.contact', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->orderBy('reminder_escalated_at')
             ->get()
-            ->filter(fn (PaymentInstallment $installment) => $installment->case() !== null)
+            ->filter(fn (PaymentInstallment $installment) => $installment->case() !== null && $installment->remaining() > 0)
             ->map(function (PaymentInstallment $installment) {
                 $project = $installment->case();
                 $days = max(0, (int) $installment->payableOn()->copy()->startOfDay()->diffInDays(PaymentInstallment::studioToday()));

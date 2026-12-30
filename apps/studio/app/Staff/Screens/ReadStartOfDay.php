@@ -142,7 +142,9 @@ class ReadStartOfDay
                 ->whereNotNull('invoice_id')
                 ->orWhere(fn (Builder $open) => $open->notInvoiced()->notCoveredByFreeInvoices()));
 
-        $open = (int) (clone $openScope)->get(['amount', 'paid_amount', 'status'])
+        $open = (int) (clone $openScope)
+            ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+            ->get(['id', 'public_id', 'payment_plan_id', 'invoice_id', 'amount', 'paid_amount', 'status', 'cancelled_at'])
             ->sum(fn (PaymentInstallment $rate) => $rate->remaining());
 
         $overdue = (int) PaymentInstallment::query()
@@ -154,7 +156,8 @@ class ReadStartOfDay
             ->where(fn (Builder $q) => $q
                 ->whereNull('invoice_id')
                 ->orWhereHas('invoice', fn (Builder $invoice) => $invoice->whereNull('cancelled_at')))
-            ->get(['amount', 'paid_amount', 'status'])
+            ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+            ->get(['id', 'public_id', 'payment_plan_id', 'invoice_id', 'amount', 'paid_amount', 'status', 'cancelled_at'])
             ->sum(fn (PaymentInstallment $rate) => $rate->remaining());
 
         $pendingQuotes = (int) ClientCase::query()

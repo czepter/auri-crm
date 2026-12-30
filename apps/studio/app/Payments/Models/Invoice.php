@@ -138,14 +138,14 @@ class Invoice extends Model
     {
         return $this->isCancelled() ? 0 : (int) $this->installments
             ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
-            ->sum(fn (PaymentInstallment $row) => $row->openAmountAfterCredits());
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
     }
 
     public function overdueAmount(): int
     {
         return $this->isCancelled() ? 0 : (int) $this->installments
             ->filter(fn (PaymentInstallment $row) => $row->isLate())
-            ->sum(fn (PaymentInstallment $row) => $row->openAmountAfterCredits());
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
     }
 
     public function creditedAmount(): int
@@ -156,13 +156,14 @@ class Invoice extends Model
     public function isPaid(): bool
     {
         return $this->installments->isNotEmpty()
-            && $this->installments->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid);
+            && $this->installments->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid || $row->isSettledByCredit());
     }
 
     /** The day the last money arrived; null unless paid in full with every date known. */
     public function settledOn(): ?CarbonInterface
     {
-        return $this->isPaid() && $this->installments->every(fn (PaymentInstallment $row) => $row->paid_on !== null)
+        return $this->isPaid()
+            && $this->installments->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid && $row->paid_on !== null)
             ? $this->installments->max('paid_on')
             : null;
     }
@@ -171,7 +172,7 @@ class Invoice extends Model
     public function dueOn(): ?CarbonInterface
     {
         return $this->installments
-            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
+            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
             ->map(fn (PaymentInstallment $row) => $this->payableOn($row))
             ->min();
     }

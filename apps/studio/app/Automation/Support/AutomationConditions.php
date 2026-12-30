@@ -38,7 +38,7 @@ class AutomationConditions
                 ->where('status', '!=', PaymentInstallmentStatus::Paid)
                 ->with(['invoice.items', 'invoice.creditNotes', 'invoice.installments'])
                 ->get()
-                ->contains(fn (PaymentInstallment $row) => $row->openAmountAfterCredits() > 0) ?? false,
+                ->contains(fn (PaymentInstallment $row) => $row->remaining() > 0) ?? false,
 
             AutomationCondition::QuestionnaireOpen => $project->tasks()
                 ->open()

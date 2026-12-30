@@ -3,8 +3,8 @@
 namespace App\Payments\Data;
 
 use App\Payments\Actions\UndoInstallmentPayment;
-use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteDeviation;
 use App\Payments\Support\QuoteLines;
 use Spatie\LaravelData\Data;
@@ -109,13 +109,7 @@ class PaymentInstallmentData extends Data
             invoiceNumber: $installment->invoice?->number,
             invoicedOn: $installment->invoice?->issued_at->format('Y-m-d'),
             hasInvoiceDocument: $installment->invoice?->pdf_path !== null,
-            creditNotes: ($installment->invoice?->creditNotes ?? collect())->map(fn (CreditNote $note) => [
-                'id' => $note->public_id,
-                'number' => $note->number,
-                'amount' => $note->amount,
-                'issuedOn' => $note->issued_at->format('Y-m-d'),
-                'hasDocument' => ! $note->isImported() || $note->pdf_path !== null,
-            ])->all(),
+            creditNotes: InvoiceFigures::creditNotesForInstallment($installment),
             invoiceStatus: $installment->invoice?->status(),
             invoiceStatusLabel: $installment->invoice === null ? null : __("payments.invoiceStatus.{$installment->invoice->status()}"),
             quoteNumber: $installment->assignedQuote()?->number,

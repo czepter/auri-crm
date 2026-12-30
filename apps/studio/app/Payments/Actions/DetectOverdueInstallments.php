@@ -64,7 +64,7 @@ class DetectOverdueInstallments
             ->with(['plan.case', 'quote', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->get()
             ->reject->isCoveredByFreeInvoices()
-            ->filter(fn (PaymentInstallment $row) => $row->openAmountAfterCredits() > 0);
+            ->filter(fn (PaymentInstallment $row) => $row->remaining() > 0);
 
         foreach ($installments as $installment) {
             $this->markOverdue($installment);
@@ -97,7 +97,7 @@ class DetectOverdueInstallments
             ->payable('<=', now('UTC')->addDays(self::DUE_SOON_DAYS)->toDateString())
             ->with(['plan.case', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->get()
-            ->filter(fn (PaymentInstallment $row) => $row->openAmountAfterCredits() > 0);
+            ->filter(fn (PaymentInstallment $row) => $row->remaining() > 0);
 
         if ($soon->isEmpty()) {
             return;
@@ -135,7 +135,7 @@ class DetectOverdueInstallments
             ->with(['plan.case', 'invoice.items', 'invoice.creditNotes', 'invoice.installments', 'quote'])
             ->get()
             ->reject->isCoveredByFreeInvoices()
-            ->filter(fn (PaymentInstallment $row) => $row->openAmountAfterCredits() > 0)
+            ->filter(fn (PaymentInstallment $row) => $row->remaining() > 0)
             ->filter(fn (PaymentInstallment $installment) => FibonacciReminderSchedule::isDue(
                 $installment->payableOn()->toImmutable(),
                 $installment->overdue_reminders_sent,

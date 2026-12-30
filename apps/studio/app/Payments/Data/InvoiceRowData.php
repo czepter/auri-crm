@@ -86,7 +86,7 @@ class InvoiceRowData extends Data
         $openRates = $invoice->isCancelled()
             ? collect()
             : $invoice->installments
-                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->openAmountAfterCredits() > 0)
+                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
                 ->sortBy(fn (PaymentInstallment $row) => [$row->payableOn()->format('Y-m-d'), $row->sort_order, $row->id])
                 ->values();
 
@@ -141,7 +141,7 @@ class InvoiceRowData extends Data
             imported: $invoice->isImported(),
             fileName: $invoice->file_name,
             openInstallments: $invoice->isCancelled() ? [] : $invoice->installments
-                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && InvoicePaymentRule::allowsManualPayment($row))
+                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0 && InvoicePaymentRule::allowsManualPayment($row))
                 ->map(fn (PaymentInstallment $row) => ['id' => $row->public_id, 'remaining' => $row->remaining()])
                 ->values()
                 ->all(),

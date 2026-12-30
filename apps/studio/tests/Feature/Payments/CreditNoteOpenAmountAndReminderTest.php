@@ -11,6 +11,7 @@ use App\Automation\Support\WorkflowPlaceholders;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Documents\Support\DocumentMergeData;
+use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryDownloadGate;
@@ -530,14 +531,15 @@ it('Z-01 (Diff-1, Bestand-1, PO-1): books the reduced open remainder in Studio a
     Event::fake([InstallmentPaid::class]);
 
     $this->actingAs($admin, 'staff')
-        ->postJson("/rechnungen/{$invoice->public_id}/zahlung", [
+        ->post("/rechnungen/{$invoice->public_id}/zahlung", [
             'paid_on' => today()->toDateString(),
             'method' => SettledVia::Transfer->value,
             'amount' => 11_900,
             'expected_remaining' => 11_900,
             'send_thanks' => true,
         ])
-        ->assertSuccessful();
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
 
     Event::assertDispatched(InstallmentPaid::class);
 
@@ -550,8 +552,12 @@ it('Z-01 (Diff-1, Bestand-1, PO-1): books the reduced open remainder in Studio a
         ->and($freshInvoice->openAmount())->toBe(0)
         ->and($freshInvoice->status())->toBe('paid');
 
-    Notification::assertSentTo($contact, PaymentThankYouMail::class, function (PaymentThankYouMail $mail) {
-        return $mail->remaining === 0;
+    Notification::assertSentTo($contact, PaymentThankYouMail::class, function (PaymentThankYouMail $mail) use ($contact) {
+        $rendered = $mail->toMail($contact);
+
+        return str_starts_with($rendered->subject, 'Zahlung erhalten')
+            && str_contains(implode("\n", $rendered->introLines), 'vollständig beglichen')
+            && ! str_contains(implode("\n", $rendered->introLines), 'Offen sind noch');
     });
 
     // API POST /api/payment-installments/{id}/paid (exactAmount: true) accepts reduced open remainder after credit note
@@ -571,7 +577,7 @@ it('Z-01 (Diff-1, Bestand-1, PO-1): books the reduced open remainder in Studio a
     app(MarkInstallmentPaid::class)($rateApi->fresh(), SettledVia::Transfer, today()->subDays(4)->toDateString(), 'B-API-1', $admin, amount: 10_000);
     app(IssueCreditNote::class)($invApi->fresh(), 5_000, 'Nachlass API', $admin);
 
-    [, $plain] = ApiToken::issue('z01-token', ['payments:write'], $admin);
+    $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
     useSurface(Surface::API);
 
     // Overpayment via API (100 € instead of 50 € open) -> 422
@@ -626,7 +632,7 @@ it('Z-02 (Diff-2, PO-2): sets invoice status to paid, empties openInstallments, 
         ->viewData('page')['props'];
 
     expect($props['invoice']['status'])->toBe('paid')
-        ->and($props['invoice']['payment'])->toBe([]);
+        ->and($props['invoice']['paymentLines'])->toBe([]);
 });
 
 it('Z-03 (Diff-3): matches settlement_key using public_id on multi-rate invoices without credited_item_ids', function () {

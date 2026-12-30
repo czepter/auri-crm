@@ -47,7 +47,10 @@ class RecordInvoicePayment
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
             }
 
-            $lockedInvoice = Invoice::query()->lockForUpdate()->findOrFail($invoice->id);
+            $lockedInvoice = Invoice::query()
+                ->with(['items', 'creditNotes'])
+                ->lockForUpdate()
+                ->findOrFail($invoice->id);
 
             if ($lockedInvoice->isCancelled()) {
                 throw ValidationException::withMessages(['installment' => __('payments.cancelledNotPayable')]);
@@ -119,7 +122,8 @@ class RecordInvoicePayment
 
                 $slice = min($left, $rate->remaining());
                 $paidAmount = (int) $rate->paid_amount + $slice;
-                $status = $paidAmount >= (int) $rate->amount
+                $credited = $rate->attributedCreditedAmount();
+                $status = ($paidAmount + $credited) >= (int) $rate->amount
                     ? PaymentInstallmentStatus::Paid
                     : PaymentInstallmentStatus::Partial;
 
@@ -140,7 +144,7 @@ class RecordInvoicePayment
                         'paid_on' => $paidOn,
                         'reference' => $reference,
                         'amount' => $slice,
-                        'remaining' => max(0, (int) $rate->amount - $paidAmount),
+                        'remaining' => max(0, (int) $rate->amount - $paidAmount - $credited),
                     ],
                     subject: $rate->public_id,
                     projectId: $rate->case()?->id,

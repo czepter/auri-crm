@@ -37,20 +37,36 @@ class AutomationDraftController extends Controller
         abort_unless($automationRun->status === AutomationRunStatus::AwaitingApproval, 404);
         $this->authorizeDraft($automationRun);
 
-        if ($automationRun->anchorable instanceof PaymentInstallment && $automationRun->anchorable->openAmountAfterCredits() <= 0) {
+        $contacts = $automationRun->contacts();
+        $installment = $automationRun->anchorable instanceof PaymentInstallment ? $automationRun->anchorable : null;
+
+        if ($installment !== null && $installment->remaining() <= 0) {
             abort(404);
         }
 
-        $contacts = $automationRun->contacts();
-        $mail = $automationRun->anchorable instanceof PaymentInstallment ? PaymentReminderMail::class : AutomationReminder::class;
+        $subject = $automationRun->subject;
+        $body = $automationRun->body;
+
+        if ($installment !== null && $contacts->first() !== null) {
+            $refreshed = (new PaymentReminder($installment))->refreshStoredDraft(
+                $subject,
+                $body,
+                $contacts->first(),
+                $automationRun->idempotency_key === DraftPaymentReminders::secondReminderDraftKey($installment),
+            );
+            $subject = $refreshed['subject'];
+            $body = $refreshed['body'];
+        }
+
+        $mail = $installment !== null ? PaymentReminderMail::class : AutomationReminder::class;
 
         return Inertia::render('Automation/SendDraft', [
             'draftId' => $automationRun->public_id,
-            'subject' => $automationRun->subject,
-            'body' => $automationRun->body,
+            'subject' => $subject,
+            'body' => $body,
             'recipients' => $contacts->map(fn (Contact $contact) => ['name' => $contact->name, 'email' => $contact->email])->values()->all(),
             'mailHtml' => MailPreview::html(
-                new $mail($automationRun->subject, MailPreview::MESSAGE),
+                new $mail($subject, MailPreview::MESSAGE),
                 $contacts->first() ?? (object) [],
             ),
         ]);
@@ -90,7 +106,7 @@ class AutomationDraftController extends Controller
                 if ($installment->isCancelled()
                     || $installment->invoice?->isCancelled()
                     || ! in_array($installment->status, PaymentInstallmentStatus::open(), true)
-                    || $installment->openAmountAfterCredits() <= 0) {
+                    || $installment->remaining() <= 0) {
                     return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null, 'isSecondReminder' => false, 'previousLastRemindedAt' => null];
                 }
 
@@ -267,6 +283,8 @@ class AutomationDraftController extends Controller
         if ($project !== null) {
             $this->authorize('manageMessages', $project);
             abort_unless($run->draftOpenFor(auth('staff')->user(), $project), 403);
+        } elseif ($run->anchorable instanceof PaymentInstallment) {
+            abort_unless($run->paymentDraftOpenFor(auth('staff')->user(), null), 403);
         }
     }
 }

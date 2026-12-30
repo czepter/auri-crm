@@ -80,7 +80,7 @@ class PaymentInstallmentController extends Controller
                 || $locked->invoice->isCancelled()
                 || $locked->isCancelled()
                 || ! in_array($locked->status, PaymentInstallmentStatus::open(), true)
-                || $locked->openAmountAfterCredits() <= 0
+                || $locked->remaining() <= 0
                 || $locked->plan?->settled_at !== null
                 || $locked->first_reminder_sent_at === null
                 || $locked->reminder_escalated_at !== null) {

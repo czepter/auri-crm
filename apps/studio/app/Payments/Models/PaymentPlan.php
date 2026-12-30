@@ -71,7 +71,7 @@ class PaymentPlan extends Model
             ->invoiced()
             ->with(['invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->get()
-            ->filter(fn (PaymentInstallment $rate) => $rate->openAmountAfterCredits() > 0)
+            ->filter(fn (PaymentInstallment $rate) => $rate->remaining() > 0)
             ->sortBy(fn (PaymentInstallment $rate) => $rate->owedFrom())
             ->first();
     }

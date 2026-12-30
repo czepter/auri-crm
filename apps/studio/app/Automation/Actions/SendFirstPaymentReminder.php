@@ -202,7 +202,7 @@ class SendFirstPaymentReminder
     private function resolveTarget(Invoice $invoice, ?string $installmentPublicId): ?PaymentInstallment
     {
         $open = $invoice->installments
-            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->openAmountAfterCredits() > 0)
+            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
             ->values();
 
         if ($installmentPublicId !== null) {

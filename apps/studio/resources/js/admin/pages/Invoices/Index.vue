@@ -387,7 +387,7 @@ const shown = computed(() =>
                     </Popover>
                   </TableCell>
                   <TableCell align="right" class="whitespace-nowrap font-semibold tabular-nums">
-                    {{ formatEuros(invoice.openAmount > 0 && invoice.paidAmount > 0 ? invoice.openAmount : invoice.amount) }}
+                    {{ formatEuros(invoice.openAmount > 0 && invoice.openAmount < invoice.amount ? invoice.openAmount : invoice.amount) }}
                   </TableCell>
                   <TableCell align="right">
                     <div class="flex items-center justify-end gap-2">

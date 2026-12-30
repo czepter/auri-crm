@@ -7,6 +7,7 @@ use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\DiscountCalculator;
@@ -219,6 +220,95 @@ final class InvoiceFigures
             return min((int) $installment->amount, $totalCredited);
         }
 
+        $breakdown = null;
+        $attributed = 0;
+
+        foreach ($invoice->creditNotes as $note) {
+            $attributed += self::attributedCreditForNote($invoice, $installment, $note, $breakdown);
+        }
+
+        return min((int) $installment->amount, max(0, $attributed));
+    }
+
+    /**
+     * Credit notes belonging to one installment for portal/plan presentation.
+     * Exclusive notes appear only on their own installment; unallocated notes
+     * on multi-installment invoices appear once on the first installment.
+     *
+     * @return list<array{id: string, number: string, amount: int, issuedOn: string, hasDocument: bool}>
+     */
+    public static function creditNotesForInstallment(PaymentInstallment $installment): array
+    {
+        $invoice = $installment->invoice;
+
+        if ($invoice === null) {
+            return [];
+        }
+
+        $invoice->loadMissing(['creditNotes', 'items', 'installments']);
+
+        if ($invoice->creditNotes->isEmpty()) {
+            return [];
+        }
+
+        $format = fn (CreditNote $note, int $amount): array => [
+            'id' => $note->public_id,
+            'number' => $note->number,
+            'amount' => $amount,
+            'issuedOn' => $note->issued_at->format('Y-m-d'),
+            'hasDocument' => ! $note->isImported() || $note->pdf_path !== null,
+        ];
+
+        if ($invoice->installments->count() === 1) {
+            return $invoice->creditNotes
+                ->map(fn (CreditNote $note) => $format($note, (int) $note->amount))
+                ->values()
+                ->all();
+        }
+
+        $breakdown = null;
+        $isFirst = $invoice->installments->first()?->is($installment) ?? false;
+        $entries = [];
+
+        foreach ($invoice->creditNotes as $note) {
+            $ownShare = self::attributedCreditForNote($invoice, $installment, $note, $breakdown);
+
+            if ($ownShare > 0) {
+                $entries[] = $format($note, $ownShare);
+
+                continue;
+            }
+
+            if (! $isFirst) {
+                continue;
+            }
+
+            $allocatedElsewhere = $invoice->installments->contains(
+                fn (PaymentInstallment $other) => ! $other->is($installment)
+                    && self::attributedCreditForNote($invoice, $other, $note, $breakdown) > 0
+            );
+
+            if (! $allocatedElsewhere) {
+                $entries[] = $format($note, (int) $note->amount);
+            }
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Exact gross amount of a single credit note unambiguously attributable to
+     * $installment on a multi-installment $invoice, or 0 when unrelated/ambiguous.
+     *
+     * @param  array<int, array{gross: int, net: int, vat: int, rates: list<array{rate: int, net: int, vat: int}>}>|null  $breakdown
+     */
+    private static function attributedCreditForNote(
+        Invoice $invoice,
+        PaymentInstallment $installment,
+        CreditNote $note,
+        ?array &$breakdown,
+    ): int {
+        $noteAmount = (int) $note->amount;
         $allItemIds = $invoice->items->pluck('id')->map(fn ($id) => (int) $id)->all();
         $ownItemIds = ($installment->payment_plan_id === null
             ? $invoice->items->whereNull('payment_installment_id')
@@ -227,64 +317,56 @@ final class InvoiceFigures
             ->map(fn ($id) => (int) $id)
             ->all();
 
-        $settlementPrefix = $installment->payment_plan_id !== null
-            ? "settle:{$installment->payment_plan_id}:{$installment->id}"
+        $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
+            ? array_values(array_map('intval', $note->credited_item_ids))
             : null;
 
-        $breakdown = null;
-        $attributed = 0;
-
-        foreach ($invoice->creditNotes as $note) {
-            $noteAmount = (int) $note->amount;
-            $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
-                ? array_values(array_map('intval', $note->credited_item_ids))
-                : null;
-
-            if ($itemIds !== null) {
-                if (count(array_intersect($itemIds, $allItemIds)) !== count($itemIds)) {
-                    continue;
-                }
-
-                $matchedOwn = array_values(array_intersect($itemIds, $ownItemIds));
-
-                if ($matchedOwn === []) {
-                    continue;
-                }
-
-                if (count($matchedOwn) === count($itemIds)) {
-                    $attributed += $noteAmount;
-
-                    continue;
-                }
-
-                $breakdown ??= self::itemBreakdown($invoice);
-                $allMatchedGross = 0;
-                $ownMatchedGross = 0;
-
-                foreach ($itemIds as $itemId) {
-                    $itemGross = (int) ($breakdown[$itemId]['gross'] ?? 0);
-                    $allMatchedGross += $itemGross;
-
-                    if (in_array($itemId, $ownItemIds, true)) {
-                        $ownMatchedGross += $itemGross;
-                    }
-                }
-
-                if ($allMatchedGross > 0 && $noteAmount === $allMatchedGross) {
-                    $attributed += $ownMatchedGross;
-                }
-
-                continue;
+        if ($itemIds !== null) {
+            if (count(array_intersect($itemIds, $allItemIds)) !== count($itemIds)) {
+                return 0;
             }
 
-            if ($settlementPrefix !== null
-                && $note->settlement_key !== null
-                && ($note->settlement_key === $settlementPrefix || str_starts_with($note->settlement_key, $settlementPrefix.':part:'))) {
-                $attributed += $noteAmount;
+            $matchedOwn = array_values(array_intersect($itemIds, $ownItemIds));
+
+            if ($matchedOwn === []) {
+                return 0;
+            }
+
+            if (count($matchedOwn) === count($itemIds)) {
+                return $noteAmount;
+            }
+
+            $breakdown ??= self::itemBreakdown($invoice);
+            $allMatchedGross = 0;
+            $ownMatchedGross = 0;
+
+            foreach ($itemIds as $itemId) {
+                $itemGross = (int) ($breakdown[$itemId]['gross'] ?? 0);
+                $allMatchedGross += $itemGross;
+
+                if (in_array($itemId, $ownItemIds, true)) {
+                    $ownMatchedGross += $itemGross;
+                }
+            }
+
+            return $allMatchedGross > 0 && $noteAmount === $allMatchedGross ? $ownMatchedGross : 0;
+        }
+
+        if ($installment->payment_plan_id !== null && $note->settlement_key !== null) {
+            $planPublicId = $installment->relationLoaded('plan')
+                ? $installment->plan?->public_id
+                : PaymentPlan::query()->whereKey($installment->payment_plan_id)->value('public_id');
+
+            if ($planPublicId !== null) {
+                $prefix = "settle:{$planPublicId}:{$installment->public_id}";
+
+                if ($note->settlement_key === $prefix || str_starts_with($note->settlement_key, $prefix.':part:')) {
+                    return $noteAmount;
+                }
             }
         }
 
-        return min((int) $installment->amount, max(0, $attributed));
+        return 0;
     }
 
     /**

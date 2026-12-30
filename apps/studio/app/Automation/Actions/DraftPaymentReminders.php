@@ -82,7 +82,7 @@ class DraftPaymentReminders
                 if ($locked === null
                     || $locked->isCancelled()
                     || ! in_array($locked->status, PaymentInstallmentStatus::open(), true)
-                    || $locked->openAmountAfterCredits() <= 0
+                    || $locked->remaining() <= 0
                     || $locked->invoice === null
                     || $locked->invoice->isCancelled()
                     || $locked->invoice->isImported()
@@ -247,7 +247,7 @@ class DraftPaymentReminders
             ->first();
 
         if ($fresh === null
-            || $fresh->openAmountAfterCredits() <= 0
+            || $fresh->remaining() <= 0
             || $fresh->first_reminder_sent_at->setTimezone($timezone)->toDateString() > $cutoffDate
             || ! $this->hasDiscardedSecondReminderDraft($fresh)
             || InvoicePaymentRule::hasBlockingStripeSessionForEscalation($fresh)) {
@@ -275,7 +275,7 @@ class DraftPaymentReminders
         $afterSecond = $base()
             ->whereNotNull('second_reminder_sent_at')
             ->get()
-            ->filter(fn (PaymentInstallment $installment) => $installment->openAmountAfterCredits() > 0
+            ->filter(fn (PaymentInstallment $installment) => $installment->remaining() > 0
                 && $installment->second_reminder_sent_at->setTimezone($timezone)->toDateString() <= $cutoffDate);
 
         foreach ($afterSecond as $candidate) {
@@ -288,7 +288,7 @@ class DraftPaymentReminders
             ->whereNotNull('first_reminder_sent_at')
             ->whereNull('second_reminder_sent_at')
             ->get()
-            ->filter(fn (PaymentInstallment $installment) => $installment->openAmountAfterCredits() > 0
+            ->filter(fn (PaymentInstallment $installment) => $installment->remaining() > 0
                 && $installment->first_reminder_sent_at->setTimezone($timezone)->toDateString() <= $discardedCutoffDate
                 && $this->hasDiscardedSecondReminderDraft($installment));
 

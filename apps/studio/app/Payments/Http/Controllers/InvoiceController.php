@@ -1136,7 +1136,7 @@ class InvoiceController extends Controller
         $openRates = $invoice->isCancelled()
             ? collect()
             : $invoice->installments
-                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->openAmountAfterCredits() > 0)
+                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
                 ->sortBy(fn (PaymentInstallment $row) => [$row->payableOn()->format('Y-m-d'), $row->sort_order, $row->id])
                 ->values();
 
@@ -1164,7 +1164,12 @@ class InvoiceController extends Controller
 
         $draft = $target !== null && $recipient->contact !== null
             ? ($existingDraft !== null
-                ? ['subject' => $existingDraft->subject, 'body' => $existingDraft->body]
+                ? (new PaymentReminder($target))->refreshStoredDraft(
+                    $existingDraft->subject,
+                    $existingDraft->body,
+                    $recipient->contact,
+                    $existingDraft->idempotency_key === PaymentInstallment::secondReminderDraftKey($target->id),
+                )
                 : (new PaymentReminder($target))->draft($recipient->contact))
             : ['subject' => '', 'body' => ''];
 
@@ -1178,7 +1183,7 @@ class InvoiceController extends Controller
         return response()->json([
             'installmentId' => $target?->public_id,
             'installmentLabel' => $target === null ? null : PaymentPlanData::labelForInstallment($target),
-            'installmentRemaining' => $target?->openAmountAfterCredits() ?? 0,
+            'installmentRemaining' => $target?->remaining() ?? 0,
             'amount' => $invoice->amount(),
             'openAmount' => $invoice->openAmount(),
             'dueOn' => $dueOn?->format('Y-m-d'),
@@ -1209,7 +1214,7 @@ class InvoiceController extends Controller
             'installments' => $openRates->map(fn (PaymentInstallment $row) => [
                 'id' => $row->public_id,
                 'label' => PaymentPlanData::labelForInstallment($row),
-                'remaining' => $row->openAmountAfterCredits(),
+                'remaining' => $row->remaining(),
                 'dueOn' => $row->payableOn()->format('Y-m-d'),
                 'reminded' => $isReminded($row),
             ])->values()->all(),

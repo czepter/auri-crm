@@ -61,7 +61,7 @@ class PaymentReminder
     {
         $project = $this->installment->case();
 
-        $amount = Number::currency($this->installment->openAmountAfterCredits() / 100, in: 'EUR', locale: 'de');
+        $amount = Number::currency($this->installment->remaining() / 100, in: 'EUR', locale: 'de');
         $dueOn = $this->installment->payableOn()->format('d.m.Y');
         $number = $this->installment->invoice?->number ?? '';
         $case = $project !== null ? app(DocumentMergeData::class)->forCase($project) : ['invoice' => []];
@@ -103,7 +103,7 @@ class PaymentReminder
     public function secondDraft(Contact $contact): array
     {
         $project = $this->installment->case();
-        $amount = Number::currency($this->installment->openAmountAfterCredits() / 100, in: 'EUR', locale: 'de');
+        $amount = Number::currency($this->installment->remaining() / 100, in: 'EUR', locale: 'de');
         $dueOn = $this->installment->payableOn()->format('d.m.Y');
         $number = $this->installment->invoice?->number ?? '';
         [$greeting, $formal] = self::greeting($contact);
@@ -124,6 +124,27 @@ class PaymentReminder
             'subject' => $number !== '' ? "Zweite Erinnerung zu Rechnung {$number}" : 'Zweite Zahlungserinnerung',
             'body' => $body,
         ];
+    }
+
+    /**
+     * Re-renders a stored awaiting-approval draft when an attributed credit note
+     * reduced the open amount after the draft was written.
+     *
+     * @return array{subject: string, body: string}
+     */
+    public function refreshStoredDraft(string $subject, string $body, Contact $contact, bool $isSecond = false): array
+    {
+        if ($this->installment->attributedCreditedAmount() === 0) {
+            return ['subject' => $subject, 'body' => $body];
+        }
+
+        $expected = number_format($this->installment->remaining() / 100, 2, ',', '.');
+
+        if (str_contains($body, $expected)) {
+            return ['subject' => $subject, 'body' => $body];
+        }
+
+        return $isSecond ? $this->secondDraft($contact) : $this->draft($contact);
     }
 
     /** @return array{0: string, 1: bool} */

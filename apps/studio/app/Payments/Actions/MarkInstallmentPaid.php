@@ -76,7 +76,10 @@ class MarkInstallmentPaid
                 Invoice::query()->whereKey($installment->invoice_id)->lockForUpdate()->first();
             }
 
-            $current = $installment->newQuery()->with('invoice.installments.stripeCheckoutSettlements')->lockForUpdate()->find($installment->id);
+            $current = $installment->newQuery()
+                ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments.stripeCheckoutSettlements'])
+                ->lockForUpdate()
+                ->find($installment->id);
 
             if ($current === null) {
                 if ($checkoutSessionId === null) {
@@ -236,7 +239,8 @@ class MarkInstallmentPaid
             }
 
             $paidAmount = (int) $current->paid_amount + $booked;
-            $status = $paidAmount >= (int) $current->amount
+            $credited = $current->attributedCreditedAmount();
+            $status = ($paidAmount + $credited) >= (int) $current->amount
                 ? PaymentInstallmentStatus::Paid
                 : PaymentInstallmentStatus::Partial;
 
@@ -257,7 +261,7 @@ class MarkInstallmentPaid
                     'paid_on' => $paidOn,
                     'reference' => $reference,
                     'amount' => $booked,
-                    'remaining' => max(0, (int) $current->amount - $paidAmount),
+                    'remaining' => max(0, (int) $current->amount - $paidAmount - $credited),
                 ],
                 subject: $current->public_id,
                 projectId: $current->case()?->id,

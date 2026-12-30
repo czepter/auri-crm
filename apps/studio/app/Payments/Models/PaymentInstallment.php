@@ -202,12 +202,14 @@ class PaymentInstallment extends Model
         $query->whereHas('plan', fn (Builder $plan) => $plan->whereNull('settled_at'));
     }
 
-    /** #414: what is still owed — what a reminder names and what Stripe charges. */
+    /** #414: what is still owed after payments and unambiguously attributable credit notes. */
     public function remaining(): int
     {
-        return $this->status === PaymentInstallmentStatus::Paid
-            ? 0
-            : max(0, (int) $this->amount - (int) $this->paid_amount);
+        if ($this->status === PaymentInstallmentStatus::Paid || $this->isCancelled()) {
+            return 0;
+        }
+
+        return max(0, (int) $this->amount - (int) $this->paid_amount - $this->attributedCreditedAmount());
     }
 
     public function attributedCreditedAmount(): int
@@ -215,14 +217,13 @@ class PaymentInstallment extends Model
         return InvoiceFigures::attributedCreditForInstallment($this);
     }
 
-    /** Open amount still owed after unambiguously attributable credit notes. */
-    public function openAmountAfterCredits(): int
+    public function isSettledByCredit(): bool
     {
-        if ($this->status === PaymentInstallmentStatus::Paid || $this->isCancelled()) {
-            return 0;
-        }
-
-        return max(0, $this->remaining() - $this->attributedCreditedAmount());
+        return ! $this->isCancelled()
+            && $this->status !== PaymentInstallmentStatus::Paid
+            && $this->isInvoiced()
+            && $this->attributedCreditedAmount() > 0
+            && $this->remaining() === 0;
     }
 
     /** Calendar date "today" in the studio's configured timezone, on the same midnight basis as date columns. */
@@ -236,7 +237,7 @@ class PaymentInstallment extends Model
     {
         return in_array($this->status, PaymentInstallmentStatus::open(), true)
             && ! ($this->awaits_invoice && $this->invoice_id === null)
-            && $this->openAmountAfterCredits() > 0
+            && $this->remaining() > 0
             && $this->payableOn()->lt(self::studioToday())
             && ! $this->isCoveredByFreeInvoices();
     }
@@ -382,7 +383,7 @@ class PaymentInstallment extends Model
             $this->isCancelled() => 'cancelled',
             $this->status === PaymentInstallmentStatus::Paid => 'paid',
             ! $this->isInvoiced() => 'planned',
-            $this->openAmountAfterCredits() === 0 => 'paid',
+            $this->remaining() === 0 => 'paid',
             $this->isLate() => 'overdue',
             default => 'open',
         };
@@ -471,7 +472,7 @@ class PaymentInstallment extends Model
             || $this->reminder_automation_paused_at !== null
             || $this->isCancelled()
             || ! in_array($this->status, PaymentInstallmentStatus::open(), true)
-            || $this->openAmountAfterCredits() <= 0
+            || $this->remaining() <= 0
             || $this->hasDiscardedSecondReminderDraft()) {
             return null;
         }
@@ -488,7 +489,7 @@ class PaymentInstallment extends Model
             || $this->reminder_automation_paused_at !== null
             || $this->isCancelled()
             || ! in_array($this->status, PaymentInstallmentStatus::open(), true)
-            || $this->openAmountAfterCredits() <= 0) {
+            || $this->remaining() <= 0) {
             return null;
         }
 

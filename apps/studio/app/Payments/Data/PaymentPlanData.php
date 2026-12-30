@@ -69,9 +69,8 @@ class PaymentPlanData extends Data
             ->map(fn (PaymentInstallment $row) => PaymentInstallmentData::fromModel($row, $labels[$row->id]))
             ->all();
 
-        // #414: what has arrived, not which rows are done — a part payment
-        // reduces what is open by exactly what was booked.
-        $openTotal = $plan->total - $installments->reject->isCancelled()->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+        // #414: what is still owed after payments and attributed credit notes.
+        $openTotal = (int) $installments->reject->isCancelled()->sum(fn (PaymentInstallment $row) => $row->remaining());
 
         return new self(
             id: $plan->public_id,
