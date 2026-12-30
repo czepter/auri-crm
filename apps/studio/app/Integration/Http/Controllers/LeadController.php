@@ -15,12 +15,14 @@ use App\Crm\Support\CrmVocabulary;
 use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Data\MessageData;
 use App\Engagement\Exceptions\InquiryReplyDeliveryException;
+use App\Engagement\Models\Message;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -212,13 +214,36 @@ class LeadController extends Controller
             throw ValidationException::withMessages(['actor' => 'Nachrichten senden braucht einen Zugang mit Mitarbeiter.']);
         }
 
+        $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
+        $sendToken = $idempotencyKey === ''
+            ? null
+            : 'api:'.hash('sha256', $actor->getKey().'|'.$idempotencyKey);
+
+        $findBySendToken = fn (string $token): ?Message => Message::query()
+            ->whereHas('thread', fn (Builder $q) => $q->where('case_id', $case->id))
+            ->whereNotNull('author_id')
+            ->whereJsonContains('send_tokens', $token)
+            ->with('thread')
+            ->latest('id')
+            ->first();
+
+        if ($sendToken !== null) {
+            $existing = $findBySendToken($sendToken);
+
+            if ($existing !== null && ($existing->subject !== $validated['subject'] || $existing->body !== $validated['body'])) {
+                return response()->json([
+                    'message' => 'This Idempotency-Key was already used with a different request.',
+                ], 422);
+            }
+        }
+
         try {
             $message = $reply(
                 $case,
                 $actor,
                 $validated['subject'],
                 $validated['body'],
-                null,
+                $sendToken,
                 $request->exists('expected_latest_message_id'),
                 $validated['expected_latest_message_id'] ?? null,
             );
@@ -227,6 +252,10 @@ class LeadController extends Controller
                 'message' => $e->getMessage(),
                 'errors' => ['mail' => [$e->getMessage()]],
             ], 502);
+        }
+
+        if ($message === null && $sendToken !== null) {
+            $message = $findBySendToken($sendToken) ?? abort(404);
         }
 
         $lead = $case->lead()->firstOrFail();

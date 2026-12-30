@@ -174,8 +174,20 @@ class ProfileController extends Controller
             'password' => ['required', 'confirmed', Password::defaults()],
         ]);
 
-        $user->update(['password' => $data['password']]);
+        $user->forceFill([
+            'password' => $data['password'],
+            'remember_token' => Str::random(60),
+        ])->save();
         $user->tokens()->delete();
+
+        $otherSessionIds = $this->sessionRows($user)
+            ->pluck('id')
+            ->reject($request->session()->getId())
+            ->all();
+
+        if ($otherSessionIds !== []) {
+            DB::table(config('session.table'))->whereIn('id', $otherSessionIds)->delete();
+        }
 
         AuditLogger::record('staff.profile.password_changed', $user);
 

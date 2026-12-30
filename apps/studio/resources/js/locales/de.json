@@ -3349,6 +3349,7 @@
     "replyFailedTitle": "Nicht gesendet",
     "replyRetry": "Noch einmal senden",
     "replyStaleTitle": "Stand veraltet",
+    "replyPartialTitle": "Teilweise gesendet",
     "replyReload": "Stand neu laden",
     "replyBlockedTitle": "Versand nicht möglich",
     "replyOfflineTitle": "Keine Verbindung",

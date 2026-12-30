@@ -198,17 +198,22 @@ class PackStudioExport
     private function messages(): string
     {
         $threads = Thread::query()->with(['case', 'messages.contact', 'messages.author'])->orderBy('id')->get()
+            ->reject(fn (Thread $thread) => $thread->isUnsentOnly())
+            ->values()
             ->map(fn (Thread $thread) => [
                 'id' => $thread->public_id,
                 'subject' => $thread->subject,
                 'project' => $thread->case?->public_id,
-                'messages' => $thread->messages->map(fn (Message $message) => [
-                    'id' => $message->public_id,
-                    'from' => $message->contact_id !== null ? 'contact' : 'staff',
-                    'author' => ($message->contact ?? $message->author)->public_id,
-                    'body' => $message->body,
-                    'created_at' => $message->created_at?->toIso8601String(),
-                ])->all(),
+                'messages' => $thread->messages
+                    ->reject(fn (Message $message) => $message->delivery_state === 'sending')
+                    ->values()
+                    ->map(fn (Message $message) => [
+                        'id' => $message->public_id,
+                        'from' => $message->contact_id !== null ? 'contact' : 'staff',
+                        'author' => ($message->contact ?? $message->author)->public_id,
+                        'body' => $message->body,
+                        'created_at' => $message->created_at?->toIso8601String(),
+                    ])->all(),
             ])->all();
 
         return json_encode($threads, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);

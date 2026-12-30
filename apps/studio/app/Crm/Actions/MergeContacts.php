@@ -4,14 +4,17 @@ namespace App\Crm\Actions;
 
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Models\Contact;
+use App\Crm\Models\Voucher;
 use App\Crm\Support\SocialProfiles;
 use App\Models\RecentView;
 use App\Models\User;
 use App\Support\AuditLogger;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Visus\Cuid2\Cuid2;
 
 class MergeContacts
 {
@@ -53,6 +56,7 @@ class MergeContacts
     public const MOVED_UNIQUE = [
         'case_contacts.contact_id' => ['case_id'],
         'thread_participants.contact_id' => ['thread_id'],
+        'message_deliveries.contact_id' => ['message_id'],
         'contract_signers.contact_id' => ['contract_id'],
         'service_suggestions.contact_id' => ['package_id'],
         'asset_hides.contact_id' => ['gallery_id', 'asset_key'],
@@ -129,6 +133,7 @@ class MergeContacts
             $this->promoteCaseRoles($survivor, $duplicate);
             $this->mergeHearts($survivor, $duplicate);
             $this->mergeGalleryLists($survivor, $duplicate);
+            $this->reconcileThreadParticipantGaps($survivor, $duplicate);
 
             foreach (self::MOVED_UNIQUE as $reference => $scope) {
                 [$table, $column] = explode('.', $reference);
@@ -299,20 +304,231 @@ class MergeContacts
     private function promoteCaseRoles(Contact $survivor, Contact $duplicate): void
     {
         $rank = array_flip(array_column(CaseContactRole::cases(), 'value'));
+        $rankOf = fn (string $role): int => $rank[$role] ?? count($rank);
         $held = DB::table('case_contacts')->where('contact_id', $survivor->id)->get(['id', 'case_id', 'role'])->groupBy('case_id');
 
         DB::table('case_contacts')
             ->where('contact_id', $duplicate->id)
             ->whereIn('case_id', $held->keys())
             ->get(['id', 'case_id', 'role'])
-            ->each(function ($row) use ($held, $rank) {
-                $best = $held[$row->case_id]->sortBy(fn ($kept) => $rank[$kept->role])->first();
+            ->each(function ($row) use ($held, $rankOf) {
+                $best = $held[$row->case_id]->sortBy(fn ($kept) => $rankOf($kept->role))->first();
 
-                if ($rank[$row->role] < $rank[$best->role]) {
+                if ($rankOf($row->role) < $rankOf($best->role)) {
                     DB::table('case_contacts')->where('id', $row->id)->delete();
                     DB::table('case_contacts')->where('id', $best->id)->update(['role' => $row->role]);
                 }
             });
+    }
+
+    /**
+     * Reconciles participant gaps across both contacts: excludes voucher
+     * recipients (Beschenkt), preserves intervals where both were absent, and
+     * closes open gaps only when the merged contact stays an active case client
+     * or inherits an active participant on the thread.
+     */
+    private function reconcileThreadParticipantGaps(Contact $survivor, Contact $duplicate): void
+    {
+        $activeCaseIds = DB::table('case_contacts')
+            ->whereIn('contact_id', [$survivor->id, $duplicate->id])
+            ->where('role', '!=', Voucher::RECIPIENT_ROLE)
+            ->distinct()
+            ->pluck('case_id')
+            ->all();
+
+        $survivorParticipants = DB::table('thread_participants as p')
+            ->join('threads as t', 't.id', '=', 'p.thread_id')
+            ->where('p.contact_id', $survivor->id)
+            ->get(['p.id', 'p.thread_id', 'p.contact_id', 'p.created_at', 't.case_id'])
+            ->keyBy('thread_id');
+
+        $duplicateParticipants = DB::table('thread_participants as p')
+            ->join('threads as t', 't.id', '=', 'p.thread_id')
+            ->where('p.contact_id', $duplicate->id)
+            ->get(['p.id', 'p.thread_id', 'p.contact_id', 'p.created_at', 't.case_id'])
+            ->keyBy('thread_id');
+
+        $tenantId = config('tenancy.tenant_id');
+        $now = CarbonImmutable::now();
+
+        foreach ($survivorParticipants as $threadId => $sp) {
+            $dp = $duplicateParticipants->get($threadId);
+
+            if ($dp !== null) {
+                $merged = $this->intersectParticipantGaps(
+                    $this->effectiveParticipantGaps($threadId, $sp),
+                    $this->effectiveParticipantGaps($threadId, $dp),
+                );
+
+                $isActiveOnCase = $sp->case_id !== null && in_array($sp->case_id, $activeCaseIds, true);
+
+                if ($isActiveOnCase) {
+                    $maxId = (int) (DB::table('messages')->where('thread_id', $threadId)->max('id') ?? 0);
+                    $merged = array_map(
+                        fn (array $gap) => $gap['ended_at'] === null
+                            ? [...$gap, 'ended_at' => $now, 'until_message_id' => $maxId]
+                            : $gap,
+                        $merged,
+                    );
+                }
+
+                DB::table('thread_participant_gaps')->where('thread_participant_id', $sp->id)->delete();
+
+                foreach ($merged as $gap) {
+                    DB::table('thread_participant_gaps')->insert([
+                        'tenant_id' => $tenantId,
+                        'public_id' => (string) new Cuid2,
+                        'thread_participant_id' => $sp->id,
+                        'started_at' => $gap['started_at'],
+                        'after_message_id' => $gap['after_message_id'],
+                        'ended_at' => $gap['ended_at'],
+                        'until_message_id' => $gap['until_message_id'],
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                }
+
+                continue;
+            }
+
+            if ($sp->case_id !== null && in_array($sp->case_id, $activeCaseIds, true)) {
+                $this->closeOpenParticipantGap($sp->id, $threadId, $now);
+            }
+        }
+
+        foreach ($duplicateParticipants as $threadId => $dp) {
+            if ($survivorParticipants->has($threadId)) {
+                continue;
+            }
+
+            if ($dp->case_id !== null && in_array($dp->case_id, $activeCaseIds, true)) {
+                $this->closeOpenParticipantGap($dp->id, $threadId, $now);
+            }
+        }
+    }
+
+    /**
+     * @return list<array{after_message_id: int, until_message_id: ?int, started_at: CarbonImmutable, ended_at: ?CarbonImmutable}>
+     */
+    private function effectiveParticipantGaps(int $threadId, object $participant): array
+    {
+        $gaps = DB::table('thread_participant_gaps')
+            ->where('thread_participant_id', $participant->id)
+            ->orderBy('after_message_id')
+            ->get(['after_message_id', 'until_message_id', 'started_at', 'ended_at'])
+            ->map(fn ($row) => [
+                'after_message_id' => (int) $row->after_message_id,
+                'until_message_id' => $row->until_message_id === null ? null : (int) $row->until_message_id,
+                'started_at' => CarbonImmutable::parse($row->started_at),
+                'ended_at' => $row->ended_at === null ? null : CarbonImmutable::parse($row->ended_at),
+            ])
+            ->all();
+
+        $firstOwn = DB::table('messages')
+            ->where('thread_id', $threadId)
+            ->where('contact_id', $participant->contact_id)
+            ->orderBy('id')
+            ->first(['id', 'created_at']);
+
+        // Strict `<` prevents hiding a staff reply created in the same second as this participant.
+        $beforeCreated = (int) (DB::table('messages')
+            ->where('thread_id', $threadId)
+            ->where('created_at', '<', $participant->created_at)
+            ->max('id') ?? 0);
+
+        if ($firstOwn !== null && $firstOwn->created_at === $participant->created_at) {
+            $beforeOwn = (int) (DB::table('messages')
+                ->where('thread_id', $threadId)
+                ->where('id', '<', $firstOwn->id)
+                ->where('created_at', '<=', $participant->created_at)
+                ->max('id') ?? 0);
+            $beforeCreated = max($beforeCreated, $beforeOwn);
+        }
+
+        if ($firstOwn !== null) {
+            $beforeCreated = min($beforeCreated, (int) $firstOwn->id - 1);
+        }
+
+        if ($beforeCreated > 0) {
+            array_unshift($gaps, [
+                'after_message_id' => 0,
+                'until_message_id' => $beforeCreated,
+                'started_at' => CarbonImmutable::createFromTimestampUTC(0),
+                'ended_at' => CarbonImmutable::parse($participant->created_at),
+            ]);
+        }
+
+        return $gaps;
+    }
+
+    /**
+     * @param  list<array{after_message_id: int, until_message_id: ?int, started_at: CarbonImmutable, ended_at: ?CarbonImmutable}>  $left
+     * @param  list<array{after_message_id: int, until_message_id: ?int, started_at: CarbonImmutable, ended_at: ?CarbonImmutable}>  $right
+     * @return list<array{after_message_id: int, until_message_id: ?int, started_at: CarbonImmutable, ended_at: ?CarbonImmutable}>
+     */
+    private function intersectParticipantGaps(array $left, array $right): array
+    {
+        $result = [];
+
+        foreach ($left as $a) {
+            foreach ($right as $b) {
+                $after = max($a['after_message_id'], $b['after_message_id']);
+                $until = match (true) {
+                    $a['until_message_id'] === null => $b['until_message_id'],
+                    $b['until_message_id'] === null => $a['until_message_id'],
+                    default => min($a['until_message_id'], $b['until_message_id']),
+                };
+
+                $started = $a['started_at']->greaterThan($b['started_at']) ? $a['started_at'] : $b['started_at'];
+                $ended = match (true) {
+                    $a['ended_at'] === null => $b['ended_at'],
+                    $b['ended_at'] === null => $a['ended_at'],
+                    default => $a['ended_at']->lessThan($b['ended_at']) ? $a['ended_at'] : $b['ended_at'],
+                };
+
+                if ($ended !== null) {
+                    if ($ended->lessThan($started)) {
+                        $ended = $started;
+                    }
+
+                    if ($until !== null && $until <= $after && $ended->lessThanOrEqualTo($started)) {
+                        continue;
+                    }
+                }
+
+                $result[] = [
+                    'after_message_id' => $after,
+                    'until_message_id' => $until,
+                    'started_at' => $started,
+                    'ended_at' => $ended,
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    private function closeOpenParticipantGap(int $participantId, int $threadId, CarbonImmutable $now): void
+    {
+        $hasOpen = DB::table('thread_participant_gaps')
+            ->where('thread_participant_id', $participantId)
+            ->whereNull('ended_at')
+            ->exists();
+
+        if (! $hasOpen) {
+            return;
+        }
+
+        $maxId = (int) (DB::table('messages')->where('thread_id', $threadId)->max('id') ?? 0);
+
+        DB::table('thread_participant_gaps')
+            ->where('thread_participant_id', $participantId)
+            ->whereNull('ended_at')
+            ->update([
+                'ended_at' => $now,
+                'until_message_id' => $maxId,
+                'updated_at' => $now,
+            ]);
     }
 
     /** @param list<string> $scope */

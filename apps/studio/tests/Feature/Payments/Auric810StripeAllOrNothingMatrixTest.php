@@ -510,7 +510,11 @@ it('K4-1: blocks Stripe on cancelled invoice, allows full Stripe on replacement 
     $admin = staffMember(StaffRole::Admin);
     [$project, $contact, $plan, [$r1], [$inv1]] = auric810Setup([50_000]);
 
-    ApiRequestor::setHttpClient(new FakeStripeHttpClient([auric810Session('cs_k4_old', 'open', 'unpaid', 50_000)]));
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        auric810Session('cs_k4_old', 'open', 'unpaid', 50_000),
+        auric810Session('cs_k4_old', 'open', 'unpaid', 50_000),
+        auric810Session('cs_k4_old', 'expired', 'unpaid', 50_000),
+    ]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
     app(CancelInvoice::class)($inv1->fresh(), CancellationKind::Correction, 'Adresse korrigiert', actor: $admin);

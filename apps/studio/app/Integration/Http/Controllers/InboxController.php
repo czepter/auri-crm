@@ -31,6 +31,7 @@ class InboxController extends Controller
         $user = EnsureApiTokenScope::userOf($request->user('api'));
 
         $threads = Thread::query()
+            ->visible()
             ->when($user !== null, fn ($query) => $query->where(
                 fn ($visible) => $visible->whereDoesntHave('case')
                     ->orWhereHas('case', fn ($case) => $case->visibleTo($user))
@@ -46,6 +47,8 @@ class InboxController extends Controller
 
     public function reply(Request $request, Thread $thread, PostMessage $post): JsonResponse
     {
+        abort_if($thread->isUnsentOnly(), 404);
+
         $validated = $request->validate(['body' => ['required', 'string', 'max:20000']]);
 
         $actor = $this->actor($request);
@@ -67,6 +70,8 @@ class InboxController extends Controller
 
     public function close(Thread $thread): JsonResponse
     {
+        abort_if($thread->isUnsentOnly(), 404);
+
         $thread->forceFill([
             'closed_message_id' => $thread->workState() === 'erledigt' ? null : $thread->latestMessage?->id,
         ])->save();
@@ -79,6 +84,8 @@ class InboxController extends Controller
         $validated = $request->validate(['thread' => ['required', 'string']]);
 
         $thread = Thread::query()->where('public_id', $validated['thread'])->firstOrFail();
+
+        abort_if($thread->isUnsentOnly(), 404);
 
         $user = EnsureApiTokenScope::userOf($request->user('api'));
 
@@ -131,6 +138,8 @@ class InboxController extends Controller
 
     public function file(Request $request, Thread $thread, AttachThreadToCase $attach): JsonResponse
     {
+        abort_if($thread->isUnsentOnly(), 404);
+
         $validated = $request->validate(['case' => ['required', 'string']]);
 
         $project = ClientCase::query()->where('public_id', $validated['case'])->firstOrFail();

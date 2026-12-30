@@ -615,6 +615,7 @@ class QuoteController extends Controller
         $this->authorize('manageQuotes', $quote->case);
 
         abort_if($quote->recipient_contact_id === null, 404);
+        $this->authorize('update', $quote->recipientContact);
 
         $adopt($quote);
 

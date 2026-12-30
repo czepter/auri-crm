@@ -10,6 +10,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -87,6 +88,10 @@ class CancelInvoice
                 throw ValidationException::withMessages([
                     'kind' => __($undoable ? 'payments.cancelAmountlessUndoRefused' : 'payments.cancelAmountlessRefused'),
                 ]);
+            }
+
+            if ($installments->isNotEmpty()) {
+                InvoicePaymentRule::expireOpenStripeSessions($installments->first(), errorKey: 'kind');
             }
 
             $locked->update([

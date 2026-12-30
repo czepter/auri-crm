@@ -17,6 +17,7 @@ use App\Crm\Enums\LeadStage;
 use App\Crm\Enums\ShootStatus;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
+use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
 use App\Crm\Notifications\BookingConfirmed;
@@ -1473,3 +1474,33 @@ it('815-CONCURRENCY-AND-API: enforces book_project on API, handles concurrent bo
         ->and($case->fresh()->portal_visible)->toBeTrue()
         ->and(InvoicePaymentRule::allowsStripeCheckout($depositInstallment->fresh(['invoice', 'plan'])))->toBeTrue();
 });
+
+it('N-2: forbids booking preview endpoint and omits booking preview prop for crewed Contributor, Reader, and Manager', function (StaffRole $role) {
+    [$case] = acceptedInquiry815(netCents: 200_000, vatRate: 0, shootDate: '2027-08-14');
+    [$competitor] = acceptedInquiry815(netCents: 150_000, vatRate: 0, shootDate: '2027-08-14');
+
+    $user = staffMember($role);
+
+    if ($role === StaffRole::Contributor) {
+        CrewAssignment::create([
+            'shoot_id' => $case->primaryShoot->id,
+            'user_id' => $user->id,
+        ]);
+    }
+
+    $this->actingAs($user, 'staff')
+        ->getJson("/anfragen/{$case->public_id}/buchung-vorschau")
+        ->assertForbidden();
+
+    $props = $this->actingAs($user, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['booking'])->toBeNull()
+        ->and(json_encode($props['booking']))->not->toContain($competitor->public_id);
+})->with([
+    'crewed contributor' => StaffRole::Contributor,
+    'reader' => StaffRole::Reader,
+    'manager' => StaffRole::Manager,
+]);

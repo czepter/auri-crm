@@ -30,6 +30,7 @@ use App\Documents\Models\LegacyDocument;
 use App\Engagement\Models\ErasedInboundMessage;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Message;
+use App\Engagement\Models\MessageDelivery;
 use App\Engagement\Models\Thread;
 use App\Engagement\Models\ThreadParticipant;
 use App\Gallery\Actions\DeleteGallery;
@@ -180,6 +181,7 @@ class EraseContactDsgvo
 
             if ($policy->messages) {
                 Task::where('contact_id', $contact->id)->update(['contact_id' => null]);
+                MessageDelivery::where('contact_id', $contact->id)->delete();
                 Message::where('contact_id', $contact->id)->delete();
                 ThreadParticipant::where('contact_id', $contact->id)->delete();
                 $inbound = InboundMessage::query()
@@ -330,6 +332,20 @@ class EraseContactDsgvo
 
         $this->purgeStorageObjects($project);
 
+        AutomationRun::query()
+            ->whereHasMorph(
+                'anchorable',
+                [ClientCase::class, Shoot::class, Gallery::class, Task::class, PaymentInstallment::class],
+                fn (Builder $anchor, string $type) => match ($type) {
+                    ClientCase::class => $anchor->whereKey($project->id),
+                    PaymentInstallment::class => $anchor->where(fn (Builder $rate) => $rate
+                        ->whereHas('plan', fn (Builder $plan) => $plan->where('case_id', $project->id))
+                        ->orWhereHas('invoice', fn (Builder $invoice) => $invoice->where('case_id', $project->id))),
+                    default => $anchor->where('case_id', $project->id),
+                },
+            )
+            ->delete();
+
         $this->purgeQuotes($project);
         $this->purgeUnsignedContracts($project);
         InvoiceDraft::where('case_id', $project->id)->delete();
@@ -339,14 +355,8 @@ class EraseContactDsgvo
         $project->formInstances()->delete();
         Task::where('case_id', $project->id)->delete();
         InternalNote::where('case_id', $project->id)->delete();
-
-        $shootIds = $project->shoots()->pluck('id');
         Shoot::where('case_id', $project->id)->delete();
         Lead::where('case_id', $project->id)->delete();
-
-        AutomationRun::where(fn ($q) => $q->where('anchorable_type', ClientCase::class)->where('anchorable_id', $project->id))
-            ->orWhere(fn ($q) => $q->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $shootIds))
-            ->delete();
 
         $this->projectRenames[$oldName] = '[gelöscht]';
 

@@ -55,7 +55,7 @@ export async function requestDownloadLink(
 ): Promise<DownloadLinkResult> {
   const response = await callApi(
     apiBase,
-    `/api/galleries/${galleryId}/download/link`,
+    `/api/galleries/${encodeURIComponent(galleryId)}/download/link`,
     requestId,
     {
       method: 'POST',
@@ -86,7 +86,7 @@ export async function readDownloadLink(
 ): Promise<DownloadLinkPage | null> {
   const response = await callApi(
     apiBase,
-    `/api/galleries/${galleryId}/download-mail/${encodeURIComponent(token)}`,
+    `/api/galleries/${encodeURIComponent(galleryId)}/download-mail/${encodeURIComponent(token)}`,
     requestId,
     { headers: { Accept: 'application/json' } },
   )

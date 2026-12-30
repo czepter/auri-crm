@@ -10,6 +10,7 @@ use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Stage;
 use App\Crm\Support\CrmVocabulary;
+use App\Models\User;
 use Illuminate\Support\Collection;
 
 /**
@@ -43,10 +44,24 @@ class OpenLeads
     /** @var array<string, list<DateConflictData>>|null */
     private ?array $conflicts = null;
 
+    private ?User $viewer = null;
+
     public function __construct(
         private readonly CheckDateAvailability $availability,
         private readonly CrmVocabulary $stages,
     ) {}
+
+    public function forViewer(?User $viewer): self
+    {
+        if ($this->viewer?->id !== $viewer?->id) {
+            $this->viewer = $viewer;
+            $this->bookedLeads = null;
+            $this->bookedCards = null;
+            $this->conflicts = null;
+        }
+
+        return $this;
+    }
 
     /** @return Collection<int, LeadCardData> */
     public function cards(): Collection
@@ -174,9 +189,11 @@ class OpenLeads
     /** @return Collection<int, Lead> */
     private function booked(): Collection
     {
+        $viewer = $this->viewer ?? auth('staff')->user();
+
         return $this->bookedLeads ??= Lead::query()
             ->open()
-            ->whereHas('case', fn ($case) => $case->booked())
+            ->whereHas('case', fn ($case) => $case->booked()->when($viewer !== null, fn ($q) => $q->visibleTo($viewer)))
             ->with(['case.contacts', 'case.shoots', 'case.primaryShoot', 'case.currentQuote'])
             ->orderBy('stage_entered_at')
             ->orderBy('captured_at')

@@ -204,7 +204,7 @@ final class InvoiceTools
             new ToolDefinition(
                 name: 'issue_credit_note',
                 title: 'Issue a credit note',
-                description: 'Draw a Gutschrift number against a paid invoice. `amount` is in cents and at most what was paid and not yet credited; a Stripe payment is refunded. issued_on may not lie before the invoice or the latest Gutschrift. With `send` the invoice\'s contact is mailed the Gutschrift. Immutable once issued. For a Gutschrift that already exists on paper use import_credit_note.',
+                description: 'Draw a Gutschrift number against a paid invoice. `amount` is in cents and at most what was paid and not yet credited; a Stripe payment is refunded. issued_on may not lie before the invoice or the latest Gutschrift. With `send` the invoice\'s contact is mailed the Gutschrift. Immutable once issued. For a Gutschrift that already exists on paper use import_credit_note. Identical repeats never refund a second time; pass a distinct `request_token` to issue another Gutschrift with the same amount and reason.',
                 method: 'POST',
                 path: '/invoices/{invoice}/credit-notes',
                 schema: fn (JsonSchema $schema) => [
@@ -215,9 +215,18 @@ final class InvoiceTools
                     'intro' => $schema->string()->nullable(),
                     'outro' => $schema->string()->nullable(),
                     'send' => $schema->boolean()->description('Mail the Gutschrift to the invoice\'s contact.'),
+                    'request_token' => $schema->string()->max(128)->nullable()->description('Optional token to trigger a deliberately separate Gutschrift with identical amount and reason.'),
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,
+                payload: fn (array $args) => array_diff_key($args, ['invoice' => true, 'request_token' => true]),
+                structure: fn (array $body, bool $replayed = false) => array_filter([
+                    'creditNote' => $body['data'],
+                    'created' => ! $replayed,
+                    'notice' => $replayed
+                        ? 'Wiederholung einer bestehenden Gutschrift: nichts Neues erstattet. Für eine zweite Gutschrift mit gleichem Betrag und Grund ein eigenes request_token übergeben.'
+                        : null,
+                ], fn (mixed $value) => $value !== null),
             ),
 
             new ToolDefinition(

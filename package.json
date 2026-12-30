@@ -8,5 +8,10 @@
     "test": "pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
     "php": "docker compose run --rm php"
+  },
+  "pnpm": {
+    "overrides": {
+      "axios": "^1.22.0"
+    }
   }
 }

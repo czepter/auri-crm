@@ -41,6 +41,7 @@ class LeadBoardController extends Controller
     ): Response {
         $this->authorize('viewAny', Lead::class);
 
+        $leads->forViewer($request->user('staff'));
         $cards = $leads->cards();
 
         // Grouped in PHP, in the studio's own stage order. That order is not

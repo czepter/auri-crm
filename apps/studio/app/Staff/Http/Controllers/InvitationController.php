@@ -48,6 +48,7 @@ class InvitationController extends Controller
                     'id' => $invitation->public_id,
                     'email' => $invitation->email,
                     'name' => $invitation->name,
+                    'role' => $invitation->role->value,
                     'roleLabel' => $invitation->role->label(),
                     'expiresOn' => $invitation->expires_at->format('Y-m-d'),
                     'expiresSoon' => $invitation->expires_at->lte($expiringCutoff),
@@ -80,6 +81,11 @@ class InvitationController extends Controller
             ],
             'name' => ['required', 'string', 'max:255'],
             'role' => ['required', Rule::enum(StaffRole::class)],
+            'current_password' => Rule::when(
+                $request->input('role') === StaffRole::Admin->value,
+                ['required', 'current_password:staff'],
+                ['nullable', 'string'],
+            ),
         ]);
 
         // The raw token exists here and in the link, and nowhere else.
@@ -140,10 +146,14 @@ class InvitationController extends Controller
         return back();
     }
 
-    public function link(StaffInvitation $invitation): RedirectResponse
+    public function link(Request $request, StaffInvitation $invitation): RedirectResponse
     {
         $this->authorizeStaffManagement();
         abort_unless($invitation->isPending(), 404);
+
+        if ($invitation->role === StaffRole::Admin) {
+            $request->validate(['current_password' => ['required', 'current_password:staff']]);
+        }
 
         $token = $this->rotateToken($invitation);
 

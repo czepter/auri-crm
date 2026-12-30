@@ -31,6 +31,8 @@ use App\Documents\Support\DocumentMergeData;
 use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Data\ThreadData;
 use App\Engagement\Exceptions\InquiryReplyDeliveryException;
+use App\Engagement\Models\Message;
+use App\Engagement\Models\Thread;
 use App\Engagement\Notifications\StaffReplyPosted;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -97,8 +99,47 @@ class LeadCaseController extends Controller
 
         $case->load(['contacts', 'shoots.crew.user', 'primaryShoot', 'tasks.case', 'tasks.assignee', 'notes.author']);
         $primary = $case->primaryShoot;
-        $conversation = $case->activeThread()->with('messages.contact', 'messages.author')->first()
-            ?? $case->latestThread()->with('messages.contact', 'messages.author')->first();
+        $conversation = $case->visibleActiveThread()
+            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
+        $conversation?->load(['messages.contact', 'messages.author']);
+
+        $targetThread = $conversation ?? $case->latestThread()->first();
+
+        $oldToken = request()->old('send_token');
+        $errors = request()->session()->get('errors');
+        $isPartialChangeError = $errors?->first('reply') === __('crm.replyPartialChanged');
+
+        $latestVisibleId = $conversation?->messages
+            ?->reject(fn (Message $message) => $message->delivery_state === 'sending')
+            ->last()?->id;
+
+        $findIncomplete = function (mixed $token) use ($targetThread): ?Message {
+            if (! is_string($token) || $token === '' || $targetThread === null) {
+                return null;
+            }
+
+            return Message::query()
+                ->where('thread_id', $targetThread->id)
+                ->whereNotNull('author_id')
+                ->whereIn('delivery_state', ['sending', 'failed'])
+                ->whereJsonContains('send_tokens', $token)
+                ->latest('id')
+                ->first();
+        };
+
+        $retryToken = null;
+
+        if ($errors !== null && $errors->has('mail') && is_string($oldToken) && $oldToken !== '') {
+            $retryToken = $oldToken;
+        } elseif ($isPartialChangeError && $findIncomplete($oldToken) !== null) {
+            $retryToken = $oldToken;
+        } elseif ($errors !== null && $errors->hasAny(['subject', 'body'])) {
+            $incomplete = $findIncomplete($oldToken);
+
+            if ($incomplete !== null && ($latestVisibleId === null || $latestVisibleId <= $incomplete->id)) {
+                $retryToken = $oldToken;
+            }
+        }
 
         return Inertia::render('Leads/Show', [
             'tab' => $tab,
@@ -160,9 +201,15 @@ class LeadCaseController extends Controller
                 $primary?->kind,
                 app(DocumentMergeData::class)->forCase($case),
             )),
-            'replyToken' => (string) Str::uuid(),
+            'replyToken' => is_string($retryToken) && $retryToken !== '' ? $retryToken : (string) Str::uuid(),
+            'partialReply' => $this->openPartialReply($targetThread),
+            'replyPartialPending' => $isPartialChangeError,
             'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
-            'booking' => LiveUpdate::live(app(ReadBookingPreview::class)($case)),
+            'booking' => LiveUpdate::live(
+                auth('staff')->user()?->can('book', $case)
+                    ? app(ReadBookingPreview::class)($case)
+                    : null
+            ),
         ]);
     }
 
@@ -176,8 +223,10 @@ class LeadCaseController extends Controller
         $primary = $case->primaryShoot;
         $viewer = $request->user('staff');
 
-        $conversation = $case->activeThread()->with('messages')->first()
-            ?? $case->latestThread()->with('messages')->first();
+        $conversation = $case->visibleActiveThread()
+            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
+        $conversation?->load('messages');
+        $targetThread = $conversation ?? $case->latestThread()->first();
 
         $primaryContact = $case->primaryContact();
         if ($primaryContact !== null && $primaryContact->isDsgvoErased()) {
@@ -216,8 +265,9 @@ class LeadCaseController extends Controller
                 MailTemplateData::forCompose($primary?->kind, app(DocumentMergeData::class)->forCase($case)),
             ),
             'replyToken' => (string) Str::uuid(),
+            'partialReply' => $this->openPartialReply($targetThread),
             'replyBlocker' => MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker,
-            'latestMessageId' => $conversation?->messages?->last()?->public_id,
+            'latestMessageId' => $conversation?->messages?->reject(fn (Message $message) => $message->delivery_state === 'sending')->last()?->public_id,
             'canManageMessages' => $viewer->can('manageMessages', $case) && $viewer->can('update', $lead),
             'canManageQuotes' => $viewer->can('manageQuotes', $case),
             'canManageShoots' => $viewer->can('manageShoots', $case),
@@ -256,6 +306,15 @@ class LeadCaseController extends Controller
             );
         } catch (InquiryReplyDeliveryException $e) {
             throw ValidationException::withMessages(['mail' => $e->getMessage()]);
+        } catch (ValidationException $e) {
+            if (($e->errors()['reply'][0] ?? null) === __('crm.replyPartialChanged')) {
+                throw ValidationException::withMessages([
+                    'reply' => __('crm.replyPartialChanged'),
+                    'reply_partial' => '1',
+                ]);
+            }
+
+            throw $e;
         }
 
         if (($validated['then'] ?? null) === 'create_quote' && auth('staff')->user()->can('manageQuotes', $case)) {
@@ -400,6 +459,33 @@ class LeadCaseController extends Controller
         $case = Lead::query()->where('legacy_public_id', $legacy)->firstOrFail()->case;
 
         return redirect(str_replace($legacy, $case->public_id, $request->getRequestUri()), 301);
+    }
+
+    /** @return ?array{token: string, subject: string, body: string} */
+    private function openPartialReply(?Thread $thread): ?array
+    {
+        if ($thread === null) {
+            return null;
+        }
+
+        $latest = Message::query()
+            ->where('thread_id', $thread->id)
+            ->latest('id')
+            ->first();
+
+        if ($latest === null
+            || $latest->author_id === null
+            || ! in_array($latest->delivery_state, ['sending', 'failed'], true)
+            || ($latest->send_tokens ?? []) === []
+            || ! $latest->deliveries()->exists()) {
+            return null;
+        }
+
+        return [
+            'token' => $latest->send_tokens[0],
+            'subject' => (string) $latest->subject,
+            'body' => (string) $latest->body,
+        ];
     }
 
     /**

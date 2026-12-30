@@ -94,6 +94,11 @@ return [
     'creditNoteNotPaid' => 'Nur eine bezahlte Rechnung lässt sich gutschreiben',
     'creditNoteTooLarge' => 'Höchstens :amount € gutschreibbar',
     'creditNoteNoStripePayment' => 'Keine Stripe-Zahlung zur Rückerstattung',
+    'creditNoteRefundReconcileFailed' => 'Erstattungsstatus konnte bei Stripe nicht geprüft werden.',
+    'creditNoteReconciledReason' => 'Erstattung über Stripe abgeglichen',
+    'creditNotePartialRefunded' => ':amount € wurden bereits über Stripe erstattet und als Gutschrift :number belegt. Der übrige Betrag konnte nicht erstattet werden.',
+    'creditNotePendingMismatch' => 'Offene Erstattung über :amount € für diese Rechnung',
+    'creditNoteTokenMismatch' => 'Dieser Gutschrift-Versuch gehört zu einem anderen Betrag.',
 
     // #418: die Gründe, die auf Storno und Gutschrift landen, wenn der Plan
     // als Ganzes abgewickelt wird.

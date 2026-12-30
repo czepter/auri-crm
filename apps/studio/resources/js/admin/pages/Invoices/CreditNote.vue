@@ -17,7 +17,7 @@ import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 
 type Draft = { taken?: boolean[]; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
 
-const props = defineProps<{ invoice: App.Payments.Data.InvoiceDetailData; creditable: number; draft: Draft | null; studioName: string | null }>()
+const props = defineProps<{ invoice: App.Payments.Data.InvoiceDetailData; creditable: number; draft: Draft | null; studioName: string | null; refundToken?: string }>()
 
 const row = computed(() => props.invoice.row)
 const taken = ref(props.invoice.items.map((_, index) => props.draft?.taken?.[index] ?? true))
@@ -36,7 +36,11 @@ const payload = computed(() => ({ amount: amount.value, issued_on: form.issued_o
 const errors = computed(() => form.errors as Record<string, string | undefined>)
 
 function submit() {
-  form.transform((data) => ({ ...data, ...payload.value })).post(`/rechnungen/${row.value.id}/gutschrift`)
+  form.transform((data) => ({
+    ...data,
+    ...payload.value,
+    ...(props.refundToken ? { refund_token: props.refundToken } : {}),
+  })).post(`/rechnungen/${row.value.id}/gutschrift`)
 }
 
 function saveDraft() {

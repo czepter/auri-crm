@@ -35,6 +35,7 @@ type Invitation = {
   id: string
   email: string
   name: string
+  role?: string
   roleLabel: string
   expiresOn: string
   expiresSoon?: boolean
@@ -60,16 +61,26 @@ const headline = computed(() =>
 )
 
 const inviting = ref(false)
-const form = useForm({ name: '', email: '', role: 'contributor' })
+const form = useForm({ name: '', email: '', role: 'contributor', current_password: '' })
+const needsInvitePassword = computed(() => form.role === 'admin')
+
+watch(needsInvitePassword, (needed) => {
+  if (!needed) {
+    form.current_password = ''
+    form.clearErrors('current_password')
+  }
+})
 
 function invite() {
-  form.post('/team/einladungen', {
-    preserveScroll: true,
-    onSuccess: () => {
-      form.reset()
-      inviting.value = false
-    },
-  })
+  form
+    .transform((data) => (needsInvitePassword.value ? data : { name: data.name, email: data.email, role: data.role }))
+    .post('/team/einladungen', {
+      preserveScroll: true,
+      onSuccess: () => {
+        form.reset()
+        inviting.value = false
+      },
+    })
 }
 
 const changingRole = ref<Member | null>(null)
@@ -146,7 +157,17 @@ function resend(invitation: Invitation) {
   })
 }
 
+const copyingAdminLink = ref<Invitation | null>(null)
+const adminLinkForm = useForm({ current_password: '' })
+
 function copyLink(invitation: Invitation) {
+  if (invitation.role === 'admin') {
+    adminLinkForm.clearErrors()
+    adminLinkForm.current_password = ''
+    copyingAdminLink.value = invitation
+    return
+  }
+
   router.post(`/team/einladungen/${invitation.id}/link`, {}, {
     preserveScroll: true,
     onStart: () => (busy.value = invitation.id),
@@ -154,6 +175,22 @@ function copyLink(invitation: Invitation) {
     onSuccess: async (page) => {
       const link = String(page.props.flash.secret ?? '')
       copied.value = { id: invitation.id, link, ok: await copyText(link) }
+    },
+  })
+}
+
+function submitAdminLink() {
+  if (!copyingAdminLink.value) return
+  const target = copyingAdminLink.value
+  adminLinkForm.post(`/team/einladungen/${target.id}/link`, {
+    preserveScroll: true,
+    onStart: () => (busy.value = target.id),
+    onFinish: () => (busy.value = null),
+    onSuccess: async (page) => {
+      const link = String(page.props.flash.secret ?? '')
+      copied.value = { id: target.id, link, ok: await copyText(link) }
+      adminLinkForm.reset()
+      copyingAdminLink.value = null
     },
   })
 }
@@ -237,6 +274,21 @@ function actionsFor(member: Member) {
                           <SelectItem v-for="role in roles" :key="role.value" :value="role.value">{{ role.label }}</SelectItem>
                         </SelectContent>
                       </Select>
+                    </Field>
+                    <Field
+                      v-if="needsInvitePassword"
+                      id="invite-current-password"
+                      wide
+                      :label="$t('profile.currentPassword')"
+                      :error="form.errors.current_password"
+                    >
+                      <Input
+                        id="invite-current-password"
+                        v-model="form.current_password"
+                        type="password"
+                        autocomplete="current-password"
+                        required
+                      />
                     </Field>
                   </form>
                 </DialogBody>
@@ -448,6 +500,29 @@ function actionsFor(member: Member) {
             <Button type="submit" form="team-role-form" :disabled="roleForm.processing || !canSubmitRoleChange">
               {{ $t('team.changeRoleSave') }}
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog :open="copyingAdminLink !== null" @update:open="(open) => { if (!open) copyingAdminLink = null }">
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{{ $t('team.copyLink') }}</DialogTitle>
+          </DialogHeader>
+
+          <DialogBody>
+            <form id="team-admin-link-form" @submit.prevent="submitAdminLink">
+              <Field id="admin-link-password" :label="$t('profile.currentPassword')" :error="adminLinkForm.errors.current_password">
+                <Input id="admin-link-password" v-model="adminLinkForm.current_password" type="password" autocomplete="current-password" required />
+              </Field>
+            </form>
+          </DialogBody>
+
+          <DialogFooter>
+            <DialogClose as-child>
+              <Button variant="secondary" type="button">{{ $t('common.cancel') }}</Button>
+            </DialogClose>
+            <Button type="submit" form="team-admin-link-form" :disabled="adminLinkForm.processing">{{ $t('team.copyLink') }}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

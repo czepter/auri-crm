@@ -192,7 +192,7 @@ class IngestInboundMessage
 
         $thread = Thread::query()->where('public_id', $threadId)->first();
 
-        if ($thread === null) {
+        if ($thread === null || $thread->isUnsentOnly()) {
             $row->reason = 'unknown_thread';
 
             return;

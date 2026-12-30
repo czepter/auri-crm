@@ -19,7 +19,7 @@ export async function downloadImage(
   guestPass: string | null,
   pin: string | null,
 ): Promise<ImageDownloadResult> {
-  const response = await fetch(`${apiBase}/api/galleries/${galleryRef}/download/bild`, {
+  const response = await fetch(`${apiBase}/api/galleries/${encodeURIComponent(galleryRef)}/download/bild`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...passHeader(pass) },
     body: JSON.stringify({ key, guest_pass: guestPass, pin }),

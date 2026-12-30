@@ -5,11 +5,8 @@ namespace App\Integration\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Enums\Capability;
-use App\Enums\StaffRole;
-use App\Models\AuditLog;
 use App\Models\User;
 use Database\Factories\Integration\ApiTokenFactory;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -76,11 +73,7 @@ class ApiToken extends Model
             return false;
         }
 
-        if ($this->user_id !== null) {
-            return $this->user !== null;
-        }
-
-        return $this->isLegacyTrusted();
+        return $this->user_id !== null && $this->user !== null;
     }
 
     public function allows(Capability $capability): bool
@@ -89,31 +82,7 @@ class ApiToken extends Model
             return false;
         }
 
-        return $this->user_id === null || $this->user->role->allows($capability);
-    }
-
-    private function isLegacyTrusted(): bool
-    {
-        if ($this->created_at === null) {
-            return false;
-        }
-
-        if (! User::query()->where('role', StaffRole::Admin->value)->exists()) {
-            return false;
-        }
-
-        return ! AuditLog::query()
-            ->where('created_at', '>=', $this->created_at)
-            ->where(function (Builder $query) {
-                $query->where('event', 'staff.ownership_transferred')
-                    ->orWhere(fn (Builder $q) => $q->where('event', 'staff.role_changed')
-                        ->whereRaw("context->>'from' = ?", [StaffRole::Admin->value]))
-                    ->orWhere(fn (Builder $q) => $q->where('event', 'staff.deleted')
-                        ->whereRaw("context->>'role' = ?", [StaffRole::Admin->value]))
-                    ->orWhere(fn (Builder $q) => $q->where('event', 'staff.deactivated')
-                        ->whereRaw("context->>'role' = ?", [StaffRole::Admin->value]));
-            })
-            ->exists();
+        return $this->user->role->allows($capability);
     }
 
     public function isRevoked(): bool

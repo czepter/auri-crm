@@ -47,25 +47,36 @@ class CreditNoteController extends Controller
             'send' => ['sometimes', 'boolean'],
         ]);
 
+        $principal = $request->user('api');
+        $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
+        $refundToken = ($idempotencyKey !== '' && $principal !== null)
+            ? 'api:'.hash('sha256', $principal::class.'|'.$principal->getKey().'|'.$idempotencyKey)
+            : null;
+
         $note = $issue(
             $invoice,
             $validated['amount'],
             $validated['reason'],
-            $request->user('api') instanceof User ? $request->user('api') : null,
+            $principal instanceof User ? $principal : null,
             $validated['issued_on'] ?? null,
             InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
+            idempotencyKey: $refundToken,
         );
 
         $invoice->creditNoteDraft()->delete();
 
         $recipient = AdminInvoiceController::mailRecipient($invoice, CreditNoteSent::class);
 
-        if ($request->boolean('send') && $recipient->blocker === null) {
+        if ($note->wasRecentlyCreated && $request->boolean('send') && $recipient->blocker === null) {
             $notifications->send($recipient->contact, new CreditNoteSent($note));
         }
 
-        return response()->json(['data' => CreditNoteRowData::fromModel($note->load('invoice.case', 'invoice.contact'))], 201);
+        $response = response()->json(['data' => CreditNoteRowData::fromModel($note->load('invoice.case', 'invoice.contact'))], 201);
+
+        return $note->wasRecentlyCreated
+            ? $response
+            : $response->header('X-Idempotent-Replay', '1');
     }
 
     public function showDraft(Invoice $invoice): JsonResponse

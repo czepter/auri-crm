@@ -68,6 +68,5 @@
              request too many wherever it fakes Http. -->
         <env name="MERCURE_URL" value="" force="true"/>
         <server name="MERCURE_URL" value="" force="true"/>
-        <env name="APP_SURFACE" value="admin"/>
     </php>
 </phpunit>

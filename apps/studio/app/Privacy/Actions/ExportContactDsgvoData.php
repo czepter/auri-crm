@@ -43,10 +43,12 @@ use App\Notifications\Models\NotificationPreference;
 use App\Payments\Models\CreditNoteDraft;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceDraft;
+use App\Payments\Models\PaymentInstallment;
 use App\Portal\Models\ClientAccess;
 use App\Portal\Models\EmailChange;
 use App\Privacy\Models\DsgvoRequest;
 use App\Quotes\Models\QuoteAcceptance;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * X-04's read half: everything the studio holds about one Contact, walked
@@ -87,9 +89,6 @@ class ExportContactDsgvoData
             ->filter(fn (ClientCase $project) => ! $project->contacts()->whereKeyNot($contact->id)->exists())
             ->pluck('id')
             ->values();
-        $soleShootIds = $soleCaseIds->isEmpty()
-            ? collect()
-            : Shoot::query()->whereIn('case_id', $soleCaseIds)->pluck('id');
 
         $guestPairs = $guests->map(fn (GalleryGuest $guest) => [$guest->gallery_id, $guest->identifier]);
 
@@ -165,10 +164,14 @@ class ExportContactDsgvoData
                     ->when($normalizedEmail !== null, fn ($q) => $q->orWhereRaw(
                         "lower(trim(payload->'contact'->>'email')) = ?",
                         [$normalizedEmail]
+                    ))
+                    ->when($soleCaseIds->isNotEmpty(), fn ($q) => $q->orWhere(
+                        fn ($sole) => $sole->whereIn('case_id', $soleCaseIds)->whereNull('contact_id')
                     )))
                 ->with('case')
                 ->orderBy('id')
                 ->get()
+                ->filter(fn (InvoiceDraft $draft) => $this->invoiceDraftBelongsToContact($draft, $contact, $normalizedEmail))
                 ->map(fn (InvoiceDraft $draft) => [
                     'id' => $draft->public_id,
                     'project' => $draft->case?->public_id,
@@ -185,7 +188,7 @@ class ExportContactDsgvoData
                     ])->all(),
                     'created_at' => $draft->created_at?->toIso8601String(),
                     'updated_at' => $draft->updated_at?->toIso8601String(),
-                ])->all(),
+                ])->values()->all(),
             'credit_note_drafts' => CreditNoteDraft::query()
                 ->whereHas('invoice', fn ($invoice) => $invoice
                     ->where('contact_id', $contact->id)
@@ -202,16 +205,21 @@ class ExportContactDsgvoData
                     'created_at' => $draft->created_at?->toIso8601String(),
                     'updated_at' => $draft->updated_at?->toIso8601String(),
                 ])->all(),
-            'threads' => $contact->threads()
-                ->where(fn ($q) => $q
+            'threads' => Thread::query()
+                ->visible()
+                ->where(fn (Builder $q) => $q
+                    ->whereHas('participants', fn (Builder $p) => $p->where('contact_id', $contact->id))
+                    ->orWhereHas('messages', fn (Builder $m) => $m->where('contact_id', $contact->id)))
+                ->where(fn (Builder $q) => $q
                     ->whereNull('case_id')
                     ->when(
                         $attachedCaseIds->isNotEmpty(),
-                        fn ($q) => $q->orWhereNotIn('case_id', $attachedCaseIds),
-                        fn ($q) => $q->orWhereNotNull('case_id'),
+                        fn (Builder $q) => $q->orWhereNotIn('case_id', $attachedCaseIds),
+                        fn (Builder $q) => $q->orWhereNotNull('case_id'),
                     ))
+                ->orderBy('id')
                 ->get()
-                ->map(fn (Thread $thread) => $this->thread($thread, $contact))
+                ->map(fn (Thread $thread) => $this->thread($thread, $contact, attached: false))
                 ->all(),
             'inbound_messages' => InboundMessage::query()
                 ->where(fn ($q) => $q->where('contact_id', $contact->id)
@@ -228,8 +236,14 @@ class ExportContactDsgvoData
                     'created_at' => $message->created_at?->toIso8601String(),
                 ])->all(),
             'tasks' => Task::query()
-                ->whereNull('case_id')
                 ->where('contact_id', $contact->id)
+                ->where(fn (Builder $q) => $q
+                    ->whereNull('case_id')
+                    ->when(
+                        $attachedCaseIds->isNotEmpty(),
+                        fn (Builder $q) => $q->orWhereNotIn('case_id', $attachedCaseIds),
+                        fn (Builder $q) => $q->orWhereNotNull('case_id'),
+                    ))
                 ->orderBy('id')
                 ->get()
                 ->map(fn (Task $task) => [
@@ -263,24 +277,34 @@ class ExportContactDsgvoData
                     'created_at' => $file->created_at?->toIso8601String(),
                 ])->all(),
             'gallery_lists' => GalleryList::query()
-                ->where('contact_id', $contact->id)
+                ->where(fn (Builder $q) => $q
+                    ->where('contact_id', $contact->id)
+                    ->orWhere('sent_by_contact_id', $contact->id))
                 ->with(['gallery', 'items'])
                 ->orderBy('id')
                 ->get()
-                ->map(fn (GalleryList $list) => [
-                    'id' => $list->public_id,
-                    'gallery' => $list->gallery?->public_id,
-                    'name' => $list->name,
-                    'is_album' => $list->is_album,
-                    'sent_at' => $list->sent_at?->toIso8601String(),
-                    'accepted_at' => $list->accepted_at?->toIso8601String(),
-                    'created_at' => $list->created_at?->toIso8601String(),
-                    'items' => $list->items->map(fn (GalleryListItem $item) => [
-                        'id' => $item->public_id,
-                        'asset_key' => $item->asset_key,
-                        'position' => $item->position,
-                    ])->all(),
-                ])->all(),
+                ->map(function (GalleryList $list) use ($contact): array {
+                    $noteBelongsToContact = $list->sent_by_contact_id === $contact->id
+                        || ($list->contact_id === $contact->id && $list->sent_by_contact_id === null);
+
+                    return [
+                        'id' => $list->public_id,
+                        'gallery' => $list->gallery?->public_id,
+                        'name' => $list->name,
+                        'is_album' => $list->is_album,
+                        'sent_at' => $list->sent_at?->toIso8601String(),
+                        'sent_by' => $list->sent_by_contact_id === $contact->id ? $contact->public_id : null,
+                        'submitted_note' => $noteBelongsToContact ? $list->submitted_note : null,
+                        'accepted_at' => $list->accepted_at?->toIso8601String(),
+                        'reopened_at' => $list->reopened_at?->toIso8601String(),
+                        'created_at' => $list->created_at?->toIso8601String(),
+                        'items' => $list->items->map(fn (GalleryListItem $item) => [
+                            'id' => $item->public_id,
+                            'asset_key' => $item->asset_key,
+                            'position' => $item->position,
+                        ])->all(),
+                    ];
+                })->all(),
             'gallery_guests' => $guests->map(fn (GalleryGuest $guest) => [
                 'id' => $guest->public_id,
                 'gallery' => $guest->gallery?->public_id,
@@ -303,6 +327,7 @@ class ExportContactDsgvoData
                 ->map(fn (AssetComment $comment) => [
                     'id' => $comment->public_id,
                     'asset_key' => $comment->asset_key,
+                    'author_name' => $comment->author_name,
                     'body' => $comment->body,
                     'created_at' => $comment->created_at?->toIso8601String(),
                 ])->all(),
@@ -369,6 +394,9 @@ class ExportContactDsgvoData
                     ->when($soleCaseIds->isNotEmpty(), fn ($q) => $q->orWhereIn('case_id', $soleCaseIds)))
                 ->orderBy('id')
                 ->get()
+                ->filter(fn (WorkflowDraft $draft) => $draft->contact_ids === null
+                    || $draft->contact_ids === []
+                    || in_array($contact->id, $draft->contact_ids, true))
                 ->map(fn (WorkflowDraft $draft) => [
                     'id' => $draft->public_id,
                     'channel' => $draft->channel,
@@ -376,24 +404,42 @@ class ExportContactDsgvoData
                     'body' => $draft->body,
                     'status' => $draft->status,
                     'created_at' => $draft->created_at?->toIso8601String(),
-                ])->all(),
+                ])->values()->all(),
             'automation_runs' => AutomationRun::query()
-                ->where(fn ($q) => $q
-                    ->whereJsonContains('contact_ids', $contact->id)
-                    ->when($soleCaseIds->isNotEmpty(), fn ($q) => $q
-                        ->orWhere(fn ($a) => $a->where('anchorable_type', ClientCase::class)->whereIn('anchorable_id', $soleCaseIds))
-                        ->when($soleShootIds->isNotEmpty(), fn ($q) => $q->orWhere(
-                            fn ($a) => $a->where('anchorable_type', Shoot::class)->whereIn('anchorable_id', $soleShootIds)
-                        ))))
+                ->where(function (Builder $q) use ($contact, $soleCaseIds) {
+                    $q->whereJsonContains('contact_ids', $contact->id)
+                        ->orWhereHasMorph(
+                            'anchorable',
+                            [PaymentInstallment::class],
+                            fn (Builder $rate) => $rate->whereHas('invoice', fn (Builder $invoice) => $invoice->where('contact_id', $contact->id)),
+                        );
+
+                    if ($soleCaseIds->isNotEmpty()) {
+                        $q->orWhereHasMorph(
+                            'anchorable',
+                            [ClientCase::class, Shoot::class, Gallery::class, Task::class, PaymentInstallment::class],
+                            fn (Builder $anchor, string $type) => match ($type) {
+                                ClientCase::class => $anchor->whereIn('id', $soleCaseIds),
+                                PaymentInstallment::class => $anchor->where(fn (Builder $rate) => $rate
+                                    ->whereHas('plan', fn (Builder $plan) => $plan->whereIn('case_id', $soleCaseIds))
+                                    ->orWhereHas('invoice', fn (Builder $invoice) => $invoice->whereIn('case_id', $soleCaseIds))),
+                                default => $anchor->whereIn('case_id', $soleCaseIds),
+                            },
+                        );
+                    }
+                })
                 ->orderBy('id')
                 ->get()
+                ->filter(fn (AutomationRun $run) => $run->contact_ids === null
+                    || $run->contact_ids === []
+                    || in_array($contact->id, $run->contact_ids, true))
                 ->map(fn (AutomationRun $run) => [
                     'id' => $run->public_id,
                     'status' => $run->status?->value,
                     'subject' => $run->subject,
                     'body' => $run->body,
                     'fired_at' => $run->fired_at?->toIso8601String(),
-                ])->all(),
+                ])->values()->all(),
             'gallery_views' => GalleryView::query()
                 ->where('contact_id', $contact->id)
                 ->with('gallery')
@@ -411,6 +457,7 @@ class ExportContactDsgvoData
                     'id' => $verification->public_id,
                     'gallery' => $verification->gallery?->public_id,
                     'email' => $verification->email,
+                    'pending_name' => $verification->pending_name,
                     'expires_at' => $verification->expires_at?->toIso8601String(),
                     'consumed_at' => $verification->consumed_at?->toIso8601String(),
                     'created_at' => $verification->created_at?->toIso8601String(),
@@ -593,6 +640,39 @@ class ExportContactDsgvoData
         ];
     }
 
+    private function invoiceDraftBelongsToContact(InvoiceDraft $draft, Contact $contact, ?string $normalizedEmail): bool
+    {
+        if ($draft->contact_id !== null) {
+            return $draft->contact_id === $contact->id;
+        }
+
+        $recipient = is_array($draft->payload['contact'] ?? null) ? $draft->payload['contact'] : [];
+        $recipientEmail = filled($recipient['email'] ?? null) ? mb_strtolower(trim((string) $recipient['email'])) : null;
+
+        if ($recipientEmail !== null) {
+            return $normalizedEmail !== null && $recipientEmail === $normalizedEmail;
+        }
+
+        $recipientName = filled($recipient['name'] ?? null) ? mb_strtolower(trim((string) $recipient['name'])) : null;
+        $contactName = filled($contact->name) ? mb_strtolower(trim($contact->name)) : null;
+
+        if ($recipientName !== null && ($contactName === null || $recipientName !== $contactName)) {
+            return false;
+        }
+
+        foreach (['street', 'postcode', 'city'] as $field) {
+            if (filled($recipient[$field] ?? null)) {
+                $expected = filled($contact->{$field}) ? mb_strtolower(trim((string) $contact->{$field})) : null;
+
+                if ($expected === null || mb_strtolower(trim((string) $recipient[$field])) !== $expected) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     /** @return list<string> The contact's public id and those of every contact merged into it, transitively. */
     private function mergedInto(Contact $contact): array
     {
@@ -624,6 +704,9 @@ class ExportContactDsgvoData
             'role' => $project->pivot->role,
             'lead' => $project->lead ? [
                 'source' => $project->lead->source?->value,
+                'source_other' => $shared ? null : $project->lead->source_other,
+                'captured_via' => $shared ? null : $project->lead->captured_via?->value,
+                'captured_via_other' => $shared ? null : $project->lead->captured_via_other,
                 'stage' => $project->lead->stage?->key,
                 'inquiry_text' => $shared && $project->pivot->role !== CaseContactRole::Primary->value
                     ? null
@@ -721,15 +804,17 @@ class ExportContactDsgvoData
                 ])->values()->all(),
             ])->all(),
             'threads' => $project->threads
-                ->filter(fn (Thread $thread) => $thread->participants()->where('contact_id', $contact->id)->exists()
+                ->reject(fn (Thread $thread) => $thread->isUnsentOnly())
+                ->filter(fn (Thread $thread) => ! $shared
+                    || $thread->participants()->where('contact_id', $contact->id)->exists()
                     || $thread->messages()->where('contact_id', $contact->id)->exists())
-                ->map(fn (Thread $thread) => $this->thread($thread, $contact))
+                ->map(fn (Thread $thread) => $this->thread($thread, $contact, attached: true, shared: $shared))
                 ->values()
                 ->all(),
         ];
     }
 
-    private function thread(Thread $thread, Contact $contact): array
+    private function thread(Thread $thread, Contact $contact, bool $attached = true, bool $shared = true): array
     {
         $participant = ThreadParticipant::query()
             ->where('thread_id', $thread->id)
@@ -738,7 +823,10 @@ class ExportContactDsgvoData
 
         $messages = match (true) {
             $participant !== null => Message::query()->visibleToParticipant($participant)->orderBy('id')->get(),
-            $thread->messages()->where('contact_id', $contact->id)->exists() => $thread->messages,
+            ! $attached => $thread->messages()->where('contact_id', $contact->id)->orderBy('id')->get(),
+            ! $shared || $thread->messages()->where('contact_id', $contact->id)->exists() => $thread->messages()
+                ->where(fn (Builder $q) => $q->whereNull('delivery_state')->orWhere('delivery_state', '!=', 'sending'))
+                ->orderBy('id')->get(),
             default => collect(),
         };
 
@@ -751,6 +839,7 @@ class ExportContactDsgvoData
                 ->filter(fn (Message $m) => $m->contact_id === $contact->id || $m->author_id !== null)
                 ->map(fn (Message $m) => [
                     'from' => $m->contact_id !== null ? 'contact' : 'staff',
+                    'subject' => $m->subject,
                     'body' => $m->body,
                     'created_at' => $m->created_at?->toIso8601String(),
                 ])->values()->all(),

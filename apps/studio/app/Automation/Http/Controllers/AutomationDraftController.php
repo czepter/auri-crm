@@ -2,6 +2,7 @@
 
 namespace App\Automation\Http\Controllers;
 
+use App\Automation\Actions\DraftPaymentReminders;
 use App\Automation\Enums\AutomationRunStatus;
 use App\Automation\Models\AutomationRun;
 use App\Automation\Notifications\AutomationReminder;
@@ -15,6 +16,7 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Notifications\PaymentReminder;
 use App\Payments\Support\InvoicePaymentRule;
+use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -67,7 +69,7 @@ class AutomationDraftController extends Controller
                 ->first();
 
             if ($lockedRun === null || $lockedRun->status !== AutomationRunStatus::AwaitingApproval) {
-                return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null];
+                return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null, 'isSecondReminder' => false, 'previousLastRemindedAt' => null];
             }
 
             $installment = $lockedRun->anchorable instanceof PaymentInstallment
@@ -77,20 +79,29 @@ class AutomationDraftController extends Controller
                     ->find($lockedRun->anchorable_id)
                 : null;
 
+            $isSecondReminder = false;
+            $previousLastRemindedAt = null;
+
             if ($installment !== null) {
                 if ($installment->isCancelled()
                     || $installment->invoice?->isCancelled()
                     || ! in_array($installment->status, PaymentInstallmentStatus::open(), true)
                     || $installment->remaining() <= 0) {
-                    return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null];
+                    return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null, 'isSecondReminder' => false, 'previousLastRemindedAt' => null];
                 }
 
                 if (InvoicePaymentRule::hasPendingStripePayment($installment)) {
                     throw ValidationException::withMessages(['draft' => __('payments.reminderBlockedByActiveStripe')]);
                 }
 
-                if ($installment->first_reminder_sent_at !== null || $installment->last_reminded_at !== null) {
-                    return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null];
+                $isSecondReminder = $lockedRun->idempotency_key === DraftPaymentReminders::secondReminderDraftKey($installment);
+
+                if ($isSecondReminder) {
+                    if ($installment->second_reminder_sent_at !== null) {
+                        return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null, 'isSecondReminder' => true, 'previousLastRemindedAt' => null];
+                    }
+                } elseif ($installment->first_reminder_sent_at !== null || $installment->last_reminded_at !== null) {
+                    return ['claimed' => 0, 'installment' => null, 'siblingIds' => [], 'originalSubject' => null, 'originalBody' => null, 'isSecondReminder' => false, 'previousLastRemindedAt' => null];
                 }
             }
 
@@ -119,7 +130,11 @@ class AutomationDraftController extends Controller
                         ->update(['status' => AutomationRunStatus::Skipped]);
                 }
 
-                $installment->forceFill(['last_reminded_at' => now('UTC')])->save();
+                $previousLastRemindedAt = $installment->last_reminded_at;
+                $now = now('UTC');
+                $installment->forceFill($isSecondReminder
+                    ? ['second_reminder_sent_at' => $now, 'last_reminded_at' => $now]
+                    : ['last_reminded_at' => $now])->save();
             }
 
             return [
@@ -128,6 +143,8 @@ class AutomationDraftController extends Controller
                 'siblingIds' => $siblingIds,
                 'originalSubject' => $originalSubject,
                 'originalBody' => $originalBody,
+                'isSecondReminder' => $isSecondReminder,
+                'previousLastRemindedAt' => $previousLastRemindedAt,
             ];
         }, 3);
 
@@ -161,10 +178,19 @@ class AutomationDraftController extends Controller
                             ->update(['status' => AutomationRunStatus::AwaitingApproval]);
                     }
 
-                    PaymentInstallment::query()
-                        ->whereKey($installment->id)
-                        ->whereNull('first_reminder_sent_at')
-                        ->update(['last_reminded_at' => null]);
+                    if ($claim['isSecondReminder']) {
+                        PaymentInstallment::query()
+                            ->whereKey($installment->id)
+                            ->update([
+                                'second_reminder_sent_at' => null,
+                                'last_reminded_at' => $claim['previousLastRemindedAt'],
+                            ]);
+                    } else {
+                        PaymentInstallment::query()
+                            ->whereKey($installment->id)
+                            ->whereNull('first_reminder_sent_at')
+                            ->update(['last_reminded_at' => null]);
+                    }
                 }, 3);
 
                 report($e);
@@ -175,6 +201,20 @@ class AutomationDraftController extends Controller
             $automationRun->update(['status' => AutomationRunStatus::Failed, 'error' => $e->getMessage()]);
 
             throw $e;
+        }
+
+        if ($installment !== null && $claim['isSecondReminder']) {
+            AuditLogger::record(
+                event: 'payments.reminder.second_sent',
+                actor: auth('staff')->user(),
+                context: [
+                    'number' => $installment->invoice?->number,
+                    'installment' => $installment->public_id,
+                    'contact' => $automationRun->contacts()->first()?->public_id,
+                ],
+                subject: $installment->public_id,
+                projectId: $installment->case()?->id,
+            );
         }
 
         LiveUpdate::publish();
@@ -193,6 +233,11 @@ class AutomationDraftController extends Controller
 
         if ($claimed === 0) {
             WorkflowDraftController::gone();
+        }
+
+        if ($automationRun->anchorable instanceof PaymentInstallment
+            && $automationRun->idempotency_key === DraftPaymentReminders::secondReminderDraftKey($automationRun->anchorable)) {
+            app(DraftPaymentReminders::class)->escalateDiscardedIfDue($automationRun->anchorable);
         }
 
         LiveUpdate::publish();

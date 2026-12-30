@@ -39,9 +39,9 @@ class ThreadController extends Controller
             throw ValidationException::withMessages(['actor' => 'Nachrichten senden braucht einen Zugang mit Mitarbeiter.']);
         }
 
-        abort_if($case->latestThread()->doesntExist(), 404);
+        abort_if($case->threads()->visible()->doesntExist(), 404);
 
-        $thread = $case->activeThread()->first() ?? $case->openThreadForActiveContacts();
+        $thread = $case->visibleActiveThread() ?? $case->openThreadForActiveContacts();
 
         if ($thread === null) {
             throw ValidationException::withMessages(['body' => 'Keine aktiven Empfänger.']);

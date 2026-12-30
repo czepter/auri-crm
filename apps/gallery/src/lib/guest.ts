@@ -72,7 +72,7 @@ export async function requestCode(
     const payload = cleanName !== '' ? { email, name: cleanName } : { email }
     const response = await callApi(
       apiBase,
-      `/api/galleries/${galleryId}/guest`,
+      `/api/galleries/${encodeURIComponent(galleryId)}/guest`,
       requestId,
       {
         method: 'POST',
@@ -105,7 +105,7 @@ export async function confirm(
   try {
     const response = await callApi(
       apiBase,
-      `/api/galleries/${galleryId}/guest/bestaetigung`,
+      `/api/galleries/${encodeURIComponent(galleryId)}/guest/bestaetigung`,
       requestId,
       {
         method: 'POST',

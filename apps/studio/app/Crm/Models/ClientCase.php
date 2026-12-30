@@ -401,6 +401,18 @@ class ClientCase extends Model
         );
     }
 
+    public function visibleActiveThread(): ?Thread
+    {
+        return $this->threads()
+            ->visible()
+            ->whereHas(
+                'participants',
+                fn (Builder $participants) => $participants->whereNotNull('contact_id')->active(),
+            )
+            ->reorder('id', 'desc')
+            ->first();
+    }
+
     /** Starts a fresh conversation for remaining active non-voucher contacts when prior threads only have removed ones. */
     public function openThreadForActiveContacts(): ?Thread
     {

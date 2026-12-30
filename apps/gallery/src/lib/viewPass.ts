@@ -38,7 +38,7 @@ export async function buyPass(
   requestId: string,
   password?: string,
 ): Promise<string | null> {
-  const response = await callApi(apiBase, `/api/galleries/${galleryId}/passwort`, requestId, {
+  const response = await callApi(apiBase, `/api/galleries/${encodeURIComponent(galleryId)}/passwort`, requestId, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(password === undefined ? {} : { password }),

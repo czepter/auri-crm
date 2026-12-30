@@ -355,10 +355,12 @@ const shown = computed(() =>
               <template v-for="invoice in shown" :key="invoice.id">
                 <TableRow>
                   <TableCell tone="name">
-                    <Link class="block" :href="`/rechnungen/${invoice.id}`">{{ invoice.contact ?? invoice.projectName ?? invoice.number }}</Link>
-                    <Link v-if="invoice.projectId && invoice.contact" class="block text-small text-ink-2" :href="`/auftraege/${invoice.projectId}/angebote`">
-                      {{ invoice.projectName }}
-                    </Link>
+                    <div class="flex flex-col items-start">
+                      <Link class="block" :href="`/rechnungen/${invoice.id}`">{{ invoice.contact ?? invoice.projectName ?? invoice.number }}</Link>
+                      <Link v-if="invoice.projectId && invoice.contact" class="block text-small text-ink-2" :href="`/auftraege/${invoice.projectId}/angebote`">
+                        {{ invoice.projectName }}
+                      </Link>
+                    </div>
                   </TableCell>
                   <TableCell class="whitespace-nowrap">
                     <Link class="block max-w-40 truncate text-ink-2" :title="invoice.number" :href="`/rechnungen/${invoice.id}`">{{ invoice.number }}</Link>

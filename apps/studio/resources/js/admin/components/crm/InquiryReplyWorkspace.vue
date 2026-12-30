@@ -38,7 +38,9 @@ const props = defineProps<{
   week: { date: string; what: string; projectId: string }[]
   mailTemplates: App.Documents.Data.MailTemplateData[]
   replyToken: string
+  partialReply?: { token: string; subject: string; body: string } | null
   replyBlocker: string | null
+  replyPartialPending?: boolean
   latestMessageId: string | null
   canManageMessages: boolean
   canManageQuotes: boolean
@@ -123,6 +125,7 @@ const sendDisabled = computed(
 const formErrors = computed(() => form.errors as Record<string, string | undefined>)
 const deliveryError = computed(() => formErrors.value.mail || formErrors.value.recipient || null)
 const staleError = computed(() => formErrors.value.reply || null)
+const isPartialError = computed(() => Boolean(props.replyPartialPending || formErrors.value.reply_partial))
 
 function syncOnline() {
   online.value = navigator.onLine
@@ -167,13 +170,22 @@ function submit(action: 'reply' | 'create_quote' | 'decline') {
   inFlight.value = true
 
   form
-    .transform((data) => ({
-      subject: data.subject,
-      body: data.body,
-      send_token: props.replyToken,
-      expected_latest_message_id: props.latestMessageId,
-      ...(action !== 'reply' ? { then: action } : {}),
-    }))
+    .transform((data) => {
+      const sendToken =
+        props.partialReply &&
+        data.subject === props.partialReply.subject &&
+        data.body === props.partialReply.body
+          ? props.partialReply.token
+          : props.replyToken
+
+      return {
+        subject: data.subject,
+        body: data.body,
+        send_token: sendToken,
+        expected_latest_message_id: props.latestMessageId,
+        ...(action !== 'reply' ? { then: action } : {}),
+      }
+    })
     .post(`/anfragen/${props.lead.id}/antworten`, {
       preserveScroll: true,
       onFinish: () => {
@@ -420,9 +432,9 @@ const summaryLine = computed(() => [props.lead.typeLabel, props.primaryVenue].fi
         </Alert>
 
         <Alert v-if="staleError" variant="danger" role="alert" class="mb-4">
-          <AlertTitle>{{ $t('lead.replyStaleTitle') }}</AlertTitle>
+          <AlertTitle>{{ isPartialError ? $t('lead.replyPartialTitle') : $t('lead.replyStaleTitle') }}</AlertTitle>
           <AlertDescription>{{ staleError }}</AlertDescription>
-          <div class="mt-2">
+          <div v-if="!isPartialError" class="mt-2">
             <Button variant="secondary" size="sm" type="button" @click="reloadState">
               {{ $t('lead.replyReload') }}
             </Button>

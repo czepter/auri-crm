@@ -386,8 +386,12 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageQuotes->value, 'id
     Route::post('/quotes/{quote:public_id}/duplicate', [QuoteActionController::class, 'duplicate'])->name('api.quotes.duplicate');
     Route::delete('/quotes/{quote:public_id}', [QuoteActionController::class, 'destroy'])->name('api.quotes.destroy');
     Route::post('/quotes/{quote:public_id}/mark-sent', [QuoteActionController::class, 'markSent'])->name('api.quotes.mark-sent');
-    Route::post('/quotes/{quote:public_id}/adopt-recipient', [QuoteActionController::class, 'adoptRecipient'])->name('api.quotes.adopt-recipient');
-    Route::post('/quotes/{quote:public_id}/save-as-package', [QuoteActionController::class, 'saveAsPackage'])->name('api.quotes.save-as-package');
+    Route::post('/quotes/{quote:public_id}/adopt-recipient', [QuoteActionController::class, 'adoptRecipient'])
+        ->middleware('scope:'.Capability::ManageContacts->value)
+        ->name('api.quotes.adopt-recipient');
+    Route::post('/quotes/{quote:public_id}/save-as-package', [QuoteActionController::class, 'saveAsPackage'])
+        ->middleware('scope:'.Capability::ManagePackages->value)
+        ->name('api.quotes.save-as-package');
 });
 
 // A quote the previous system issued: recorded under a project, never sent.

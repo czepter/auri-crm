@@ -52,6 +52,7 @@ class InboxController extends Controller
             ->orWhereIn('case_id', ClientCase::query()->visibleTo($user)->select('cases.id'));
 
         $threads = Thread::query()
+            ->visible()
             ->where($visible)
             ->with(['case.primaryShoot', 'latestMessage', 'participants.contact', 'participants.user', 'participants.gaps'])
             ->withExists(['messages as from_mail' => fn ($query) => $query->whereNotNull('contact_id')])
@@ -110,6 +111,7 @@ class InboxController extends Controller
             // reason: the alternative is a conversation nobody at the studio
             // ever finds because no project screen lists it.
             'unfiled' => LiveUpdate::live(Thread::query()
+                ->visible()
                 ->whereNull('case_id')
                 ->with('latestMessage')
                 ->latest()
@@ -134,6 +136,7 @@ class InboxController extends Controller
             // with a client on them. A thread with no contact participant has
             // nobody the mail could have come from.
             'threads' => LiveUpdate::live(Thread::query()
+                ->visible()
                 ->where($visible)
                 ->whereHas('participants', fn ($query) => $query->active()->whereNotNull('contact_id'))
                 ->with('case')
@@ -204,13 +207,16 @@ class InboxController extends Controller
                 ->filter()
                 ->values()
                 ->all(),
-            'messages' => $thread->messages->map(fn ($message) => [
-                'id' => $message->public_id,
-                'who' => $message->contact?->name ?? $message->author?->name ?? '',
-                'own' => $message->contact_id === null,
-                'body' => $message->body,
-                'at' => $message->created_at->toIso8601String(),
-            ])->all(),
+            'messages' => $thread->messages
+                ->reject(fn ($message) => $message->delivery_state === 'sending')
+                ->values()
+                ->map(fn ($message) => [
+                    'id' => $message->public_id,
+                    'who' => $message->contact?->name ?? $message->author?->name ?? '',
+                    'own' => $message->contact_id === null,
+                    'body' => $message->body,
+                    'at' => $message->created_at->toIso8601String(),
+                ])->all(),
         ];
     }
 
@@ -230,6 +236,7 @@ class InboxController extends Controller
     public function close(Request $request, Thread $thread): RedirectResponse
     {
         $this->authorizeThread($thread);
+        abort_if($thread->isUnsentOnly(), 404);
 
         // The undo toast reopens explicitly: a toggle would close a message the client sent in between.
         $reopen = $request->boolean('reopen') || $thread->workState() === 'erledigt';
@@ -245,6 +252,7 @@ class InboxController extends Controller
     public function reply(Request $request, Thread $thread, PostMessage $post): RedirectResponse
     {
         $this->authorizeThread($thread);
+        abort_if($thread->isUnsentOnly(), 404);
 
         $validated = $request->validate([
             'body' => ['required', 'string', 'max:20000'],
@@ -275,6 +283,7 @@ class InboxController extends Controller
 
         $thread = Thread::query()->where('public_id', $validated['thread'])->firstOrFail();
         $this->authorizeThread($thread);
+        abort_if($thread->isUnsentOnly(), 404);
 
         $activeContacts = $thread->participants()
             ->active()
@@ -327,6 +336,7 @@ class InboxController extends Controller
     public function file(Request $request, Thread $thread, AttachThreadToCase $attach): RedirectResponse
     {
         $this->authorizeThread($thread);
+        abort_if($thread->isUnsentOnly(), 404);
 
         $validated = $request->validate(['project' => ['required', 'string']]);
 
