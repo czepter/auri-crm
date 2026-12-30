@@ -71,6 +71,7 @@ class LeadBoardController extends Controller
             'queue' => LiveUpdate::live($leads->queue()),
             'tab' => $tab,
             'tabCounts' => LiveUpdate::live($leads->tabCounts()),
+            'waitingForReplyCount' => LiveUpdate::live($leads->waitingForReplyCount()),
             'rows' => LiveUpdate::live($leads->forTab($tab)),
             'view' => $this->view($request),
             'stageSettings' => LiveUpdate::live($settings()),

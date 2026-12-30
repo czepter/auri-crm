@@ -29,6 +29,7 @@ export type StartOfDayKpis = {
   overdue: number
   pendingQuotes: number
   receivedThisMonth: number
+  creditedThisMonth?: number
   receivedCount: number
   receivedMonth: string
 }
@@ -498,6 +499,9 @@ function complete(task: App.Crm.Data.TaskRowData) {
           >
             <span class="block text-small text-ink-2">{{ $t('dashboard.kpiReceivedIn', { month: kpis.receivedMonth }) }}</span>
             <span class="mt-1 block text-title font-semibold tabular-nums">{{ formatEurosRounded(kpis.receivedThisMonth) }}</span>
+            <span v-if="(kpis.creditedThisMonth ?? 0) > 0" class="mt-1 block text-small text-ink-2 tabular-nums">
+              {{ $t('dashboard.kpiCreditedSub', { amount: formatEurosRounded(kpis.creditedThisMonth!) }) }}
+            </span>
           </Link>
         </section>
 

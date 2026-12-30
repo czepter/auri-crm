@@ -19,12 +19,14 @@ import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 
 type Draft = { taken?: boolean[]; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
 
-const props = defineProps<{ invoice: App.Payments.Data.InvoiceDetailData; creditable: number; draft: Draft | null; studioName: string | null; refundToken?: string }>()
+const props = defineProps<{ invoice: App.Payments.Data.InvoiceDetailData; creditable: number; stripeRefundable?: number; draft: Draft | null; studioName: string | null; refundToken?: string }>()
 
 const row = computed(() => props.invoice.row)
-const taken = ref(props.invoice.items.map((_, index) => props.draft?.taken?.[index] ?? true))
-const amount = computed(() => props.invoice.items.reduce((sum, item, index) => sum + (taken.value[index] ? item.gross : 0), 0))
+const selectable = computed(() => props.invoice.items.length > 1)
+const taken = ref(props.invoice.items.map((_, index) => (props.invoice.items.length === 1 ? true : (props.draft?.taken?.[index] ?? true))))
+const amount = computed(() => props.invoice.items.reduce((sum, item, index) => sum + (!selectable.value || taken.value[index] ? item.gross : 0), 0))
 const over = computed(() => amount.value > props.creditable)
+const cannotSubmit = computed(() => form.processing || amount.value <= 0 || over.value)
 const previewing = ref(false)
 const confirmingSkipStripe = ref(false)
 const form = useForm({
@@ -35,6 +37,11 @@ const form = useForm({
   send: props.draft?.send ?? true,
   without_stripe_refund: false,
 })
+const stripeRefundAmount = computed(() =>
+  props.invoice.hasStripePayment && !form.without_stripe_refund && props.stripeRefundable !== undefined && amount.value > 0 && props.stripeRefundable < amount.value
+    ? props.stripeRefundable
+    : null,
+)
 const payload = computed(() => ({ amount: amount.value, issued_on: form.issued_on || null, reason: form.reason, intro: form.intro, outro: form.outro }))
 
 const errors = computed(() => form.errors as Record<string, string | undefined>)
@@ -72,7 +79,7 @@ function saveDraft() {
           @update:model-value="(value) => (previewing = value === 'preview')"
         />
         <Button type="button" variant="outline" :disabled="form.processing" @click="saveDraft">{{ $t('invoicesCreate.saveDraft') }}</Button>
-        <Button type="submit" form="credit-note" :disabled="form.processing">{{ $t('creditNoteBuilder.submit') }}</Button>
+        <Button type="submit" form="credit-note" :disabled="cannotSubmit">{{ $t('creditNoteBuilder.submit') }}</Button>
       </template>
 
       <Alert v-if="invoice.stripeRefundReviewNeeded" variant="warning" class="mb-4">
@@ -87,7 +94,7 @@ function saveDraft() {
           <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-4">
             <div>
               <div class="text-small text-ink-2">{{ $t('invoiceDetail.recipient') }}</div>
-              <div class="font-semibold">{{ invoice.recipient }}</div>
+              <div class="font-semibold">{{ invoice.recipient ?? '[gelöscht]' }}</div>
               <div class="text-small text-ink-2">{{ $t('creditNoteBuilder.reference', { number: row.number, date: shortDate(`${row.issuedOn}T12:00`) }) }}</div>
             </div>
 
@@ -103,15 +110,15 @@ function saveDraft() {
           <table class="w-full border-collapse text-left">
             <thead>
               <tr class="border-b border-foreground text-small text-ink-2">
-                <th class="w-10 pb-2" />
+                <th v-if="selectable" class="w-10 pb-2" />
                 <th class="pb-2 font-semibold">{{ $t('invoiceDetail.description') }}</th>
                 <th class="pb-2 text-right font-semibold">{{ $t('invoiceDetail.quantity') }}</th>
                 <th class="pb-2 text-right font-semibold">{{ $t('creditNoteBuilder.gross') }}</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top" :class="taken[index] ? '' : 'text-ink-2'">
-                <td class="py-2"><Checkbox v-model="taken[index]" :aria-label="item.title" /></td>
+              <tr v-for="(item, index) in invoice.items" :key="index" class="border-b border-border align-top" :class="!selectable || taken[index] ? '' : 'text-ink-2'">
+                <td v-if="selectable" class="py-2"><Checkbox v-model="taken[index]" :aria-label="item.title" /></td>
                 <td class="py-2">
                   {{ item.title }}
                   <span v-if="item.description" class="block text-small text-ink-2">{{ item.description }}</span>
@@ -121,6 +128,7 @@ function saveDraft() {
               </tr>
             </tbody>
           </table>
+          <p class="m-0 text-small text-ink-2">{{ $t('creditNoteBuilder.wholePositionsOnly') }}</p>
 
           <div class="flex items-start gap-8 max-[640px]:flex-col max-[640px]:gap-4">
             <Field class="min-w-0 flex-1 max-[640px]:w-full" :label="$t('quotes.outro')">
@@ -132,6 +140,7 @@ function saveDraft() {
             </div>
           </div>
           <p v-if="over" class="m-0 text-right text-small text-destructive">{{ $t('creditNoteBuilder.exceeds', { amount: formatEuros(creditable) }) }}</p>
+          <p v-if="stripeRefundAmount !== null" class="m-0 text-right text-small text-ink-2 tabular-nums">{{ $t('creditNoteBuilder.stripeRefundCap', { amount: formatEuros(stripeRefundAmount) }) }}</p>
 
           <Field :label="$t('creditNoteBuilder.reason')" :error="errors.reason ?? errors.amount">
             <Textarea v-model="form.reason" rows="3" maxlength="1000" required />

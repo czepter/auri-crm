@@ -168,6 +168,7 @@ class LeadCaseController extends Controller
                     : $lead->capturedViaLabel(),
                 'capturedAt' => $lead->captured_at->toIso8601String(),
                 'waitingDays' => (int) $lead->stage_entered_at->startOfDay()->diffInDays(now()->startOfDay()),
+                'waitingForReply' => $this->leads->needsStudioReply($lead),
                 'lostReason' => $case->close_reason,
                 'outcomeLabel' => $case->closeLabel(),
             ]),

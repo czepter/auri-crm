@@ -27,7 +27,7 @@ class OpenLeads
 {
     public const TABS = ['du_bist_dran', 'kunde_ist_dran', 'gebucht', 'alle'];
 
-    private const GROUPS = ['unbeantwortet', 'angebot', 'angenommen'];
+    private const GROUPS = ['unbeantwortet', 'wartet', 'angebot', 'angenommen'];
 
     /** @var Collection<int, Lead>|null */
     private ?Collection $leads = null;
@@ -74,8 +74,8 @@ class OpenLeads
     /** @return array{du_bist_dran: int, kunde_ist_dran: int, gebucht: int, alle: int} */
     public function tabCounts(): array
     {
-        $action = $this->leads()->filter(fn (Lead $lead) => in_array($this->group($lead->stage), ['unbeantwortet', 'angenommen'], true))->count();
-        $waiting = $this->leads()->filter(fn (Lead $lead) => $this->group($lead->stage) === 'angebot')->count();
+        $action = $this->leads()->filter(fn (Lead $lead) => in_array($this->group($lead), ['unbeantwortet', 'angenommen'], true))->count();
+        $waiting = $this->leads()->filter(fn (Lead $lead) => in_array($this->group($lead), ['wartet', 'angebot'], true))->count();
         $booked = $this->booked()->count();
 
         return [
@@ -86,6 +86,11 @@ class OpenLeads
         ];
     }
 
+    public function waitingForReplyCount(): int
+    {
+        return $this->leads()->filter(fn (Lead $lead) => $this->needsStudioReply($lead))->count();
+    }
+
     /** @return list<LeadCardData> */
     public function forTab(string $tab): array
     {
@@ -94,10 +99,10 @@ class OpenLeads
             ->keyBy(fn (LeadCardData $card) => $card->id);
 
         $selected = match ($tab) {
-            'kunde_ist_dran' => $this->leads()->filter(fn (Lead $lead) => $this->group($lead->stage) === 'angebot'),
+            'kunde_ist_dran' => $this->leads()->filter(fn (Lead $lead) => in_array($this->group($lead), ['wartet', 'angebot'], true)),
             'gebucht' => $this->booked(),
             'alle' => $this->leads()->concat($this->booked()),
-            default => $this->leads()->filter(fn (Lead $lead) => in_array($this->group($lead->stage), ['unbeantwortet', 'angenommen'], true)),
+            default => $this->leads()->filter(fn (Lead $lead) => in_array($this->group($lead), ['unbeantwortet', 'angenommen'], true)),
         };
 
         return $this->sortByWaitingTime($selected)
@@ -124,8 +129,8 @@ class OpenLeads
     {
         return match (true) {
             $lead->case->primaryShoot?->date === null => 'date',
-            $this->group($lead->stage) === 'angenommen' => 'book',
-            $this->group($lead->stage) === 'angebot' => 'followUp',
+            $this->group($lead) === 'angenommen' => 'book',
+            $this->group($lead) === 'angebot' => 'followUp',
             $lead->case->currentQuote?->status->value === 'draft' => 'sendQuote',
             default => 'reply',
         };
@@ -149,7 +154,7 @@ class OpenLeads
         return collect(self::GROUPS)->map(fn (string $key) => [
             'key' => $key,
             'rows' => $this->sortByWaitingTime(
-                $this->leads()->filter(fn (Lead $lead) => $this->group($lead->stage) === $key)
+                $this->leads()->filter(fn (Lead $lead) => $this->group($lead) === $key)
             )
                 ->map($row)
                 ->values()
@@ -158,27 +163,59 @@ class OpenLeads
     }
 
     /**
-     * Which of the three the stage falls in, read off the anchors rather than
-     * a list of stage keys: a studio that inserts "Vorgespräch" before the
-     * offer has added an unanswered inquiry, and nothing here should need
-     * telling. A stage before the offer anchor is unanswered, one at or past
-     * acceptance is accepted, the span between them is the offer.
+     * Whether the studio owes a reply on this open inquiry: never once an
+     * offer is out or accepted; otherwise read off the latest visible message
+     * when one exists, or the Entry stage anchor when no message exists yet.
      */
-    private function group(?Stage $stage): string
+    public function needsStudioReply(Lead $lead): bool
     {
-        // An inquiry no stage claims is still one the badge counts.
-        if ($stage === null) {
-            return 'unbeantwortet';
+        $stage = $lead->stage;
+
+        if ($stage !== null) {
+            $sent = $this->stages->anchored(StagePipeline::Lead, StageAnchor::QuoteSent)?->sort_order;
+            $accepted = $this->stages->anchored(StagePipeline::Lead, StageAnchor::QuoteAccepted)?->sort_order;
+
+            if (($accepted !== null && $stage->sort_order >= $accepted)
+                || ($sent !== null && $stage->sort_order >= $sent)) {
+                return false;
+            }
         }
 
-        $sent = $this->stages->anchored(StagePipeline::Lead, StageAnchor::QuoteSent)?->sort_order;
-        $accepted = $this->stages->anchored(StagePipeline::Lead, StageAnchor::QuoteAccepted)?->sort_order;
+        $thread = $lead->case->relationLoaded('threads')
+            ? $lead->case->threads->first()
+            : $lead->case->visibleActiveThread();
 
-        return match (true) {
-            $accepted !== null && $stage->sort_order >= $accepted => 'angenommen',
-            $sent !== null && $stage->sort_order >= $sent => 'angebot',
-            default => 'unbeantwortet',
-        };
+        if ($thread !== null) {
+            $latest = $thread->relationLoaded('latestMessage')
+                ? $thread->latestMessage
+                : $thread->latestMessage()->first();
+
+            if ($latest !== null) {
+                return $latest->contact_id !== null;
+            }
+        }
+
+        return $stage === null || $stage->anchor === StageAnchor::Entry;
+    }
+
+    private function group(Lead $lead): string
+    {
+        $stage = $lead->stage;
+
+        if ($stage !== null) {
+            $sent = $this->stages->anchored(StagePipeline::Lead, StageAnchor::QuoteSent)?->sort_order;
+            $accepted = $this->stages->anchored(StagePipeline::Lead, StageAnchor::QuoteAccepted)?->sort_order;
+
+            if ($accepted !== null && $stage->sort_order >= $accepted) {
+                return 'angenommen';
+            }
+
+            if ($sent !== null && $stage->sort_order >= $sent) {
+                return 'angebot';
+            }
+        }
+
+        return $this->needsStudioReply($lead) ? 'unbeantwortet' : 'wartet';
     }
 
     /** @return Collection<int, Lead> */
@@ -190,7 +227,13 @@ class OpenLeads
             ->open()
             ->unbooked()
             ->when($viewer !== null, fn ($q) => $q->whereHas('case', fn ($case) => $case->visibleTo($viewer)))
-            ->with(['case.contacts', 'case.shoots', 'case.primaryShoot', 'case.currentQuote'])
+            ->with([
+                'case.contacts',
+                'case.shoots',
+                'case.primaryShoot',
+                'case.currentQuote',
+                'case.threads' => fn ($q) => $q->visible()->orderBy('id')->with('latestMessage'),
+            ])
             ->orderBy('stage_entered_at')
             ->orderBy('captured_at')
             ->orderBy('id')

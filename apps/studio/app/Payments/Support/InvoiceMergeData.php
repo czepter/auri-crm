@@ -59,10 +59,56 @@ class InvoiceMergeData implements MergeDataProvider
 
         return [
             ...app(DocumentMergeData::class)->forCase($case),
-            'contact' => CaseMergeData::contact($invoice->contact ?? $case?->primaryContact()),
+            'contact' => $this->resolveRecipient($invoice, $case, $creditNote !== null),
             'invoice' => $this->invoice($invoice, $case),
             'creditNote' => $this->creditNote($creditNote, $case),
         ];
+    }
+
+    /**
+     * Recipient frozen on the issued original invoice, if any. Never falls
+     * back to another contact; returns null when nothing usable is stored.
+     *
+     * @return array<string, string>|null
+     */
+    public static function storedRecipient(Invoice $invoice): ?array
+    {
+        if ($invoice->pdf_path === null) {
+            return null;
+        }
+
+        $stored = MergeDataSnapshot::stored($invoice->pdf_path);
+        $contact = is_array($stored['contact'] ?? null) ? $stored['contact'] : null;
+        $name = is_string($contact['name'] ?? null) ? trim($contact['name']) : '';
+
+        if ($name === '' || $name === '[gelöscht]') {
+            return null;
+        }
+
+        return $contact;
+    }
+
+    /** @return array<string, string> */
+    private function resolveRecipient(Invoice $invoice, ?ClientCase $case, bool $forCreditNote): array
+    {
+        $stored = self::storedRecipient($invoice);
+
+        if ($stored !== null) {
+            return $stored;
+        }
+
+        if ($invoice->contact !== null) {
+            return CaseMergeData::contact($invoice->contact);
+        }
+
+        if ($forCreditNote) {
+            return [
+                ...CaseMergeData::contact(null),
+                'name' => '[gelöscht]',
+            ];
+        }
+
+        return CaseMergeData::contact($case?->primaryContact());
     }
 
     /**

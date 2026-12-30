@@ -100,4 +100,70 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
 
     app.unmount()
   })
+
+  it('T-F5: hides position checkbox on single-position invoices and disables submit when over creditable', async () => {
+    const base = meta.args!.invoice!
+    const singleItemInvoice = {
+      ...base,
+      hasStripePayment: false,
+      items: [base.items[0]],
+    }
+
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: singleItemInvoice,
+        creditable: 20_000,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-cn-tf5-1',
+      }),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    expect(root.querySelectorAll('table button[role="checkbox"]').length).toBe(0)
+    expect(root.textContent).toContain('ganze Positionen')
+    const submitBtn = root.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    expect(submitBtn.disabled).toBe(true)
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+  })
+
+  it('T-F5: shows whole-position selection, disables submit at zero, and shows Stripe refund cap on mixed payments', async () => {
+    const base = meta.args!.invoice!
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: true },
+        creditable: 68_500,
+        stripeRefundable: 25_000,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-cn-tf5-2',
+      }),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    expect(root.querySelectorAll('table button[role="checkbox"]').length).toBe(base.items.length)
+    expect(root.textContent).toContain('Stripe erstattet')
+    expect(root.textContent).toContain('250,00')
+
+    for (const cb of root.querySelectorAll<HTMLButtonElement>('table button[role="checkbox"]')) {
+      cb.click()
+    }
+    await settle()
+    expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+  })
 })

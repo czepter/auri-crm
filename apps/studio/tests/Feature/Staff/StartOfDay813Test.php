@@ -87,6 +87,7 @@ it('813-G1: calculates receivedThisMonth including partial payments and minus cr
     $props = $this->actingAs($admin, 'staff')->get('/')->assertOk()->viewData('page')['props'];
 
     expect($props['kpis']['receivedThisMonth'])->toBe(125_000)
+        ->and($props['kpis']['creditedThisMonth'])->toBe(15_000)
         ->and($props['kpis']['receivedCount'])->toBe(2);
 });
 

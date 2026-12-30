@@ -822,9 +822,17 @@ class InvoiceController extends Controller
             ? $oldToken
             : null;
 
+        $detail = InvoiceDetailData::fromModel($invoice);
+        $stripeRefundable = (int) $invoice->installments
+            ->filter(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled())
+            ->sum(fn (PaymentInstallment $row) => $row->stripeCheckoutSettlements
+                ->where('applied', true)
+                ->sum(fn ($settlement) => max(0, (int) ($settlement->amount ?? $row->paid_amount) - (int) $settlement->refunded_amount)));
+
         return Inertia::render('Invoices/CreditNote', [
-            'invoice' => InvoiceDetailData::fromModel($invoice),
+            'invoice' => $detail,
             'creditable' => $creditable,
+            'stripeRefundable' => min($creditable, $stripeRefundable),
             'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
             'studioName' => StudioSettings::current()->display_name,
             'refundToken' => $pendingAttempt?->request_token

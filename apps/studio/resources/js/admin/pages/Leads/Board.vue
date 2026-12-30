@@ -63,6 +63,7 @@ const props = withDefaults(
         queue: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[];
         tab?: string;
         tabCounts?: Record<TabKey, number>;
+        waitingForReplyCount?: number;
         rows?: Card[];
         view: string;
         stageSettings: Omit<
@@ -202,15 +203,17 @@ const totalAll = computed(
     () => props.tabCounts.alle || props.groups.flatMap((group) => group.rows).length,
 );
 
-const waitingCount = computed(() => props.tabCounts.du_bist_dran);
+const waitingRows = computed(
+    () => props.groups.find((group) => group.key === "unbeantwortet")?.rows ?? [],
+);
+
+const waitingCount = computed(
+    () => props.waitingForReplyCount ?? waitingRows.value.length,
+);
 
 const oldestWaitingDays = computed(() => {
-    const actionRows = props.groups
-        .filter((group) => group.key === "unbeantwortet" || group.key === "angenommen")
-        .flatMap((group) => group.rows);
-    const pool = actionRows.length ? actionRows : props.rows;
-    if (!pool.length) return null;
-    return Math.max(...pool.map((row) => row.daysInStage));
+    if (!waitingRows.value.length) return null;
+    return Math.max(...waitingRows.value.map((row) => row.daysInStage));
 });
 
 const headline = computed(() =>

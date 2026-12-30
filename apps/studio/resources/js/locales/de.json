@@ -181,7 +181,7 @@
     "colValue": "Wert",
     "colLast": "Zuletzt",
     "shootCount": "1 Shooting | {count} Shootings",
-    "waitingHeading": "1 Anfrage wartet auf deine Antwort | {count} Anfragen warten auf deine Antwort",
+    "waitingHeading": "1 Anfrage wartet auf Antwort | {count} Anfragen warten auf Antwort",
     "oldestWaitingToday": "Die älteste seit heute",
     "oldestWaiting": "Die älteste seit 1 Tag | Die älteste seit {count} Tagen",
     "tabAction": "Du bist dran",
@@ -198,7 +198,7 @@
     "availabilityOpen": "Noch offen",
     "availabilityFree": "Frei",
     "availabilityBooked": "Termin belegt",
-    "availabilityDoubled": "Datum doppelt belegt",
+    "availabilityDoubled": "Weitere Anfrage",
     "tabEmpty": "Keine Anfragen in diesem Bereich"
   },
   "contacts": {
@@ -900,7 +900,9 @@
     "withoutStripeRefundWarning": "Der Kunde bekommt über Auri kein Geld zurück",
     "withoutStripeRefundConfirmTitle": "Ohne Stripe-Erstattung erstellen?",
     "withoutStripeRefundConfirmAction": "Ohne Stripe-Erstattung erstellen",
-    "exceeds": "Höchstens {amount}"
+    "wholePositionsOnly": "Nur ganze Positionen",
+    "stripeRefundCap": "Stripe erstattet {amount}",
+    "exceeds": "Höchstens {amount} — nur ganze Positionen"
   },
   "invoiceDetail": {
     "title": "Rechnung {number}",
@@ -1325,6 +1327,7 @@
     "kpiOverdue": "davon überfällig",
     "kpiPendingQuotes": "Angebote unentschieden",
     "kpiReceivedIn": "Eingegangen im {month}",
+    "kpiCreditedSub": "abzgl. {amount} Gutschriften",
     "yourDay": "Dein Tag",
     "allDay": "ganztägig",
     "noShootToday": "Kein Termin heute",
@@ -3288,7 +3291,8 @@
   "lead": {
     "info": "Info",
     "group": {
-      "unbeantwortet": "Unbeantwortet",
+      "unbeantwortet": "Wartet auf Antwort",
+      "wartet": "Wartet auf Kunden",
       "angebot": "Angebot draußen",
       "angenommen": "Angenommen"
     },
@@ -3315,6 +3319,7 @@
     "week": "Woche um den Termin",
     "weekFree": "Nichts anderes an dem Tag",
     "conflicts": "Belegt",
+    "competingConflicts": "Weitere Anfrage",
     "edit": "Bearbeiten",
     "notePlaceholder": "Notiz",
     "addNote": "Notiz sichern",

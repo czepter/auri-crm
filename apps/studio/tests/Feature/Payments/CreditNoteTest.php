@@ -1,15 +1,25 @@
 <?php
 
+use App\Crm\Enums\CaseContactRole;
+use App\Crm\Models\Contact;
 use App\Enums\StaffRole;
 use App\Models\StudioSettings;
 use App\Numbering\Enums\DocumentType;
 use App\Numbering\Models\NumberCounter;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Jobs\RenderCreditNoteJob;
+use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Notifications\CreditNoteSent;
+use App\Payments\Support\MergeDataSnapshot;
+use App\Privacy\Actions\EraseContactDsgvo;
+use App\Quotes\Enums\DiscountType;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\GotenbergClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -254,4 +264,117 @@ it('T-F4: redirects to the invoice detail page after issuing a full credit note 
     $this->actingAs($admin, 'staff')
         ->get("/rechnungen/{$invoice->public_id}")
         ->assertOk();
+});
+
+it('T-F5: computes discounted position grosses summing exactly to invoice gross and exposes stripeRefundable on mixed payments', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'Rabatt Kunde', 'email' => 'rabatt@example.test']);
+
+    $invoice = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900],
+            ['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 1900],
+        ],
+        dueOn: '2026-12-31',
+        attributes: [
+            'discount_type' => DiscountType::Percentage->value,
+            'discount_value' => 1000,
+        ],
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+
+    // Net 150.000 - 10% = 135.000; + 19% VAT = 160.650 ct (not 178.500 ct).
+    expect($invoice->amount())->toBe(160_650);
+
+    $installment = $invoice->installments()->sole();
+    app(MarkInstallmentPaid::class)($installment, SettledVia::Transfer, '2026-12-20', null);
+    StripeCheckoutSettlement::query()->forceCreate([
+        'payment_installment_id' => $installment->id,
+        'session_id' => 'cs_live_mixed_tf5',
+        'payment_intent_id' => 'pi_live_mixed_tf5',
+        'amount' => 40_000,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+
+    $props = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $itemGrosses = array_column($props['invoice']['items'], 'gross');
+    expect(array_sum($itemGrosses))->toBe(160_650)
+        ->and($itemGrosses)->toBe([107_100, 53_550])
+        ->and($props['creditable'])->toBe(160_650)
+        ->and($props['stripeRefundable'])->toBe(40_000);
+});
+
+it('T-F10: preserves the original invoice snapshot recipient on new credit notes after DSGVO erasure without rewriting to a new primary contact', function () {
+    Storage::fake('documents');
+    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 doc-bytes');
+
+    $admin = staffMember(StaffRole::Admin);
+    $installment = creditableInstallment();
+    $invoice = $installment->invoice->fresh(['contact', 'case']);
+    $original = $invoice->contact;
+    $original->forceFill([
+        'name' => 'Max Original',
+        'street' => 'Alte Straße 1',
+        'postcode' => '10115',
+        'city' => 'Berlin',
+    ])->save();
+
+    RenderInvoiceJob::dispatchSync($invoice->fresh());
+    $invoice->refresh();
+    expect(MergeDataSnapshot::stored($invoice->pdf_path)['contact']['name'] ?? null)->toBe('Max Original');
+
+    // DSGVO-erase original contact, detach erased pivot, and attach a new primary contact to the project.
+    app(EraseContactDsgvo::class)($original->fresh(), $admin);
+    $invoice->case->contacts()->detach($original->id);
+    $newPrimary = Contact::factory()->create(['name' => 'Elena Neu', 'email' => 'elena@example.test']);
+    $invoice->case->attachContact($newPrimary, CaseContactRole::Primary);
+
+    // 1. UI form, preview, and newly issued credit note all preserve Max Original (never Elena Neu, never [gelöscht]).
+    $formProps = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($formProps['invoice']['recipient'])->toBe('Max Original');
+
+    $previewHtml = $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/gutschrift/vorschau", [
+            'amount' => 10_000,
+            'reason' => 'Kulanz',
+            'format' => 'pdf',
+        ])
+        ->assertOk()
+        ->getContent();
+    expect($previewHtml)->toContain('Max Original')
+        ->and($previewHtml)->toContain('Alte Straße 1')
+        ->and($previewHtml)->not->toContain('Elena Neu')
+        ->and($previewHtml)->not->toContain('[gelöscht]');
+
+    $note = app(IssueCreditNote::class)($invoice->fresh(), 10_000, 'Kulanz', $admin);
+    RenderCreditNoteJob::dispatchSync($note->fresh());
+    $note->refresh();
+    $noteSnapshot = MergeDataSnapshot::stored($note->pdf_path);
+    expect($noteSnapshot['contact']['name'] ?? null)->toBe('Max Original')
+        ->and($noteSnapshot['contact']['street'] ?? null)->toBe('Alte Straße 1');
+
+    // 2. Where NO recipient is stored anywhere (invoice without snapshot and erased contact), credit note uses [gelöscht] and never rewrites to Elena Neu.
+    $noSnapshotInstallment = creditableInstallment();
+    $noSnapInvoice = $noSnapshotInstallment->invoice->fresh(['contact', 'case']);
+    $erasedNoSnap = $noSnapInvoice->contact;
+    app(EraseContactDsgvo::class)($erasedNoSnap->fresh(), $admin);
+    $noSnapInvoice->case->contacts()->detach($erasedNoSnap->id);
+    $replacement = Contact::factory()->create(['name' => 'Zweiter Kontakt', 'email' => 'zweiter@example.test']);
+    $noSnapInvoice->case->attachContact($replacement, CaseContactRole::Primary);
+    $noSnapInvoice->forceFill(['contact_id' => null, 'pdf_path' => null])->save();
+
+    $noSnapNote = app(IssueCreditNote::class)($noSnapInvoice->fresh(), 5_000, 'Ohne Snapshot', $admin);
+    $noSnapHtml = app(RenderInvoicePdf::class)->forCreditNote($noSnapNote->fresh(['invoice.case', 'invoice.contact']));
+    expect($noSnapHtml)->toContain('[gelöscht]')
+        ->and($noSnapHtml)->not->toContain('Zweiter Kontakt');
 });

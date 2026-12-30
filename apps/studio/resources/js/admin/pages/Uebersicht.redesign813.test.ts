@@ -384,4 +384,35 @@ describe('AURIC-813 Start in den Tag (Boards 30, 32, 33, 34, 35)', () => {
 
     app.unmount()
   })
+
+  it('T-F13f: shows net receivedThisMonth with credit notes subline only when creditedThisMonth > 0', async () => {
+    const { root, app } = mountPage({
+      today: '2026-12-28',
+      hour: 9,
+      firstName: 'Christian',
+      state: 'no_shoot',
+      kpis: {
+        open: 0,
+        overdue: 0,
+        pendingQuotes: 0,
+        receivedThisMonth: 125_000,
+        creditedThisMonth: 15_000,
+        receivedCount: 2,
+        receivedMonth: 'Dezember',
+      },
+      day: { todayShoots: [], nextShoot: null, laterWork: [] },
+      todoItems: [],
+      sinceYesterday: [],
+      thisWeek: [],
+      emptyPipeline: null,
+    })
+    await settle()
+
+    const kpiStrip = root.querySelector('[data-slot="kpi-strip"]')!
+    expect(kpiStrip.textContent).toContain('1.250')
+    expect(kpiStrip.textContent).toContain('abzgl. 150')
+    expect(kpiStrip.textContent).toContain('Gutschriften')
+
+    app.unmount()
+  })
 })

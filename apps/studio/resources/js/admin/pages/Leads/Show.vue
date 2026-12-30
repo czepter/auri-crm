@@ -5,6 +5,7 @@ import { completeTask } from "@/admin/lib/undoable";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import AdminLayout from "@/admin/layouts/AdminLayout.vue";
 import Card from "@/ui/page/Card.vue";
+import Chip from "@/ui/page/Chip.vue";
 import ContactTypeahead from "@/admin/components/crm/ContactTypeahead.vue";
 import InquiryReplyWorkspace from "@/admin/components/crm/InquiryReplyWorkspace.vue";
 import LeadQueue from "@/admin/components/crm/LeadQueue.vue";
@@ -42,7 +43,7 @@ import { ROLE_SUGGESTIONS, roleLabel, roleValue } from "@/admin/lib/roles";
 import { dayWithWeekday as day, daysUntil } from "@/admin/lib/dates";
 import { bandMetrics, isBare } from "@/admin/lib/projectOverview";
 import { dayAndMonth } from "@/admin/lib/shoots";
-import { waitingHeadline } from "@/admin/lib/inquiryReply";
+import { classifyDateConflicts, waitingHeadline } from "@/admin/lib/inquiryReply";
 
 const props = withDefaults(defineProps<{
     queue: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[];
@@ -62,6 +63,7 @@ const props = withDefaults(defineProps<{
         capturedVia: string | null;
         capturedAt: string;
         waitingDays?: number;
+        waitingForReply?: boolean;
         lostReason: string | null;
         outcomeLabel: string | null;
     };
@@ -391,8 +393,9 @@ const waitingDays = computed(() => {
     }
     return 0;
 });
+const waitingForReply = computed(() => Boolean(props.lead.waitingForReply));
 const detailHeadline = computed(() =>
-    props.lead.outcomeLabel
+    props.lead.outcomeLabel || !waitingForReply.value
         ? props.header.name
         : waitingHeadline(props.header.names || props.header.name, waitingDays.value, props.people.length),
 );
@@ -479,7 +482,13 @@ const tiles = computed(() => [
 
 const weekHint = (shoot: App.Crm.Data.ShootData) => {
     if (!shoot.isPrimary || !shoot.date) return null;
-    if (props.conflicts.length) return { warn: true, text: `${t("lead.conflicts")}: ${props.conflicts.map((c) => c.label ?? c.projectName).join(", ")}` };
+    const check = classifyDateConflicts(shoot.date, props.conflicts);
+    if (check.blocking.length) {
+        return { warn: true, text: `${t("lead.conflicts")}: ${check.blocking.map((c) => c.label ?? c.projectName).join(", ")}` };
+    }
+    if (check.competing.length) {
+        return { warn: true, text: `${t("lead.competingConflicts")}: ${check.competing.map((c) => c.label ?? c.projectName).join(", ")}` };
+    }
 
     return { warn: false, text: props.week.length ? t("lead.weekCount", props.week.length) : t("lead.weekClear") };
 };
@@ -493,9 +502,14 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
             </template>
 
             <template #title>
-                <h1 class="m-0 text-heading font-semibold text-foreground max-[640px]:text-title">
-                    {{ detailHeadline }}
-                </h1>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="m-0 text-heading font-semibold text-foreground max-[640px]:text-title">
+                        {{ detailHeadline }}
+                    </h1>
+                    <Chip v-if="waitingForReply && !lead.outcomeLabel" tone="warn">
+                        {{ $t("lead.group.unbeantwortet") }}
+                    </Chip>
+                </div>
             </template>
 
             <template #actions>

@@ -8,6 +8,8 @@ use App\Crm\Models\Contact;
 use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
+use App\Engagement\Models\Message;
+use App\Engagement\Models\Thread;
 use App\Enums\StaffRole;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -44,7 +46,7 @@ function seededLead(string $name, LeadStage $stage, int $daysAgo, ?string $shoot
 it('sorts inquiries by waiting time descending (oldest stage_entered_at first), not by shoot date', function () {
     $newest = seededLead('Nina Sturm', LeadStage::New, daysAgo: 1, shootDate: '2027-01-10');
     $oldest = seededLead('Charlotte & Paul', LeadStage::New, daysAgo: 10, shootDate: '2027-09-20');
-    $middle = seededLead('Jasmin & Kolja', LeadStage::Contacted, daysAgo: 4, shootDate: null);
+    $middle = seededLead('Jasmin & Kolja', LeadStage::New, daysAgo: 4, shootDate: null);
 
     $props = $this->actingAs($this->staff, 'staff')
         ->get('/anfragen')
@@ -75,8 +77,8 @@ it('filters by tab (du_bist_dran, kunde_ist_dran, gebucht, alle), returns exact 
     DB::table('cases')->where('id', $foreign->case_id)->update(['tenant_id' => '00000000-0000-4000-8000-00000000dead']);
 
     $expectedCounts = [
-        'du_bist_dran' => 3,
-        'kunde_ist_dran' => 1,
+        'du_bist_dran' => 2,
+        'kunde_ist_dran' => 2,
         'gebucht' => 1,
         'alle' => 5,
     ];
@@ -84,15 +86,18 @@ it('filters by tab (du_bist_dran, kunde_ist_dran, gebucht, alle), returns exact 
     $action = $this->actingAs($this->staff, 'staff')->get('/anfragen?stand=du_bist_dran')->assertOk()->viewData('page')['props'];
     expect($action['tab'])->toBe('du_bist_dran')
         ->and($action['tabCounts'])->toBe($expectedCounts)
+        ->and($action['waitingForReplyCount'])->toBe(1)
         ->and(collect($action['rows'])->pluck('id')->all())->toBe([
             $newLead->case->public_id,
             $acceptedLead->case->public_id,
-            $contactedLead->case->public_id,
         ]);
 
     $waiting = $this->actingAs($this->staff, 'staff')->get('/anfragen?stand=kunde_ist_dran')->assertOk()->viewData('page')['props'];
     expect($waiting['tab'])->toBe('kunde_ist_dran')
-        ->and(collect($waiting['rows'])->pluck('id')->all())->toBe([$quoteSentLead->case->public_id]);
+        ->and(collect($waiting['rows'])->pluck('id')->all())->toBe([
+            $quoteSentLead->case->public_id,
+            $contactedLead->case->public_id,
+        ]);
 
     $booked = $this->actingAs($this->staff, 'staff')->get('/anfragen?stand=gebucht')->assertOk()->viewData('page')['props'];
     expect($booked['tab'])->toBe('gebucht')
@@ -150,4 +155,85 @@ it('N-2: scopes booked projects and open leads on /anfragen to visibleTo for Con
     expect(collect($allProps['rows'])->pluck('id')->all())
         ->toContain($crewedBooked->case->public_id, $crewedOpenLead->case->public_id)
         ->not->toContain($otherBooked->case->public_id, $otherOpenLead->case->public_id);
+});
+
+it('T-F11: counts only studio-owes-reply inquiries as Wartet auf Antwort across KPI, list tabs, queue groups, and detail', function () {
+    // 1. Fresh unanswered lead -> studio owes reply.
+    $newLead = seededLead('Neu Offen', LeadStage::New, daysAgo: 5, shootDate: '2027-06-10');
+
+    // 2. Contacted lead (studio replied, waiting on client) -> does NOT wait for studio reply.
+    $answeredLead = seededLead('Schon Beantwortet', LeadStage::Contacted, daysAgo: 4, shootDate: '2027-06-11');
+    $answeredThread = Thread::create(['case_id' => $answeredLead->case_id, 'subject' => 'Anfrage']);
+    Message::forceCreate([
+        'thread_id' => $answeredThread->id,
+        'author_id' => $this->staff->id,
+        'contact_id' => null,
+        'body' => 'Hallo, der Termin ist frei.',
+        'delivery_state' => 'sent',
+    ]);
+
+    // 3. Contacted lead where client wrote back -> studio owes reply again.
+    $clientRepliedLead = seededLead('Kunde Schrieb Nach', LeadStage::Contacted, daysAgo: 3, shootDate: '2027-06-12');
+    $repliedThread = Thread::create(['case_id' => $clientRepliedLead->case_id, 'subject' => 'Anfrage']);
+    Message::forceCreate([
+        'thread_id' => $repliedThread->id,
+        'author_id' => $this->staff->id,
+        'contact_id' => null,
+        'body' => 'Erste Antwort',
+        'delivery_state' => 'sent',
+        'created_at' => now()->subHours(4),
+    ]);
+    Message::forceCreate([
+        'thread_id' => $repliedThread->id,
+        'author_id' => null,
+        'contact_id' => $clientRepliedLead->case->contacts()->first()->id,
+        'body' => 'Danke, wie sind die Preise?',
+        'created_at' => now()->subHours(1),
+    ]);
+
+    // 4. QuoteSent (waiting on client) and QuoteAccepted (studio books, not reply).
+    $quoteSentLead = seededLead('Angebot Raus', LeadStage::QuoteSent, daysAgo: 6, shootDate: '2027-06-13');
+    $acceptedLead = seededLead('Angebot Angenommen', LeadStage::QuoteAccepted, daysAgo: 2, shootDate: '2027-06-14');
+
+    $props = $this->actingAs($this->staff, 'staff')
+        ->get('/anfragen?stand=du_bist_dran')
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['waitingForReplyCount'])->toBe(2)
+        ->and($props['tabCounts'])->toBe([
+            'du_bist_dran' => 3, // new + clientReplied + accepted
+            'kunde_ist_dran' => 2, // answered + quoteSent
+            'gebucht' => 0,
+            'alle' => 5,
+        ])
+        ->and(collect($props['groups'])->firstWhere('key', 'unbeantwortet')['rows'])->toHaveCount(2)
+        ->and(collect($props['groups'])->firstWhere('key', 'wartet')['rows'])->toHaveCount(1)
+        ->and(collect(collect($props['queue'])->firstWhere('key', 'unbeantwortet')['rows'])->pluck('id')->all())
+        ->toBe([$newLead->case->public_id, $clientRepliedLead->case->public_id]);
+
+    $waitingTab = $this->actingAs($this->staff, 'staff')
+        ->get('/anfragen?stand=kunde_ist_dran')
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect(collect($waitingTab['rows'])->pluck('id')->all())
+        ->toBe([$quoteSentLead->case->public_id, $answeredLead->case->public_id]);
+
+    // Detail agrees on waitingForReply
+    $newDetail = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$newLead->case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $answeredDetail = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$answeredLead->case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $acceptedDetail = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$acceptedLead->case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($newDetail['lead']['waitingForReply'])->toBeTrue()
+        ->and($answeredDetail['lead']['waitingForReply'])->toBeFalse()
+        ->and($acceptedDetail['lead']['waitingForReply'])->toBeFalse();
 });

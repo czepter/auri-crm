@@ -8,6 +8,7 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Carbon\CarbonImmutable;
@@ -82,21 +83,21 @@ class InvoiceDetailData extends Data
             ->sortBy(fn (PaymentInstallment $row) => [$row->sort_order, $row->due_on?->format('Y-m-d') ?? '', $row->id])
             ->values();
 
+        $itemGrosses = self::itemGrosses($invoice, $figures);
+
         return new self(
             row: InvoiceRowData::fromModel($invoice, $legacySent),
-            recipient: $invoice->contact?->name,
+            recipient: InvoiceMergeData::storedRecipient($invoice)['name'] ?? $invoice->contact?->name,
             quoteId: $quote?->public_id,
             quoteNumber: $quote?->number,
-            items: $invoice->items->map(fn (InvoiceItem $item) => [
+            items: $invoice->items->values()->map(fn (InvoiceItem $item, int $index) => [
                 'title' => $item->title,
                 'description' => $item->description,
                 'quantity' => (int) $item->quantity,
                 'unitPrice' => (int) $item->unit_price,
                 'total' => $item->asQuoteItem()->discountedLineTotal(),
                 // What the line costs the client, for a Gutschrift that takes lines back.
-                'gross' => $item->installment !== null
-                    ? (int) $item->installment->amount
-                    : InvoiceFigures::forPositions(collect([$item]), null, null, $invoice->isImported(), $invoice)->gross,
+                'gross' => $itemGrosses[$index] ?? 0,
             ])->all(),
             net: $figures->net,
             vat: $figures->vat,
@@ -163,5 +164,72 @@ class InvoiceDetailData extends Data
         }
 
         return TimelineEntryData::newestFirst([...$entries, ...$reminders]);
+    }
+
+    /**
+     * Exact gross per item reconciling invoice discounts and per-line rounding
+     * to the invoice total, so credit note selection never exceeds or drifts
+     * from what the invoice actually billed.
+     *
+     * @return list<int>
+     */
+    private static function itemGrosses(Invoice $invoice, InvoiceFigures $figures): array
+    {
+        $items = $invoice->items->values();
+        $grosses = [];
+        $pickedTotal = 0;
+        $freeRaw = [];
+
+        foreach ($items as $index => $item) {
+            if ($item->installment !== null) {
+                $amount = (int) $item->installment->amount;
+                $grosses[$index] = $amount;
+                $pickedTotal += $amount;
+            } else {
+                $freeRaw[$index] = max(0, InvoiceFigures::forPositions(collect([$item]), null, null, $invoice->isImported(), $invoice)->gross);
+            }
+        }
+
+        if ($freeRaw !== []) {
+            $freeTarget = max(0, $figures->gross - $pickedTotal);
+            $rawSum = array_sum($freeRaw);
+
+            if ($rawSum === 0) {
+                foreach (array_keys($freeRaw) as $index) {
+                    $grosses[$index] = 0;
+                }
+            } elseif ($rawSum === $freeTarget) {
+                foreach ($freeRaw as $index => $raw) {
+                    $grosses[$index] = $raw;
+                }
+            } else {
+                $allocated = 0;
+                $remainders = [];
+
+                foreach ($freeRaw as $index => $raw) {
+                    $exact = ($freeTarget * $raw) / $rawSum;
+                    $floor = (int) floor($exact);
+                    $grosses[$index] = $floor;
+                    $allocated += $floor;
+                    $remainders[$index] = $exact - $floor;
+                }
+
+                arsort($remainders);
+                $leftover = $freeTarget - $allocated;
+
+                foreach (array_keys($remainders) as $index) {
+                    if ($leftover <= 0) {
+                        break;
+                    }
+
+                    $grosses[$index]++;
+                    $leftover--;
+                }
+            }
+        }
+
+        ksort($grosses);
+
+        return array_values($grosses);
     }
 }

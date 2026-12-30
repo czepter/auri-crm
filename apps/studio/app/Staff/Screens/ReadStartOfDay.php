@@ -125,7 +125,7 @@ class ReadStartOfDay
             ->count();
     }
 
-    /** @return array{open: int, overdue: int, pendingQuotes: int, receivedThisMonth: int, receivedCount: int, receivedMonth: string} */
+    /** @return array{open: int, overdue: int, pendingQuotes: int, receivedThisMonth: int, creditedThisMonth: int, receivedCount: int, receivedMonth: string} */
     private function kpis(User $viewer, CarbonImmutable $now): array
     {
         $openScope = PaymentInstallment::query()
@@ -195,6 +195,7 @@ class ReadStartOfDay
             'overdue' => $overdue,
             'pendingQuotes' => $pendingQuotes,
             'receivedThisMonth' => $paidSum - $creditedSum,
+            'creditedThisMonth' => $creditedSum,
             'receivedCount' => $receivedCount,
             'receivedMonth' => $now->locale('de')->monthName,
         ];

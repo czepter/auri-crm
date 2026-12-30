@@ -157,7 +157,7 @@ describe('Anfragen-Liste (Board 06)', () => {
     await nextTick()
 
     const heading = root.querySelector('h1')!
-    expect(heading.textContent?.trim()).toBe('3 Anfragen warten auf deine Antwort')
+    expect(heading.textContent?.trim()).toBe('3 Anfragen warten auf Antwort')
     expect(root.textContent).toContain('Die älteste seit 10 Tagen')
 
     const nav = root.querySelector('[data-slot="section-tabs"]')!
@@ -217,5 +217,42 @@ describe('Anfragen-Liste (Board 06)', () => {
     expect(emptyRoot.textContent).toContain('Noch keine Anfragen')
     expect(emptyRoot.textContent).toContain('Anfrage erfassen')
     expect(emptyRoot.textContent).not.toContain('Formular einbinden')
+  })
+
+  it('T-F11: uses waitingForReplyCount for the Wartet auf Antwort heading and labels competing unbooked inquiries as Weitere Anfrage', async () => {
+    const competingRow: App.Crm.Data.LeadCardData = {
+      ...rows[1],
+      id: 'c-competing',
+      stage: 'new',
+      conflicts: [
+        {
+          source: 'shoot',
+          projectId: 'p-other-lead',
+          projectName: 'Anfrage Lea & Jonas',
+          venue: null,
+          kind: 'Hochzeit',
+          label: null,
+          personId: null,
+          booked: false,
+        },
+      ],
+    }
+
+    const root = mountBoard({
+      rows: [rows[0], competingRow],
+      groups: [
+        { key: 'unbeantwortet', rows: [rows[0], competingRow] },
+        { key: 'wartet', rows: [] },
+        { key: 'angebot', rows: [] },
+        { key: 'angenommen', rows: [rows[2]] },
+      ],
+      waitingForReplyCount: 2,
+      tabCounts: { du_bist_dran: 3, kunde_ist_dran: 4, gebucht: 0, alle: 7 },
+    } as never)
+    await nextTick()
+
+    expect(root.querySelector('h1')!.textContent?.trim()).toBe('2 Anfragen warten auf Antwort')
+    expect(root.textContent).toContain('Weitere Anfrage')
+    expect(root.textContent).not.toContain('Datum doppelt belegt')
   })
 })
