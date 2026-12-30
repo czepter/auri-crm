@@ -68,7 +68,7 @@ class CreditNoteController extends Controller
 
         $recipient = AdminInvoiceController::mailRecipient($invoice, CreditNoteSent::class);
 
-        if ($request->boolean('send') && $recipient->blocker === null) {
+        if ($note->wasRecentlyCreated && $request->boolean('send') && $recipient->blocker === null) {
             $notifications->send($recipient->contact, new CreditNoteSent($note));
         }
 

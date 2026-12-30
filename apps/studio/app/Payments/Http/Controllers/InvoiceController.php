@@ -882,7 +882,7 @@ class InvoiceController extends Controller
 
         $recipient = self::mailRecipient($invoice, CreditNoteSent::class);
 
-        if ($request->boolean('send') && $recipient->blocker === null) {
+        if ($note->wasRecentlyCreated && $request->boolean('send') && $recipient->blocker === null) {
             app(NotificationService::class)->send($recipient->contact, new CreditNoteSent($note));
         }
 

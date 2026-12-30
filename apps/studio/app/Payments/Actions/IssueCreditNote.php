@@ -61,17 +61,11 @@ class IssueCreditNote
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
         }
 
-        if ($settlementKey === null) {
+        if ($amount < 1) {
             $remaining = $invoice->paidAmount() - (int) $invoice->creditNotes()->sum('amount');
 
-            if ($amount < 1 || $amount > $remaining) {
-                throw ValidationException::withMessages([
-                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
-                ]);
-            }
-        } elseif ($amount < 1) {
             throw ValidationException::withMessages([
-                'amount' => __('payments.creditNoteTooLarge', ['amount' => 0]),
+                'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
             ]);
         }
 
@@ -119,6 +113,12 @@ class IssueCreditNote
         ?string $settlementKey,
         ?PaymentInstallment $refundInstallment,
     ): CreditNote {
+        $existingCompleted = $this->findCompletedReplay($invoice, $requestToken, $amount, $settlementKey, $refundInstallment);
+
+        if ($existingCompleted !== null) {
+            return $existingCompleted;
+        }
+
         $reconciledMatch = $this->reconcilePendingAttempts(
             $invoice,
             $requestToken,
@@ -342,6 +342,41 @@ class IssueCreditNote
             $settlementKey,
             $hasStripe,
         );
+    }
+
+    private function findCompletedReplay(
+        Invoice $invoice,
+        string $requestToken,
+        int $amount,
+        ?string $settlementKey,
+        ?PaymentInstallment $refundInstallment,
+    ): ?CreditNote {
+        if ($settlementKey !== null) {
+            $existingBySettlement = CreditNote::query()->where('settlement_key', $settlementKey)->first();
+
+            if ($existingBySettlement !== null) {
+                return $existingBySettlement;
+            }
+        }
+
+        $existingAttempt = CreditNoteRefundAttempt::query()
+            ->where('request_token', $requestToken)
+            ->where('status', 'completed')
+            ->first();
+
+        if ($existingAttempt === null) {
+            return null;
+        }
+
+        if ($existingAttempt->invoice_id !== $invoice->id
+            || (int) $existingAttempt->amount !== $amount
+            || $existingAttempt->refund_installment_id !== $refundInstallment?->id) {
+            throw ValidationException::withMessages(['amount' => __('payments.creditNoteTokenMismatch')]);
+        }
+
+        return $existingAttempt->credit_note_id === null
+            ? null
+            : CreditNote::query()->find($existingAttempt->credit_note_id);
     }
 
     private function reconcilePendingAttempts(
