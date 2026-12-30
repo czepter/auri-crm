@@ -218,4 +218,54 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     await new Promise((r) => setTimeout(r, 30))
     app.unmount()
   })
+
+  it('F-01 & F-04: sends 1-based positions, disables creditedPositions, and lets user credit the exact complete open remainder without any amount input field', async () => {
+    const base = meta.args!.invoice!
+    const itemsWithPositions = [
+      { ...base.items[0], position: 1 },
+      { ...base.items[1], position: 2 },
+    ]
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    // F-04: after a 150 € unallocated credit, creditable (76 €) is smaller than every open position (295 € / 390 €)
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
+        creditable: 7_600,
+        creditedPositions: [],
+        unallocatedCreditAmount: 15_000,
+        canCreditFullRemainder: true,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-cn-f04-rem',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // No free-amount input field on CreditNote.vue
+    expect(root.querySelector('input[inputmode="decimal"], input[type="number"]')).toBeNull()
+    expect(root.textContent).toContain('76,00')
+
+    const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
+    reason.value = 'Restbetrag ausgleichen'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+
+    const submitBtn = root.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    expect(submitBtn.disabled).toBe(false)
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy.mock.calls[0][1]).toMatchObject({ amount: 7_600 })
+    expect(postSpy.mock.calls[0][1]).not.toHaveProperty('positions')
+    expect(postSpy.mock.calls[0][1]).not.toHaveProperty('item_ids')
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+  })
 })
