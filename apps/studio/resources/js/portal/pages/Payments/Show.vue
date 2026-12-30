@@ -130,7 +130,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
         <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.paymentsTitle') }}
         </h1>
-        <PortalChip v-if="plan.paidTotal >= plan.total" tone="success" class="mt-4">{{ $t('portal.paymentsPaid') }}</PortalChip>
+        <PortalChip v-if="plan.total > 0 && plan.paidTotal >= plan.total" tone="success" class="mt-4">{{ $t('portal.paymentsPaid') }}</PortalChip>
         <dl class="animate-rise [animation-delay:230ms] motion-reduce:animate-none m-0 mt-6 grid max-w-[480px] grid-cols-3 gap-x-6 tabular-nums">
           <div>
             <dt class="text-small text-muted-foreground">{{ $t('portal.paymentsTotal') }}</dt>

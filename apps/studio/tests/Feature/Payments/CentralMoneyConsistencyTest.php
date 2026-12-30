@@ -423,13 +423,16 @@ it('3c-R2 (Fund 2): counts own free invoices on planned projects, leaves zero ph
     $shoot2 = Shoot::factory()->for($project2, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
     $project2->shoots()->where('id', '!=', $shoot2->id)->delete();
 
-    $plan2 = app(CreatePaymentPlan::class)($project2, 50_000, [today()->subDays(10)->toDateString()]);
-    $rate2 = $plan2->installments()->sole();
+    $plan2 = app(CreatePaymentPlan::class)($project2, 100_000, [today()->subDays(10)->toDateString(), today()->addDays(20)->toDateString()]);
+    $rates2 = $plan2->installments()->orderBy('sort_order')->get()->values();
+    $rates2[0]->update(['amount' => 50_000]);
+    $rates2[1]->update(['amount' => 50_000]);
+    $rate2 = $rates2[0]->fresh();
     $combi2 = app(IssueInvoice::class)->positions(
         $contact2,
         $project2,
         [
-            ['title' => 'Anzahlung', 'quantity' => 1, 'unit_price' => 42_017, 'vat_rate' => 1900, 'payment_installment_id' => $rate2->id],
+            ['title' => 'Anzahlung', 'installment' => $rate2],
             ['title' => 'Anfahrt', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
         ],
         today()->addDays(10)->toDateString(),
@@ -457,7 +460,7 @@ it('3c-R2 (Fund 2): counts own free invoices on planned projects, leaves zero ph
         ->and(RevenueReport::forWindow($from, $to, ProjectType::Wedding)['revenue'])->toBe(0);
 
     // Part 3: Cancelled combi rate whose 0 € correction credit note carries credited_item_ids = null + settlement_key = "settle:{plan}:{cancelledRate}"
-    [$project3] = bookedProjectWithQuote(67_227, ProjectType::Commercial);
+    [$project3] = bookedProjectWithQuote(67_227, ProjectType::Other);
     $shoot3 = Shoot::factory()->for($project3, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
     $project3->shoots()->where('id', '!=', $shoot3->id)->delete();
 
@@ -478,7 +481,7 @@ it('3c-R2 (Fund 2): counts own free invoices on planned projects, leaves zero ph
     $rate2Note->forceFill(['credited_item_ids' => null])->save();
 
     expect(InvoiceFigures::creditAmountForLivePlanInstallments($combi3->fresh(['installments', 'items', 'creditNotes']), $rate2Note->fresh()))->toBe(0)
-        ->and(RevenueReport::forWindow($from, $to, ProjectType::Commercial)['revenue'])->toBe(0);
+        ->and(RevenueReport::forWindow($from, $to, ProjectType::Other)['revenue'])->toBe(0);
 });
 
 it('3c-R3 (Fund 3): aligns CashFlowForecast month boundaries with studio timezone for both UTC+ and UTC- offsets', function () {
@@ -578,7 +581,7 @@ it('3c-R5 (Fund 5): QuoteLines::billedGross and remainingForFinal clear fully af
 
     expect($inv->fresh(['installments', 'creditNotes'])->creditedAmount())->toBe(61_900)
         ->and(QuoteLines::billedGross($quote->fresh('items')))->toBe(0)
-        ->and($remaining['gross'])->toBe(50_000);
+        ->and($remaining)->toBeNull();
 });
 
 it('3c-R6 (Fund 6): aligns averagePerProject, RevenueReport::perProjectType and BookingFunnel::bySource with adjusted net revenue', function () {

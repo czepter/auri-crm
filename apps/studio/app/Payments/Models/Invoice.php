@@ -131,13 +131,13 @@ class Invoice extends Model
 
     public function paidAmount(): int
     {
-        return (int) $this->installments->sum('paid_amount');
+        return (int) $this->installments->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
     }
 
     /** Effective paid sum across installments, including legacy Paid rows whose paid_amount stayed 0. */
     public function effectivePaidAmount(): int
     {
-        return (int) $this->installments->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+        return $this->paidAmount();
     }
 
     public function openAmount(): int

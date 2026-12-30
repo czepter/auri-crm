@@ -5,16 +5,46 @@ namespace App\Payments\Support;
 use App\Crm\Enums\ProjectType;
 use App\Crm\Models\ClientCase;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\PaymentInstallment;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /**
- * Single server source for monthly cash refunds across dashboards and cash-flow
- * reports so legacy Paid rows (paid_amount = 0) and cross-month legacy credit
- * notes without refund_amount are neither swallowed nor double-counted.
+ * Single server source for monthly cash refunds and net-paid plan totals
+ * across dashboards, cash-flow reports, project views, and portal screens.
  */
 class PaymentLedger
 {
+    /**
+     * Net paid cash (cents) across $live installments after subtracting
+     * refunded credit notes attributable to those installments.
+     *
+     * @param  Collection<int, PaymentInstallment>  $live
+     */
+    public static function netPaidForInstallments(Collection $live): int
+    {
+        $grossPaid = (int) $live->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+
+        if ($grossPaid <= 0) {
+            return 0;
+        }
+
+        $refunded = 0;
+
+        foreach ($live->filter(fn (PaymentInstallment $row) => $row->invoice_id !== null)->groupBy('invoice_id') as $groupRows) {
+            $invoice = $groupRows->first()?->invoice;
+
+            if ($invoice === null) {
+                continue;
+            }
+
+            $refunded += InvoiceFigures::refundedForInstallmentGroup($invoice, $groupRows);
+        }
+
+        return max(0, $grossPaid - $refunded);
+    }
+
     public static function refundedInWindow(
         CarbonInterface $fromUtc,
         CarbonInterface $toUtc,

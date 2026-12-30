@@ -418,7 +418,8 @@ final class InvoiceFigures
     /**
      * Total credited amount on $invoice attributable to $matchingItems.
      * Position-selected credit notes (credited_item_ids) count only for the
-     * selected items they cover; unallocated credit notes fall back to pro-rata.
+     * selected items they cover; unallocated credit notes split proportionally
+     * across the remaining uncredited balance (not the original invoice gross).
      *
      * @param  Collection<int, InvoiceItem>  $matchingItems
      */
@@ -431,10 +432,21 @@ final class InvoiceFigures
         }
 
         $invoiceGross = $invoice->amount();
+
+        if ($invoiceGross <= 0) {
+            return 0;
+        }
+
+        if ($invoice->creditedAmount() >= $invoiceGross) {
+            return $matchingShare;
+        }
+
         $allItemIds = $invoice->items->pluck('id')->map(fn ($id) => (int) $id)->all();
         $matchingIds = $matchingItems->pluck('id')->map(fn ($id) => (int) $id)->all();
         $breakdown = null;
-        $total = 0;
+        $allocatedTotal = 0;
+        $allocatedToMatching = 0;
+        $unallocatedTotal = 0;
 
         foreach ($invoice->creditNotes as $note) {
             $noteAmount = (int) $note->amount;
@@ -443,6 +455,7 @@ final class InvoiceFigures
                 : null;
 
             if ($selectedIds !== null && count(array_intersect($selectedIds, $allItemIds)) === count($selectedIds)) {
+                $allocatedTotal += $noteAmount;
                 $matched = array_values(array_intersect($selectedIds, $matchingIds));
 
                 if ($matched === []) {
@@ -450,7 +463,7 @@ final class InvoiceFigures
                 }
 
                 if (count($matched) === count($selectedIds)) {
-                    $total += $noteAmount;
+                    $allocatedToMatching += $noteAmount;
 
                     continue;
                 }
@@ -468,19 +481,82 @@ final class InvoiceFigures
                     }
                 }
 
-                $total += $selectedGross > 0
+                $allocatedToMatching += $selectedGross > 0
                     ? (int) round($noteAmount * $matchedGross / $selectedGross)
                     : 0;
 
                 continue;
             }
 
-            $total += $invoiceGross > 0
-                ? (int) round($noteAmount * $matchingShare / $invoiceGross)
-                : 0;
+            $unallocatedTotal += $noteAmount;
         }
 
-        return min($matchingShare, $total);
+        $remainingInvoiceGross = max(0, $invoiceGross - $allocatedTotal);
+        $remainingMatchingShare = max(0, $matchingShare - $allocatedToMatching);
+        $unallocatedToMatching = $unallocatedTotal > 0 && $remainingInvoiceGross > 0
+            ? (int) round($unallocatedTotal * $remainingMatchingShare / $remainingInvoiceGross)
+            : 0;
+
+        return min($matchingShare, $allocatedToMatching + $unallocatedToMatching);
+    }
+
+    /**
+     * Cash refunded (cents) on $invoice attributable to $groupRows.
+     *
+     * @param  Collection<int, PaymentInstallment>  $groupRows
+     */
+    public static function refundedForInstallmentGroup(Invoice $invoice, Collection $groupRows): int
+    {
+        $invoice->loadMissing(['creditNotes', 'items', 'installments.plan']);
+
+        if ($invoice->creditNotes->isEmpty()) {
+            return 0;
+        }
+
+        $groupPaid = (int) $groupRows->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+
+        if ($groupPaid <= 0) {
+            return 0;
+        }
+
+        $groupIds = $groupRows->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $otherRows = $invoice->installments->reject(
+            fn (PaymentInstallment $row) => $row->isCancelled() || in_array((int) $row->id, $groupIds, true)
+        );
+        $otherPaid = (int) $otherRows->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+        $invoiceRefunded = $invoice->refundedAmount();
+
+        if ($otherPaid === 0) {
+            return min($groupPaid, $invoiceRefunded);
+        }
+
+        $breakdown = null;
+        $attributedRefund = 0;
+
+        foreach ($invoice->creditNotes as $note) {
+            $noteRefund = $note->effectiveRefundAmount();
+
+            if ($noteRefund <= 0) {
+                continue;
+            }
+
+            $ownShare = (int) $groupRows->sum(
+                fn (PaymentInstallment $row) => self::attributedCreditForNote($invoice, $row, $note, $breakdown)
+            );
+            $otherShare = (int) $otherRows->sum(
+                fn (PaymentInstallment $row) => self::attributedCreditForNote($invoice, $row, $note, $breakdown)
+            );
+
+            if ($ownShare > 0 && $otherShare === 0) {
+                $attributedRefund += $noteRefund;
+            } elseif ($ownShare > 0 && $otherShare > 0) {
+                $attributedRefund += (int) round($noteRefund * $ownShare / ($ownShare + $otherShare));
+            } elseif ($ownShare === 0 && $otherShare === 0) {
+                $attributedRefund += (int) round($noteRefund * $groupPaid / ($groupPaid + $otherPaid));
+            }
+        }
+
+        return min($groupPaid, $invoiceRefunded, $attributedRefund);
     }
 
     /**
@@ -491,7 +567,7 @@ final class InvoiceFigures
      */
     public static function creditAmountForLivePlanInstallments(Invoice $invoice, CreditNote $note): int
     {
-        $invoice->loadMissing(['installments', 'items']);
+        $invoice->loadMissing(['installments.plan', 'items', 'creditNotes']);
         $livePlan = $invoice->installments->filter(
             fn (PaymentInstallment $row) => $row->payment_plan_id !== null && ! $row->isCancelled()
         );
@@ -512,18 +588,148 @@ final class InvoiceFigures
             );
         }
 
-        $livePlanGross = (int) $livePlan->sum('amount');
-        $liveFreeGross = (int) $invoice->installments
-            ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id === null && ! $row->isCancelled())
-            ->sum('amount');
+        $settledTarget = self::settlementTargetInstallment($invoice, $note);
 
-        if ($liveFreeGross === 0) {
+        if ($settledTarget !== null) {
+            return $settledTarget->isCancelled() ? 0 : (int) $note->amount;
+        }
+
+        $liveFree = $invoice->installments->filter(
+            fn (PaymentInstallment $row) => $row->payment_plan_id === null && ! $row->isCancelled()
+        );
+
+        if ($liveFree->isEmpty()) {
             return (int) $note->amount;
         }
 
-        $liveTotal = $livePlanGross + $liveFreeGross;
+        $livePlanRemaining = self::remainingGrossForInstallmentsExcludingNote($invoice, $livePlan, $note);
+        $liveFreeRemaining = self::remainingGrossForInstallmentsExcludingNote($invoice, $liveFree, $note);
 
-        return $liveTotal > 0 ? (int) round((int) $note->amount * $livePlanGross / $liveTotal) : 0;
+        if ($liveFreeRemaining === 0) {
+            return (int) $note->amount;
+        }
+
+        $liveTotal = $livePlanRemaining + $liveFreeRemaining;
+
+        return $liveTotal > 0 ? (int) round((int) $note->amount * $livePlanRemaining / $liveTotal) : 0;
+    }
+
+    /**
+     * Portion of $note->amount attributable to live revenue installments on
+     * $invoice (live plan rates when $includePlan is true, plus live free
+     * positions). Never counts credit notes belonging to cancelled plan rates
+     * that SettlePaymentPlan already removed from payment_plans.total.
+     */
+    public static function creditAmountForLiveInstallments(Invoice $invoice, CreditNote $note, bool $includePlan = true): int
+    {
+        $invoice->loadMissing(['installments.plan', 'items', 'creditNotes']);
+        $liveRows = $invoice->installments->filter(
+            fn (PaymentInstallment $row) => ! $row->isCancelled() && ($includePlan || $row->payment_plan_id === null)
+        );
+
+        if ($liveRows->isEmpty()) {
+            return 0;
+        }
+
+        $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
+            ? array_values(array_map('intval', $note->credited_item_ids))
+            : null;
+
+        if ($itemIds !== null) {
+            $breakdown = null;
+
+            return (int) $liveRows->sum(
+                fn (PaymentInstallment $row) => self::attributedCreditForNote($invoice, $row, $note, $breakdown)
+            );
+        }
+
+        $settledTarget = self::settlementTargetInstallment($invoice, $note);
+
+        if ($settledTarget !== null) {
+            if ($settledTarget->isCancelled() || (! $includePlan && $settledTarget->payment_plan_id !== null)) {
+                return 0;
+            }
+
+            return (int) $note->amount;
+        }
+
+        $liveIds = $liveRows->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $excludedRows = $invoice->installments->reject(fn (PaymentInstallment $row) => in_array((int) $row->id, $liveIds, true));
+
+        if ($excludedRows->isEmpty()) {
+            return (int) $note->amount;
+        }
+
+        $liveRemaining = self::remainingGrossForInstallmentsExcludingNote($invoice, $liveRows, $note);
+        $excludedRemaining = self::remainingGrossForInstallmentsExcludingNote($invoice, $excludedRows, $note);
+
+        if ($excludedRemaining === 0) {
+            return (int) $note->amount;
+        }
+
+        $totalRemaining = $liveRemaining + $excludedRemaining;
+
+        return $totalRemaining > 0 ? (int) round((int) $note->amount * $liveRemaining / $totalRemaining) : 0;
+    }
+
+    private static function settlementTargetInstallment(Invoice $invoice, CreditNote $note): ?PaymentInstallment
+    {
+        if ($note->settlement_key === null) {
+            return null;
+        }
+
+        foreach ($invoice->installments as $row) {
+            if ($row->payment_plan_id === null) {
+                continue;
+            }
+
+            $planPublicId = $row->relationLoaded('plan')
+                ? $row->plan?->public_id
+                : PaymentPlan::query()->whereKey($row->payment_plan_id)->value('public_id');
+
+            if ($planPublicId === null) {
+                continue;
+            }
+
+            $prefix = "settle:{$planPublicId}:{$row->public_id}";
+
+            if ($note->settlement_key === $prefix || str_starts_with($note->settlement_key, $prefix.':part:')) {
+                return $row;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Remaining gross across $rows after deducting explicit credit notes
+     * (credited_item_ids or settlement_key) on $invoice other than $excludedNote.
+     *
+     * @param  Collection<int, PaymentInstallment>  $rows
+     */
+    private static function remainingGrossForInstallmentsExcludingNote(
+        Invoice $invoice,
+        Collection $rows,
+        CreditNote $excludedNote,
+    ): int {
+        $breakdown = null;
+        $remaining = 0;
+
+        foreach ($rows as $row) {
+            $credited = 0;
+
+            foreach ($invoice->creditNotes as $other) {
+                if ($excludedNote->exists && $other->id === $excludedNote->id) {
+                    continue;
+                }
+
+                $credited += self::attributedCreditForNote($invoice, $row, $other, $breakdown);
+            }
+
+            $remaining += max(0, (int) $row->amount - $credited);
+        }
+
+        return $remaining;
     }
 
     /**

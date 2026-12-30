@@ -48,7 +48,7 @@ class CancelInvoice
             throw ValidationException::withMessages(['kind' => __('payments.cancelUndatedRefused')]);
         }
 
-        if ($invoice->paidAmount() > 0) {
+        if ($invoice->installments->sum('paid_amount') > 0) {
             throw ValidationException::withMessages(['kind' => self::paidRefusedMessage($invoice)]);
         }
 

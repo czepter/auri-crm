@@ -39,6 +39,8 @@ const paymentPlan: App.Payments.Data.PaymentPlanData = {
     id: 'pp-1',
     total: 470100,
     openTotal: 329100,
+    paidTotal: 141000,
+    paidShare: 30,
     reference: null,
     settledOn: null,
     hints: [],

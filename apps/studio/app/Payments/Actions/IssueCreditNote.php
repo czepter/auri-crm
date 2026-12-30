@@ -443,7 +443,7 @@ class IssueCreditNote
         $reservedRefundOnInvoice = (int) $pendingAttempts->sum(fn (CreditNoteRefundAttempt $pending) => $pending->effectiveRefundAmount());
         $invoiceGross = (int) $installments->sum('amount');
         $grossRemaining = $invoiceGross - $alreadyCreditedAmount - $reservedCreditOnInvoice - $additionalPlannedOnInvoice;
-        $cashRemaining = (int) $installments->sum('paid_amount') - $alreadyRefundedAmount - $reservedRefundOnInvoice - $additionalPlannedRefundOnInvoice;
+        $cashRemaining = (int) $installments->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount()) - $alreadyRefundedAmount - $reservedRefundOnInvoice - $additionalPlannedRefundOnInvoice;
 
         $isCompletingInvoiceCredit = $amount === $grossRemaining
             && $reservedCreditOnInvoice === 0
@@ -1445,7 +1445,7 @@ class IssueCreditNote
             $reservedRefundOnInvoice = (int) $otherPendingAttempts->sum(fn (CreditNoteRefundAttempt $pending) => $pending->effectiveRefundAmount());
             $invoiceGross = (int) $installments->sum('amount');
             $grossRemaining = $invoiceGross - $alreadyCreditedAmount - $reservedCreditOnInvoice;
-            $cashRemaining = (int) $installments->sum('paid_amount') - $alreadyRefundedAmount - $reservedRefundOnInvoice;
+            $cashRemaining = (int) $installments->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount()) - $alreadyRefundedAmount - $reservedRefundOnInvoice;
 
             $isCompletingInvoiceCredit = $amount === $grossRemaining
                 && $reservedCreditOnInvoice === 0

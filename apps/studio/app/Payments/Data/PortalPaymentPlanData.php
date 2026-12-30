@@ -6,6 +6,7 @@ use App\Crm\Models\ClientCase;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoicePaymentRule;
+use App\Payments\Support\PaymentLedger;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
 /**
@@ -60,7 +61,7 @@ class PortalPaymentPlanData extends PaymentPlanData
         $live = $rows->reject->isCancelled();
 
         $total = (int) $live->sum('amount');
-        $paidTotal = (int) $live->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+        $paidTotal = PaymentLedger::netPaidForInstallments($live);
 
         return new self(
             id: $case->paymentPlan?->public_id ?? '',

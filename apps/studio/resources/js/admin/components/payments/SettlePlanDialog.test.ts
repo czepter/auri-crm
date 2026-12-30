@@ -115,6 +115,8 @@ function makePlan(
     id: 'plan-1',
     total: installments.reduce((sum, row) => sum + row.amount, 0),
     openTotal: installments.reduce((sum, row) => sum + row.remaining, 0),
+    paidTotal: 0,
+    paidShare: 0,
     reference: null,
     settledOn: null,
     installments: installments as App.Payments.Data.PaymentInstallmentData[],

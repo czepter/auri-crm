@@ -4,6 +4,7 @@ namespace App\Payments\Data;
 
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\PaymentLedger;
 use App\Payments\Support\QuotePayments;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\Optional;
@@ -44,14 +45,16 @@ class PaymentPlanData extends Data
         /** @var list<array{invoiceNumber: string, amount: int}> */
         #[Optional]
         public array $openFreeInvoices = [],
-        #[Optional]
         public int $paidTotal = 0,
-        #[Optional]
         public int $paidShare = 0,
     ) {}
 
     public static function fromModel(PaymentPlan $plan, bool $hints = false): self
     {
+        if ($plan->exists) {
+            $plan->loadMissing(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']);
+        }
+
         $installments = $plan->installments;
         // Each quote's rates are named among themselves, so that rates added
         // for a second quote rename none of the first's.
@@ -80,7 +83,7 @@ class PaymentPlanData extends Data
         // #414: what is still owed after payments and attributed credit notes.
         $live = $installments->reject->isCancelled();
         $openTotal = (int) $live->sum(fn (PaymentInstallment $row) => $row->remaining());
-        $paidTotal = (int) $live->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+        $paidTotal = PaymentLedger::netPaidForInstallments($live);
         $paidShare = $plan->total > 0 ? (int) round(($paidTotal / $plan->total) * 100) : 0;
 
         $openFreeInvoices = [];

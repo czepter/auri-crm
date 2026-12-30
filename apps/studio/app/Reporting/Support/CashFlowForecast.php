@@ -42,7 +42,8 @@ class CashFlowForecast
      */
     public static function build(?CarbonInterface $from = null, ?ProjectType $type = null): array
     {
-        $start = ($from ?? now())->copy()->startOfMonth();
+        $timezone = StudioSettings::current()->localTimezone();
+        $start = ($from !== null ? $from->copy()->timezone($timezone) : now($timezone))->startOfMonth();
         $end = $start->copy()->addMonths(self::MONTHS - 1)->endOfMonth();
 
         return [
@@ -51,7 +52,7 @@ class CashFlowForecast
             'quotes' => self::openQuotes($type)
                 ->where('status', QuoteStatus::Sent)
                 ->whereNotNull('valid_until')
-                ->whereBetween('valid_until', [$start, $end])
+                ->whereBetween('valid_until', [$start->toDateString(), $end->toDateString()])
                 ->count(),
             'months' => self::months($start, $type),
         ];
@@ -129,21 +130,20 @@ class CashFlowForecast
     private static function months(CarbonInterface $start, ?ProjectType $type): array
     {
         $months = [];
-        $timezone = StudioSettings::current()->localTimezone();
 
         for ($offset = 0; $offset < self::MONTHS; $offset++) {
-            $monthStart = $start->copy()->addMonths($offset);
+            $monthStart = $start->copy()->addMonths($offset)->startOfMonth();
             $monthEnd = $monthStart->copy()->endOfMonth();
-            $tzStart = $monthStart->copy()->timezone($timezone)->startOfMonth();
+            $tzStart = $monthStart->copy()->startOfDay();
             $tzNext = $tzStart->copy()->addMonth();
 
             $paid = (int) self::installments($type)
                 ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
-                ->whereBetween('paid_on', [$monthStart, $monthEnd])
+                ->whereBetween('paid_on', [$monthStart->toDateString(), $monthEnd->toDateString()])
                 ->get(['amount', 'paid_amount', 'status'])
                 ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
 
-            $refunded = PaymentLedger::refundedInWindow($tzStart->utc(), $tzNext->utc(), $type, ownOnly: false);
+            $refunded = PaymentLedger::refundedInWindow($tzStart->copy()->utc(), $tzNext->copy()->utc(), $type, ownOnly: false);
 
             $months[] = [
                 'month' => $monthStart->format('Y-m'),
@@ -170,7 +170,7 @@ class CashFlowForecast
                 'open' => (int) self::openQuotes($type)
                     ->where('status', QuoteStatus::Sent)
                     ->whereNotNull('valid_until')
-                    ->whereBetween('valid_until', [$monthStart, $monthEnd])
+                    ->whereBetween('valid_until', [$monthStart->toDateString(), $monthEnd->toDateString()])
                     ->get()
                     ->sum(fn (Quote $quote) => $quote->gross()),
             ];
@@ -192,24 +192,25 @@ class CashFlowForecast
      */
     public static function past(?ProjectType $type = null): array
     {
-        $start = now()->copy()->startOfMonth()->subMonths(self::MONTHS - 1);
-        $end = now()->copy()->endOfMonth();
+        $timezone = StudioSettings::current()->localTimezone();
+        $start = now($timezone)->startOfMonth()->subMonths(self::MONTHS - 1);
+        $end = now($timezone)->endOfMonth();
 
         $months = [];
-        $timezone = StudioSettings::current()->localTimezone();
 
         for ($offset = 0; $offset < self::MONTHS; $offset++) {
-            $monthStart = $start->copy()->addMonths($offset);
-            $tzStart = $monthStart->copy()->timezone($timezone)->startOfMonth();
+            $monthStart = $start->copy()->addMonths($offset)->startOfMonth();
+            $monthEnd = $monthStart->copy()->endOfMonth();
+            $tzStart = $monthStart->copy()->startOfDay();
             $tzNext = $tzStart->copy()->addMonth();
 
             $paid = (int) self::installments($type)
                 ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
-                ->whereBetween('paid_on', [$monthStart, $monthStart->copy()->endOfMonth()])
+                ->whereBetween('paid_on', [$monthStart->toDateString(), $monthEnd->toDateString()])
                 ->get(['amount', 'paid_amount', 'status'])
                 ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
 
-            $refunded = PaymentLedger::refundedInWindow($tzStart->utc(), $tzNext->utc(), $type, ownOnly: false);
+            $refunded = PaymentLedger::refundedInWindow($tzStart->copy()->utc(), $tzNext->copy()->utc(), $type, ownOnly: false);
 
             $months[] = [
                 'month' => $monthStart->format('Y-m'),
@@ -223,7 +224,7 @@ class CashFlowForecast
                 ->where(fn ($paid) => $paid
                     ->where('payment_installments.status', PaymentInstallmentStatus::Paid)
                     ->orWhere('payment_installments.paid_amount', '>', 0))
-                ->whereBetween('payment_installments.paid_on', [$start, $end])),
+                ->whereBetween('payment_installments.paid_on', [$start->toDateString(), $end->toDateString()])),
             'months' => $months,
         ];
     }
