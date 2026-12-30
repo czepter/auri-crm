@@ -1063,3 +1063,35 @@ it('A2: blocks Anrufen escalation for open, paid-without-webhook, or uncheckable
 
     Notification::assertNothingSent();
 });
+
+it('A5: clears nextSecondReminderDate and nextReminderOn once the 2nd-reminder draft was discarded while keeping escalateOn for day 14', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    [, , $invoice, [$rate]] = setup816Invoice([32_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_a5_draft', 'open', 'unpaid', 32_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rate->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+
+    app(DraftPaymentReminders::class)();
+    $draft = AutomationRun::query()->whereMorphedTo('anchorable', $rate)->sole();
+
+    $this->actingAs($admin, 'staff')
+        ->post("/posteingang/entwuerfe/{$draft->public_id}/verwerfen")
+        ->assertRedirect();
+
+    $tz = StudioSettings::current()->localTimezone();
+    $expectedEscalate = $rate->fresh()->first_reminder_sent_at->setTimezone($tz)->startOfDay()->addDays(14)->toDateString();
+    $row = InvoiceRowData::fromModel($invoice->fresh(['installments', 'creditNotes', 'contact', 'case', 'views']));
+
+    expect($rate->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($rate->fresh()->nextSecondReminderDate($tz))->toBeNull()
+        ->and($row->nextReminderOn)->toBeNull()
+        ->and($row->escalateOn)->toBe($expectedEscalate);
+
+    $this->actingAs($admin, 'staff')
+        ->getJson("/rechnungen/{$invoice->public_id}/erinnerung")
+        ->assertOk()
+        ->assertJsonPath('nextReminderOn', null)
+        ->assertJsonPath('escalateOn', $expectedEscalate);
+});
