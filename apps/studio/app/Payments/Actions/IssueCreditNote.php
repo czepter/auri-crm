@@ -13,6 +13,7 @@ use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Support\InvoiceFigures;
@@ -77,23 +78,13 @@ class IssueCreditNote
 
         if ($itemIds !== null) {
             $normalizedItemIds = self::validateAndNormalizeItemIds($invoice, $itemIds);
-            $derivedAmount = InvoiceFigures::forItems($invoice, $normalizedItemIds)->gross;
-
-            if ($settlementKey !== null) {
-                if ($amount === null) {
-                    $amount = $derivedAmount;
-                } elseif ($amount > $derivedAmount) {
-                    throw ValidationException::withMessages([
-                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $derivedAmount) / 100]),
-                    ]);
-                }
-            } else {
-                if ($amount !== null && $amount !== $derivedAmount) {
-                    throw ValidationException::withMessages(['amount' => __('payments.creditNoteItemsAmountMismatch')]);
-                }
-
-                $amount = $derivedAmount;
-            }
+            $amount = self::resolveItemSelectionAmount(
+                $invoice,
+                $normalizedItemIds,
+                $amount,
+                $settlementKey,
+                $refundAmount,
+            );
         }
 
         $template = DocumentTemplate::query()
@@ -269,6 +260,68 @@ class IssueCreditNote
     }
 
     /**
+     * Resolves and validates the gross credit amount for explicit $normalizedItemIds.
+     * Normal position credits require exact item gross; settlement calls and
+     * cancelled-order 0-€-refund credits on partially-paid free positions may
+     * credit up to the item gross (capped by open unpaid remainder).
+     *
+     * @param  list<int>  $normalizedItemIds
+     */
+    public static function resolveItemSelectionAmount(
+        Invoice $invoice,
+        array $normalizedItemIds,
+        ?int $amount,
+        ?string $settlementKey = null,
+        ?int $refundAmount = null,
+    ): int {
+        $derivedAmount = InvoiceFigures::forItems($invoice, $normalizedItemIds)->gross;
+
+        if ($settlementKey !== null) {
+            if ($amount === null) {
+                return $derivedAmount;
+            }
+
+            if ($amount > $derivedAmount) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $derivedAmount) / 100]),
+                ]);
+            }
+
+            return $amount;
+        }
+
+        $freeItemIds = $invoice->items
+            ->whereNull('payment_installment_id')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $allSelectedAreFree = $normalizedItemIds !== []
+            && count(array_intersect($normalizedItemIds, $freeItemIds)) === count($normalizedItemIds);
+
+        if ($allSelectedAreFree && $refundAmount === 0 && $invoice->isOrderCancelled()) {
+            $cap = min($derivedAmount, $invoice->openFreeUnpaidAmount());
+
+            if ($amount === null) {
+                return $cap;
+            }
+
+            if ($amount < 1 || $amount > $cap) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $cap) / 100]),
+                ]);
+            }
+
+            return $amount;
+        }
+
+        if ($amount !== null && $amount !== $derivedAmount) {
+            throw ValidationException::withMessages(['amount' => __('payments.creditNoteItemsAmountMismatch')]);
+        }
+
+        return $derivedAmount;
+    }
+
+    /**
      * Pre-validates a planned credit note before any Stripe refund or document
      * number is issued (used by SettlePaymentPlan across multi-rate plans).
      *
@@ -404,7 +457,7 @@ class IssueCreditNote
         }
 
         if ($isCancelledOrder) {
-            if ($hasMixedVat && $hasUnallocatedCredit && $normalizedItemIds !== null) {
+            if ($hasMixedVat && $hasUnallocatedCredit && $normalizedItemIds !== null && $effectiveRefundAmount > 0) {
                 throw ValidationException::withMessages([
                     'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
                 ]);
@@ -426,16 +479,18 @@ class IssueCreditNote
         $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
 
         if ($normalizedItemIds !== null) {
-            if ($isSettlementDeltaPart && count($normalizedItemIds) === 1) {
-                $itemId = $normalizedItemIds[0];
-                $itemGross = InvoiceFigures::forItems($invoice, [$itemId])->gross;
-                $alreadyOnItem = (int) $existingCreditNotes
-                    ->filter(fn (CreditNote $note) => $note->credited_item_ids === [$itemId])
-                    ->sum('amount');
+            if (($isCancelledOrder && $effectiveRefundAmount === 0) || ($isSettlementDeltaPart && count($normalizedItemIds) === 1)) {
+                $itemRemaining = self::remainingGrossForItemGroup(
+                    $invoice,
+                    $existingCreditNotes,
+                    $pendingAttempts,
+                    $additionalPlannedItemIds,
+                    $normalizedItemIds,
+                );
 
-                if ($amount > max(0, $itemGross - $alreadyOnItem)) {
+                if ($amount > $itemRemaining) {
                     throw ValidationException::withMessages([
-                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $itemGross - $alreadyOnItem) / 100]),
+                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $itemRemaining) / 100]),
                     ]);
                 }
             } else {
@@ -467,44 +522,38 @@ class IssueCreditNote
             ]);
         }
 
-        $effectiveCreditItemIds = $normalizedItemIds;
+        // Clone $invoice so simulated credit notes never mutate the caller's shared instance.
+        $invoiceForCalc = clone $invoice;
+        $invoiceForCalc->setRelation('installments', $installments);
+        $invoiceForCalc->setRelation('creditNotes', $existingCreditNotes);
 
-        if ($isCancelledOrder
-            && $refundInstallment === null
-            && $effectiveCreditItemIds === null
-            && $effectiveRefundAmount === 0
-            && $amount === $invoice->openFreeUnpaidAmount()
-            && ! ($hasMixedVat && $hasUnallocatedCredit)) {
-            $alreadyCreditedIds = $existingCreditNotes
-                ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
-                ->merge($pendingAttempts->flatMap(fn (CreditNoteRefundAttempt $pending) => is_array($pending->credited_item_ids) ? $pending->credited_item_ids : []))
-                ->merge($additionalPlannedItemIds)
-                ->map(fn ($id) => (int) $id)
-                ->unique()
-                ->all();
-            $uncreditedFreeIds = $invoice->items
-                ->whereNull('payment_installment_id')
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->reject(fn (int $id) => in_array($id, $alreadyCreditedIds, true))
-                ->sort()
-                ->values()
-                ->all();
+        $effectiveCreditItemIds = self::resolveCreditNoteItemIds(
+            $invoiceForCalc,
+            $installments,
+            $existingCreditNotes,
+            $pendingAttempts,
+            $additionalPlannedItemIds,
+            $isCancelledOrder,
+            $refundInstallment,
+            $normalizedItemIds,
+            $amount,
+            $effectiveRefundAmount,
+        );
 
-            if ($uncreditedFreeIds !== [] && InvoiceFigures::forItems($invoice, $uncreditedFreeIds)->gross === $amount) {
-                $effectiveCreditItemIds = $uncreditedFreeIds;
-            }
+        if ($effectiveRefundAmount === 0 && $refundInstallment === null && $installments->count() > 1 && $effectiveCreditItemIds === null) {
+            throw ValidationException::withMessages([
+                'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $invoiceForCalc->openFreeUnpaidAmount()) / 100]),
+            ]);
         }
 
-        $invoice->setRelation('creditNotes', $existingCreditNotes);
         $provisional = (new CreditNote([
             'amount' => $amount,
             'credited_item_ids' => $effectiveCreditItemIds,
-        ]))->setRelation('invoice', $invoice);
+        ]))->setRelation('invoice', $invoiceForCalc);
         $proposedFigures = InvoiceFigures::forCreditNote($provisional);
 
         if ($hasMixedVat) {
-            $this->assertPriorTaxLinesProvable($invoice, $existingCreditNotes, $proposedFigures);
+            $this->assertPriorTaxLinesProvable($invoiceForCalc, $existingCreditNotes, $proposedFigures);
         }
 
         if ($checkStripe && $effectiveRefundAmount > 0) {
@@ -675,6 +724,8 @@ class IssueCreditNote
                     hasStripe: true,
                     creditedItemIds: $partialItemIds,
                     refundAmount: $succeededAmount,
+                    attemptItemIds: $partialItemIds,
+                    updateAttemptItemIds: true,
                 );
             }
         } finally {
@@ -694,12 +745,13 @@ class IssueCreditNote
         Collection $installments,
         ?PaymentInstallment $refundInstallment = null,
     ): bool {
-        $invoice->loadMissing(['creditNotes', 'items']);
-        $invoice->setRelation('installments', $installments);
-        $installments->each->setRelation('invoice', $invoice);
+        $invoiceForCalc = clone $invoice;
+        $invoiceForCalc->loadMissing(['creditNotes', 'items']);
+        $invoiceForCalc->setRelation('installments', $installments);
 
         if ($refundInstallment !== null) {
-            $lockedTarget = $installments->firstWhere('id', $refundInstallment->id) ?? $refundInstallment;
+            $lockedTarget = clone ($installments->firstWhere('id', $refundInstallment->id) ?? $refundInstallment);
+            $lockedTarget->setRelation('invoice', $invoiceForCalc);
 
             return $lockedTarget->payment_plan_id !== null
                 && ! $lockedTarget->isCancelled()
@@ -707,12 +759,15 @@ class IssueCreditNote
                 && $lockedTarget->remaining() > 0;
         }
 
-        return $installments->contains(
-            fn (PaymentInstallment $row) => $row->payment_plan_id !== null
-                && ! $row->isCancelled()
-                && $row->status === PaymentInstallmentStatus::Partial
-                && $row->remaining() > 0
-        );
+        return $installments->contains(function (PaymentInstallment $row) use ($invoiceForCalc): bool {
+            $cloned = clone $row;
+            $cloned->setRelation('invoice', $invoiceForCalc);
+
+            return $cloned->payment_plan_id !== null
+                && ! $cloned->isCancelled()
+                && $cloned->status === PaymentInstallmentStatus::Partial
+                && $cloned->remaining() > 0;
+        });
     }
 
     /**
@@ -750,14 +805,20 @@ class IssueCreditNote
         ?string $settlementKey,
         ?array $itemIds = null,
     ): array {
-        $invoice->loadMissing(['creditNotes', 'items', 'case.primaryShoot']);
-        $invoice->setRelation('installments', $installments);
-        $installments->each->setRelation('invoice', $invoice);
+        $invoiceForCalc = clone $invoice;
+        $invoiceForCalc->loadMissing(['creditNotes', 'items', 'case.primaryShoot']);
+        $clonedInstallments = $installments->map(function (PaymentInstallment $row) use ($invoiceForCalc): PaymentInstallment {
+            $copy = clone $row;
+            $copy->setRelation('invoice', $invoiceForCalc);
 
-        $isCancelledOrder = $settlementKey !== null || $invoice->isOrderCancelled();
+            return $copy;
+        });
+        $invoiceForCalc->setRelation('installments', $clonedInstallments);
+
+        $isCancelledOrder = $settlementKey !== null || $invoiceForCalc->isOrderCancelled();
 
         if ($refundInstallment !== null) {
-            $lockedTarget = $installments->firstWhere('id', $refundInstallment->id) ?? $refundInstallment;
+            $lockedTarget = $clonedInstallments->firstWhere('id', $refundInstallment->id) ?? $refundInstallment;
             $openTargetUnpaid = ($lockedTarget->payment_plan_id !== null
                 && ! $lockedTarget->isCancelled()
                 && in_array($lockedTarget->status, PaymentInstallmentStatus::open(), true))
@@ -775,7 +836,7 @@ class IssueCreditNote
 
                 if ($refundAmount < 0 || $amount !== $openTargetUnpaid + $refundAmount) {
                     throw ValidationException::withMessages([
-                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $invoice->refundableAmount()) / 100]),
+                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $invoiceForCalc->refundableAmount()) / 100]),
                     ]);
                 }
 
@@ -783,14 +844,14 @@ class IssueCreditNote
             }
         }
 
-        $openPartialUnpaid = $refundInstallment === null ? $invoice->openPartialPlanUnpaidAmount() : 0;
+        $openPartialUnpaid = $refundInstallment === null ? $invoiceForCalc->openPartialPlanUnpaidAmount() : 0;
 
         if ($openPartialUnpaid > 0) {
             if (! $isCancelledOrder) {
                 throw ValidationException::withMessages(['amount' => __('payments.creditNotePartialPlanRateBlocked')]);
             }
 
-            if (self::combiRequiresPlanSettlement($invoice, $installments, $refundInstallment)) {
+            if (self::combiRequiresPlanSettlement($invoiceForCalc, $clonedInstallments, $refundInstallment)) {
                 throw ValidationException::withMessages(['amount' => __('payments.creditNoteCombiUseSettlePlan')]);
             }
 
@@ -800,17 +861,17 @@ class IssueCreditNote
 
             if ($refundAmount < 0 || $amount !== $openPartialUnpaid + $refundAmount) {
                 throw ValidationException::withMessages([
-                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $invoice->refundableAmount()) / 100]),
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $invoiceForCalc->refundableAmount()) / 100]),
                 ]);
             }
 
             return [$isCancelledOrder, $refundAmount];
         }
 
-        $openFreeUnpaid = $refundInstallment === null ? $invoice->openFreeUnpaidAmount() : 0;
+        $openFreeUnpaid = $refundInstallment === null ? $invoiceForCalc->openFreeUnpaidAmount() : 0;
 
         if ($openFreeUnpaid > 0) {
-            $freeItemIds = $invoice->items
+            $freeItemIds = $invoiceForCalc->items
                 ->whereNull('payment_installment_id')
                 ->pluck('id')
                 ->map(fn ($id) => (int) $id)
@@ -820,6 +881,16 @@ class IssueCreditNote
                 && count(array_intersect($itemIds, $freeItemIds)) === count($itemIds);
 
             if ($allSelectedAreFree) {
+                if ($isCancelledOrder && $refundAmount === 0) {
+                    if ($amount > $openFreeUnpaid) {
+                        throw ValidationException::withMessages([
+                            'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $openFreeUnpaid) / 100]),
+                        ]);
+                    }
+
+                    return [$isCancelledOrder, 0];
+                }
+
                 $unpaidShare = min($amount, $openFreeUnpaid);
                 $expectedRefund = $amount - $unpaidShare;
 
@@ -832,7 +903,13 @@ class IssueCreditNote
                 return [$isCancelledOrder, $expectedRefund];
             }
 
-            if ($isCancelledOrder && $itemIds === null && $refundAmount === 0 && $amount === $openFreeUnpaid) {
+            if ($isCancelledOrder && $itemIds === null && $refundAmount === 0) {
+                if ($amount > $openFreeUnpaid) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $openFreeUnpaid) / 100]),
+                    ]);
+                }
+
                 return [$isCancelledOrder, 0];
             }
         }
@@ -844,6 +921,180 @@ class IssueCreditNote
         }
 
         return [$isCancelledOrder, $amount];
+    }
+
+    /**
+     * Remaining uncredited gross (cents) on $itemIds after deducting existing
+     * credit notes, pending refund attempts, and simulated earlier plan items.
+     *
+     * @param  Collection<int, CreditNote>  $existingCreditNotes
+     * @param  Collection<int, CreditNoteRefundAttempt>  $pendingAttempts
+     * @param  list<int>  $additionalPlannedItemIds
+     * @param  list<int>  $itemIds
+     */
+    public static function remainingGrossForItemGroup(
+        Invoice $invoice,
+        Collection $existingCreditNotes,
+        Collection $pendingAttempts,
+        array $additionalPlannedItemIds,
+        array $itemIds,
+    ): int {
+        $groupGross = InvoiceFigures::forItems($invoice, $itemIds)->gross;
+        $alreadyOnGroup = 0;
+
+        foreach ($existingCreditNotes as $note) {
+            if (! is_array($note->credited_item_ids) || $note->credited_item_ids === []) {
+                continue;
+            }
+
+            $noteIds = array_values(array_map('intval', $note->credited_item_ids));
+            $overlap = array_values(array_intersect($noteIds, $itemIds));
+
+            if ($overlap === []) {
+                continue;
+            }
+
+            $alreadyOnGroup += count($overlap) === count($noteIds)
+                ? (int) $note->amount
+                : InvoiceFigures::forItems($invoice, $overlap)->gross;
+        }
+
+        foreach ($pendingAttempts as $pending) {
+            if (! is_array($pending->credited_item_ids) || $pending->credited_item_ids === []) {
+                continue;
+            }
+
+            $pendingIds = array_values(array_map('intval', $pending->credited_item_ids));
+            $overlap = array_values(array_intersect($pendingIds, $itemIds));
+
+            if ($overlap === []) {
+                continue;
+            }
+
+            $alreadyOnGroup += count($overlap) === count($pendingIds)
+                ? (int) $pending->amount
+                : InvoiceFigures::forItems($invoice, $overlap)->gross;
+        }
+
+        $plannedOverlap = array_values(array_intersect($additionalPlannedItemIds, $itemIds));
+
+        if ($plannedOverlap !== []) {
+            $alreadyOnGroup += InvoiceFigures::forItems($invoice, $plannedOverlap)->gross;
+        }
+
+        return max(0, $groupGross - $alreadyOnGroup);
+    }
+
+    /**
+     * Server invariant for `CreditNote::$credited_item_ids`:
+     * - Explicit position selection is preserved.
+     * - On cancelled orders, a 0-€-refund credit on an unpaid free remainder is
+     *   always bound to remaining uncredited free items so `openAmount()` drops
+     *   by its exact amount and VAT stays on those items.
+     * - On cancelled orders where free items have 0 € paid, a scalar cash refund
+     *   (e.g. Einbehalt) is bound to paid plan rate items so it never distorts
+     *   the unpaid free position's VAT buckets.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @param  Collection<int, CreditNote>  $existingCreditNotes
+     * @param  Collection<int, CreditNoteRefundAttempt>  $pendingAttempts
+     * @param  list<int>  $additionalPlannedItemIds
+     * @param  list<int>|null  $requestedItemIds
+     * @return list<int>|null
+     */
+    private static function resolveCreditNoteItemIds(
+        Invoice $invoice,
+        Collection $installments,
+        Collection $existingCreditNotes,
+        Collection $pendingAttempts,
+        array $additionalPlannedItemIds,
+        bool $isCancelledOrder,
+        ?PaymentInstallment $refundInstallment,
+        ?array $requestedItemIds,
+        int $amount,
+        int $effectiveRefundAmount,
+    ): ?array {
+        if ($requestedItemIds !== null) {
+            return $requestedItemIds;
+        }
+
+        if (! $isCancelledOrder || $refundInstallment !== null) {
+            return null;
+        }
+
+        if ($effectiveRefundAmount === 0 && $invoice->openFreeUnpaidAmount() > 0) {
+            $freeIds = $invoice->items
+                ->whereNull('payment_installment_id')
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->filter(fn (int $id) => self::remainingGrossForItemGroup(
+                    $invoice,
+                    $existingCreditNotes,
+                    $pendingAttempts,
+                    $additionalPlannedItemIds,
+                    [$id],
+                ) > 0)
+                ->sort()
+                ->values()
+                ->all();
+
+            if ($freeIds !== [] && $amount <= self::remainingGrossForItemGroup(
+                $invoice,
+                $existingCreditNotes,
+                $pendingAttempts,
+                $additionalPlannedItemIds,
+                $freeIds,
+            )) {
+                return $freeIds;
+            }
+
+            return null;
+        }
+
+        if ($effectiveRefundAmount > 0 && $installments->count() > 1) {
+            $freeInstallments = $installments->filter(
+                fn (PaymentInstallment $row) => $row->payment_plan_id === null && ! $row->isCancelled()
+            );
+            $freePaid = (int) $freeInstallments->sum('paid_amount');
+
+            if ($freeInstallments->isNotEmpty() && $freePaid === 0) {
+                $paidPlanInstallmentIds = $installments
+                    ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id !== null
+                        && ! $row->isCancelled()
+                        && (int) $row->paid_amount > 0)
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+
+                $paidPlanItemIds = $invoice->items
+                    ->filter(fn (InvoiceItem $item) => $item->payment_installment_id !== null
+                        && in_array((int) $item->payment_installment_id, $paidPlanInstallmentIds, true))
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->filter(fn (int $id) => self::remainingGrossForItemGroup(
+                        $invoice,
+                        $existingCreditNotes,
+                        $pendingAttempts,
+                        $additionalPlannedItemIds,
+                        [$id],
+                    ) > 0)
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                if ($paidPlanItemIds !== [] && $amount <= self::remainingGrossForItemGroup(
+                    $invoice,
+                    $existingCreditNotes,
+                    $pendingAttempts,
+                    $additionalPlannedItemIds,
+                    $paidPlanItemIds,
+                )) {
+                    return $paidPlanItemIds;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -1208,7 +1459,7 @@ class IssueCreditNote
             }
 
             if ($isCancelledOrder) {
-                if ($hasMixedVat && $hasUnallocatedCredit && $itemIds !== null) {
+                if ($hasMixedVat && $hasUnallocatedCredit && $itemIds !== null && $effectiveRefundAmount > 0) {
                     throw ValidationException::withMessages([
                         'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
                     ]);
@@ -1230,16 +1481,18 @@ class IssueCreditNote
             $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
 
             if ($itemIds !== null) {
-                if ($isSettlementDeltaPart && count($itemIds) === 1) {
-                    $itemId = $itemIds[0];
-                    $itemGross = InvoiceFigures::forItems($locked, [$itemId])->gross;
-                    $alreadyOnItem = (int) $existingCreditNotes
-                        ->filter(fn (CreditNote $note) => $note->credited_item_ids === [$itemId])
-                        ->sum('amount');
+                if (($isCancelledOrder && $effectiveRefundAmount === 0) || ($isSettlementDeltaPart && count($itemIds) === 1)) {
+                    $itemRemaining = self::remainingGrossForItemGroup(
+                        $locked,
+                        $existingCreditNotes,
+                        $otherPendingAttempts,
+                        [],
+                        $itemIds,
+                    );
 
-                    if ($amount > max(0, $itemGross - $alreadyOnItem)) {
+                    if ($amount > $itemRemaining) {
                         throw ValidationException::withMessages([
-                            'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $itemGross - $alreadyOnItem) / 100]),
+                            'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $itemRemaining) / 100]),
                         ]);
                     }
                 } else {
@@ -1270,36 +1523,29 @@ class IssueCreditNote
                 ]);
             }
 
-            $creditNoteItemIds = $itemIds;
+            $locked->setRelation('installments', $installments);
+            $locked->setRelation('creditNotes', $existingCreditNotes);
 
-            if ($isCancelledOrder
-                && $refundInstallment === null
-                && $creditNoteItemIds === null
-                && $effectiveRefundAmount === 0
-                && $amount === $locked->openFreeUnpaidAmount()
-                && ! ($hasMixedVat && $hasUnallocatedCredit)) {
-                $alreadyCreditedIds = $existingCreditNotes
-                    ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
-                    ->merge($otherPendingAttempts->flatMap(fn (CreditNoteRefundAttempt $pending) => is_array($pending->credited_item_ids) ? $pending->credited_item_ids : []))
-                    ->map(fn ($id) => (int) $id)
-                    ->unique()
-                    ->all();
-                $uncreditedFreeIds = $locked->items
-                    ->whereNull('payment_installment_id')
-                    ->pluck('id')
-                    ->map(fn ($id) => (int) $id)
-                    ->reject(fn (int $id) => in_array($id, $alreadyCreditedIds, true))
-                    ->sort()
-                    ->values()
-                    ->all();
+            $creditNoteItemIds = self::resolveCreditNoteItemIds(
+                $locked,
+                $installments,
+                $existingCreditNotes,
+                $otherPendingAttempts,
+                [],
+                $isCancelledOrder,
+                $refundInstallment,
+                $itemIds,
+                $amount,
+                $effectiveRefundAmount,
+            );
 
-                if ($uncreditedFreeIds !== [] && InvoiceFigures::forItems($locked, $uncreditedFreeIds)->gross === $amount) {
-                    $creditNoteItemIds = $uncreditedFreeIds;
-                }
+            if ($effectiveRefundAmount === 0 && $refundInstallment === null && $installments->count() > 1 && $creditNoteItemIds === null) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $locked->openFreeUnpaidAmount()) / 100]),
+                ]);
             }
 
             if ($hasMixedVat) {
-                $locked->setRelation('creditNotes', $existingCreditNotes);
                 $provisional = (new CreditNote([
                     'amount' => $amount,
                     'credited_item_ids' => $creditNoteItemIds,
@@ -1658,6 +1904,8 @@ class IssueCreditNote
                 hasStripe: true,
                 creditedItemIds: $partialItemIds,
                 refundAmount: $succeededAmount,
+                attemptItemIds: $partialItemIds,
+                updateAttemptItemIds: true,
             );
 
             if ($sameToken) {
@@ -1681,6 +1929,7 @@ class IssueCreditNote
      * @param  list<array{settlement_id: int, payment_intent_id: string, amount: int, step_key: string, status: string, stripe_refund_id: ?string}>  $steps
      * @param  list<int>|null  $creditedItemIds
      * @param  list<array{rate: int, net: int, vat: int}>|null  $plannedTaxLines
+     * @param  list<int>|null  $attemptItemIds
      */
     private function finalizeAttempt(
         Invoice $invoice,
@@ -1699,6 +1948,8 @@ class IssueCreditNote
         ?array $plannedTaxLines = null,
         bool $stripeRefundSkipped = false,
         ?int $refundAmount = null,
+        ?array $attemptItemIds = null,
+        bool $updateAttemptItemIds = false,
     ): CreditNote {
         for ($try = 1; ; $try++) {
             try {
@@ -1719,6 +1970,8 @@ class IssueCreditNote
                     $plannedTaxLines,
                     $stripeRefundSkipped,
                     $refundAmount,
+                    $attemptItemIds,
+                    $updateAttemptItemIds,
                 ): array {
                     if ($invoice->case_id !== null) {
                         ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();
@@ -1750,6 +2003,32 @@ class IssueCreditNote
 
                     $effectiveRefund = $refundAmount ?? $lockedAttempt->effectiveRefundAmount();
 
+                    $resolvedCreditItemIds = $creditedItemIds;
+
+                    if ($resolvedCreditItemIds === null) {
+                        $locked->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes', 'case.primaryShoot']);
+                        $otherPending = CreditNoteRefundAttempt::query()
+                            ->where('invoice_id', $locked->id)
+                            ->where('status', 'pending')
+                            ->whereKeyNot($lockedAttempt->id)
+                            ->get();
+                        $refundInst = $lockedAttempt->refund_installment_id !== null
+                            ? $locked->installments->firstWhere('id', $lockedAttempt->refund_installment_id)
+                            : null;
+                        $resolvedCreditItemIds = self::resolveCreditNoteItemIds(
+                            $locked,
+                            $locked->installments,
+                            $locked->creditNotes,
+                            $otherPending,
+                            [],
+                            $settlementKey !== null || $locked->isOrderCancelled(),
+                            $refundInst,
+                            null,
+                            $amount,
+                            $effectiveRefund,
+                        );
+                    }
+
                     $creditNote = $this->createCreditNote(
                         $locked,
                         $amount,
@@ -1764,7 +2043,7 @@ class IssueCreditNote
                         refundedAmount: $refunded,
                         hasStripe: $hasStripe,
                         stripeRefundSkipped: $stripeRefundSkipped,
-                        creditedItemIds: $creditedItemIds,
+                        creditedItemIds: $resolvedCreditItemIds,
                         plannedTaxLines: $plannedTaxLines,
                         refundAmount: $effectiveRefund,
                     );
@@ -1773,7 +2052,7 @@ class IssueCreditNote
                         'status' => 'completed',
                         'amount' => $amount,
                         'refund_amount' => $effectiveRefund,
-                        'credited_item_ids' => $creditedItemIds,
+                        'credited_item_ids' => $updateAttemptItemIds ? $attemptItemIds : $lockedAttempt->credited_item_ids,
                         'credit_note_id' => $creditNote->id,
                         'steps' => $steps,
                     ])->save();

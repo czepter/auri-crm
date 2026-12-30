@@ -534,6 +534,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
       refund_amount: 0,
     })
 
+    await new Promise((r) => setTimeout(r, 30))
     app.unmount()
 
     // Reopening with draft.credit_free_only === false keeps Einbehalt mode active (80,00 €) instead of resetting to freeOnlyActive
@@ -558,6 +559,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
 
     expect(root2.textContent).toContain('80,00')
     expect(root2.querySelector('input[inputmode="decimal"]')).not.toBeNull()
+    await new Promise((r) => setTimeout(r, 30))
     app2.unmount()
   })
 })

@@ -1748,6 +1748,9 @@
                                     "credit_full_remainder": {
                                         "type": "boolean"
                                     },
+                                    "credit_free_only": {
+                                        "type": "boolean"
+                                    },
                                     "refund_amount": {
                                         "type": [
                                             "integer",

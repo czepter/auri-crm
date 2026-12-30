@@ -1202,8 +1202,15 @@ final class InvoiceFigures
             }
 
             $sameSelectionEarlier = $earlier
-                ->filter(fn (CreditNote $other) => is_array($other->credited_item_ids)
-                    && array_values(array_map('intval', $other->credited_item_ids)) === $selectedIds)
+                ->filter(function (CreditNote $other) use ($selectedIds): bool {
+                    if (! is_array($other->credited_item_ids) || $other->credited_item_ids === []) {
+                        return false;
+                    }
+
+                    $otherIds = array_values(array_map('intval', $other->credited_item_ids));
+
+                    return count(array_intersect($otherIds, $selectedIds)) === count($otherIds);
+                })
                 ->values();
 
             if ($sameSelectionEarlier->isNotEmpty()) {

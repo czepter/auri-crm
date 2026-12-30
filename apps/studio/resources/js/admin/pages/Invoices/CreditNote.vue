@@ -18,7 +18,7 @@ import { Textarea } from '@/ui/textarea'
 import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
 import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 
-type Draft = { taken?: boolean[]; positions?: number[]; credit_full_remainder?: boolean; refund_amount?: number | null; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
+type Draft = { taken?: boolean[]; positions?: number[]; credit_full_remainder?: boolean; credit_free_only?: boolean; refund_amount?: number | null; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
 
 const props = defineProps<{
   invoice: App.Payments.Data.InvoiceDetailData
@@ -43,7 +43,7 @@ const row = computed(() => props.invoice.row)
 const cancelledMode = computed(() => Boolean(props.isOrderCancelled))
 const unpaidPartial = computed(() => cancelledMode.value ? (props.unpaidPartialAmount ?? 0) : 0)
 const unpaidFree = computed(() => (cancelledMode.value && unpaidPartial.value === 0 ? (props.unpaidFreeAmount ?? 0) : 0))
-const creditFreeOnly = ref(unpaidFree.value > 0)
+const creditFreeOnly = ref(unpaidFree.value > 0 ? (props.draft?.credit_free_only ?? true) : false)
 const freeOnlyActive = computed(() => unpaidFree.value > 0 && (props.creditable <= 0 || creditFreeOnly.value))
 const refundInput = ref(centsToEuros(props.draft?.refund_amount ?? props.creditable))
 const refundCents = computed(() => {
@@ -171,7 +171,18 @@ function saveDraft() {
     issued_on: data.issued_on || null,
     taken: taken.value,
     credit_full_remainder: cancelledMode.value ? false : creditFullRemainder.value,
-    ...(cancelledMode.value ? { refund_amount: refundCents.value ?? 0 } : (creditFullRemainder.value ? {} : { positions: selectedPositions.value })),
+    ...(cancelledMode.value
+      ? (freeOnlyActive.value
+          ? {
+              credit_free_only: true,
+              ...(props.unpaidFreePositions?.length ? { positions: props.unpaidFreePositions } : {}),
+              refund_amount: 0,
+            }
+          : {
+              credit_free_only: false,
+              refund_amount: refundCents.value ?? 0,
+            })
+      : (creditFullRemainder.value ? {} : { positions: selectedPositions.value })),
   })).put(`/rechnungen/${row.value.id}/gutschrift/entwurf`)
 }
 </script>

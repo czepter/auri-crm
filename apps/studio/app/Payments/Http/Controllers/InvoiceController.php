@@ -129,52 +129,14 @@ class InvoiceController extends Controller
 
         $creditNoteDrafts = CreditNoteDraft::query()
             ->whereIn('invoice_id', $invoices->modelKeys())
-            ->with(['invoice.items.installment', 'invoice.installments.plan', 'invoice.creditNotes'])
+            ->with(['invoice.items.installment', 'invoice.installments.plan', 'invoice.creditNotes', 'invoice.case.primaryShoot'])
             ->latest('updated_at')
             ->get()
-            ->map(function (CreditNoteDraft $draft): array {
-                $invoice = $draft->invoice;
-                $creditedIds = $invoice->creditNotes
-                    ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
-                    ->map(fn ($id) => (int) $id)
-                    ->unique()
-                    ->all();
-                $items = $invoice->items->values();
-                $draftPositions = is_array($draft->payload['positions'] ?? null)
-                    ? array_values(array_filter(array_map('intval', $draft->payload['positions']), fn (int $pos) => $pos >= 1 && $pos <= $items->count()))
-                    : null;
-
-                $hasMixedVat = count(InvoiceFigures::forInvoice($invoice)->rates) > 1;
-                $isOrderCancelled = $invoice->isOrderCancelled();
-                $openPartialUnpaid = $isOrderCancelled ? $invoice->openPartialPlanUnpaidAmount() : 0;
-
-                if ($isOrderCancelled && isset($draft->payload['refund_amount'])) {
-                    $amount = $openPartialUnpaid + max(0, (int) $draft->payload['refund_amount']);
-                } elseif ($hasMixedVat || ! empty($draft->payload['credit_full_remainder'])) {
-                    $amount = $openPartialUnpaid + $invoice->refundableAmount();
-                } elseif ($draftPositions !== null) {
-                    $draftItemIds = collect($draftPositions)
-                        ->map(fn (int $pos) => (int) $items[$pos - 1]->id)
-                        ->reject(fn (int $id) => in_array($id, $creditedIds, true))
-                        ->unique()
-                        ->values()
-                        ->all();
-                    $amount = $draftItemIds === [] ? 0 : InvoiceFigures::forItems($invoice, $draftItemIds)->gross;
-                } else {
-                    $grosses = InvoiceDetailData::itemGrosses($invoice);
-                    $singleItem = count($grosses) === 1;
-                    $amount = collect($grosses)->reduce(
-                        fn (int $sum, int $gross, int $index) => $sum + (! in_array((int) ($items[$index]->id ?? 0), $creditedIds, true) && ($singleItem || ($draft->payload['taken'][$index] ?? true)) ? $gross : 0),
-                        0,
-                    );
-                }
-
-                return [
-                    'invoiceId' => $invoice->public_id,
-                    'updatedOn' => $draft->updated_at->toDateString(),
-                    'amount' => $amount,
-                ];
-            });
+            ->map(fn (CreditNoteDraft $draft): array => [
+                'invoiceId' => $draft->invoice->public_id,
+                'updatedOn' => $draft->updated_at->toDateString(),
+                'amount' => $draft->resolvedAmount(),
+            ]);
 
         $legacySent = ReadInvoiceReminders::legacySentMap($invoices);
 
@@ -911,12 +873,18 @@ class InvoiceController extends Controller
                     && $invoice->paidAmount() === $detail->gross
                     && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable)));
 
-        $unpaidFreeItemIds = $unpaidFreeAmount > 0 && ! ($hasMixedVat && $unallocatedCreditAmount > 0)
+        $unpaidFreeItemIds = $unpaidFreeAmount > 0
             ? $invoice->items
                 ->whereNull('payment_installment_id')
                 ->pluck('id')
                 ->map(fn ($id) => (int) $id)
-                ->reject(fn (int $id) => in_array($id, $creditedItemIds, true))
+                ->filter(fn (int $id) => IssueCreditNote::remainingGrossForItemGroup(
+                    $invoice,
+                    $invoice->creditNotes,
+                    $otherPendingAttempts,
+                    [],
+                    [$id],
+                ) > 0)
                 ->values()
                 ->all()
             : [];
@@ -971,6 +939,7 @@ class InvoiceController extends Controller
             'positions' => ['nullable', 'array'],
             'positions.*' => ['integer', 'min:1'],
             'credit_full_remainder' => ['sometimes', 'boolean'],
+            'credit_free_only' => ['sometimes', 'boolean'],
             'refund_amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['nullable', 'string', 'max:1000'],
             'send' => ['boolean'],
@@ -1095,13 +1064,12 @@ class InvoiceController extends Controller
 
         if (isset($validated['positions'])) {
             $creditedItemIds = IssueCreditNote::resolvePositionsToItemIds($invoice, $validated['positions']);
-            $derivedAmount = InvoiceFigures::forItems($invoice, $creditedItemIds)->gross;
-
-            if (isset($validated['amount']) && (int) $validated['amount'] !== $derivedAmount) {
-                throw ValidationException::withMessages(['amount' => __('payments.creditNoteItemsAmountMismatch')]);
-            }
-
-            $amount = $derivedAmount;
+            $amount = IssueCreditNote::resolveItemSelectionAmount(
+                $invoice,
+                $creditedItemIds,
+                isset($validated['amount']) ? (int) $validated['amount'] : null,
+                refundAmount: $refundAmount,
+            );
         } elseif ($amount === 0 && $refundAmount !== null) {
             $openUnpaid = $invoice->isOrderCancelled() ? $invoice->openPartialPlanUnpaidAmount() : 0;
             $amount = $openUnpaid + $refundAmount;
