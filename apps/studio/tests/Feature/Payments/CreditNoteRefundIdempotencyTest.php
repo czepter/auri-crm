@@ -12,14 +12,18 @@ use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\CreditNoteSent;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request as McpRequest;
@@ -477,4 +481,171 @@ it('prevents double Stripe refunds on API and MCP retries (>24h) while allowing 
         ->and($mcpFake->requests)->toHaveCount(2)
         ->and(CreditNote::query()->where('invoice_id', $mcpInvoice->id)->orderBy('id')->pluck('stripe_refund_id')->all())
         ->toBe(['re_mcp_1', 're_mcp_2']);
+});
+
+it('A1: reconciles every pending attempt on the invoice under lock (release unrefunded, finalize refunded without mail, record partial multi-settlement, keep blocked if uncheckable)', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    // 1. Unrefunded foreign pending attempt from SettlePaymentPlan (refund_installment_id != null) does NOT lock Studio form or new tokens.
+    $inv1 = stripeCreditInvoice('pi_a1_unrefunded', 'cs_a1_unrefunded');
+    $rate1 = $inv1->installments->firstOrFail();
+    $settlement1 = $rate1->stripeCheckoutSettlements->firstOrFail();
+
+    CreditNoteRefundAttempt::query()->create([
+        'request_token' => 'settle:plan1:rate1',
+        'invoice_id' => $inv1->id,
+        'refund_installment_id' => $rate1->id,
+        'amount' => 75_000,
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $settlement1->id,
+            'payment_intent_id' => 'pi_a1_unrefunded',
+            'amount' => 75_000,
+            'step_key' => 'settle:plan1:rate1',
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    // Studio form must NOT inject the SettlePaymentPlan token.
+    $formProps = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$inv1->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($formProps['refundToken'])->not->toBe('settle:plan1:rate1');
+
+    // Stripe confirms 0 refunds for settle:plan1:rate1 -> stale reservation is freed and Studio full credit note succeeds.
+    $fake1 = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['id' => 're_a1_studio_full', 'object' => 'refund', 'amount' => 75_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake1);
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$inv1->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$inv1->public_id}/gutschrift", [
+            'amount' => 75_000,
+            'reason' => 'Vollgutschrift nach verwaistem Plan-Versuch',
+            'refund_token' => $formProps['refundToken'],
+            'send' => false,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(CreditNoteRefundAttempt::query()->where('request_token', 'settle:plan1:rate1')->exists())->toBeFalse()
+        ->and(CreditNote::query()->where('invoice_id', $inv1->id)->sole()->stripe_refund_id)->toBe('re_a1_studio_full')
+        ->and($settlement1->fresh()->refunded_amount)->toBe(75_000);
+
+    // 2. Foreign pending attempt ALREADY refunded at Stripe: reconciler finalizes it (no second refund, no client mail) and lets subsequent credit note use only remaining balance.
+    $inv2 = stripeCreditInvoice('pi_a1_refunded', 'cs_a1_refunded');
+    $settlement2 = $inv2->installments->firstOrFail()->stripeCheckoutSettlements->firstOrFail();
+
+    CreditNoteRefundAttempt::query()->create([
+        'request_token' => 'api:foreign-crashed-tok',
+        'invoice_id' => $inv2->id,
+        'amount' => 30_000,
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $settlement2->id,
+            'payment_intent_id' => 'pi_a1_refunded',
+            'amount' => 30_000,
+            'step_key' => 'api:foreign-crashed-tok',
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    $fake2 = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => [
+            'object' => 'list',
+            'data' => [[
+                'id' => 're_a1_foreign_300',
+                'object' => 'refund',
+                'amount' => 30_000,
+                'status' => 'succeeded',
+                'metadata' => ['auri_refund_key' => 'api:foreign-crashed-tok'],
+            ]],
+            'has_more' => false,
+        ]],
+        ['status' => 200, 'body' => ['id' => 're_a1_followup_200', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake2);
+
+    $followup = app(IssueCreditNote::class)($inv2->fresh(), 20_000, 'Weitere Teilgutschrift', $admin, idempotencyKey: 'tok-a1-followup');
+
+    $notes2 = CreditNote::query()->where('invoice_id', $inv2->id)->orderBy('id')->get();
+    expect($notes2)->toHaveCount(2)
+        ->and($notes2[0]->amount)->toBe(30_000)
+        ->and($notes2[0]->stripe_refund_id)->toBe('re_a1_foreign_300')
+        ->and($notes2[1]->id)->toBe($followup->id)
+        ->and($notes2[1]->stripe_refund_id)->toBe('re_a1_followup_200')
+        ->and($settlement2->fresh()->refunded_amount)->toBe(50_000);
+    Notification::assertNotSentTo($inv2->contact, CreditNoteSent::class);
+
+    // 3. Multi-settlement partial success: S1 refunded (40_000), S2 throws CardException (402) -> S1 is immediately booked as CreditNote and S2 is not stuck.
+    $inv3 = stripeCreditInvoice('pi_a1_ms1', 'cs_a1_ms1');
+    $rate3 = $inv3->installments->firstOrFail();
+    $s3a = $rate3->stripeCheckoutSettlements->firstOrFail();
+    $s3a->update(['amount' => 40_000]);
+    $s3b = StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $rate3->id,
+        'session_id' => 'cs_a1_ms2',
+        'payment_intent_id' => 'pi_a1_ms2',
+        'amount' => 35_000,
+        'applied' => true,
+        'settled_at' => now(),
+    ]);
+
+    $fake3 = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_a1_ms1', 'object' => 'refund', 'amount' => 40_000, 'status' => 'succeeded']],
+        ['status' => 402, 'body' => ['error' => ['type' => 'card_error', 'message' => 'Charge already disputed']]],
+        ['status' => 200, 'body' => ['id' => 're_a1_ms2_later', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake3);
+
+    expect(fn () => app(IssueCreditNote::class)($inv3->fresh(), 60_000, 'Multi-Settlement', $admin, idempotencyKey: 'tok-a1-ms'))
+        ->toThrow(ValidationException::class);
+
+    $partialNote3 = CreditNote::query()->where('invoice_id', $inv3->id)->sole();
+    expect($partialNote3->amount)->toBe(40_000)
+        ->and($partialNote3->stripe_refund_id)->toBe('re_a1_ms1')
+        ->and($s3a->fresh()->refunded_amount)->toBe(40_000)
+        ->and($s3b->fresh()->refunded_amount)->toBe(0)
+        ->and(CreditNoteRefundAttempt::query()->where('invoice_id', $inv3->id)->where('status', 'pending')->exists())->toBeFalse();
+
+    // Remaining balance on S2 is immediately usable for a new credit note.
+    $laterNote3 = app(IssueCreditNote::class)($inv3->fresh(), 15_000, 'Rest auf S2', $admin, idempotencyKey: 'tok-a1-ms-rest');
+    expect($laterNote3->stripe_refund_id)->toBe('re_a1_ms2_later')
+        ->and($s3b->fresh()->refunded_amount)->toBe(15_000);
+
+    // 4. Uncheckable pending attempt (Stripe 500 on refunds->all): stays locked with clear ValidationException, ZERO POST /v1/refunds.
+    $inv4 = stripeCreditInvoice('pi_a1_down', 'cs_a1_down');
+    $settlement4 = $inv4->installments->firstOrFail()->stripeCheckoutSettlements->firstOrFail();
+
+    CreditNoteRefundAttempt::query()->create([
+        'request_token' => 'tok-a1-down-pending',
+        'invoice_id' => $inv4->id,
+        'amount' => 25_000,
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $settlement4->id,
+            'payment_intent_id' => 'pi_a1_down',
+            'amount' => 25_000,
+            'step_key' => 'tok-a1-down-pending',
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    $fake4 = new FakeStripeHttpClient([
+        ['status' => 500, 'body' => ['error' => ['type' => 'api_error', 'message' => 'Stripe down']]],
+    ]);
+    ApiRequestor::setHttpClient($fake4);
+
+    expect(fn () => app(IssueCreditNote::class)($inv4->fresh(), 10_000, 'Neuer Versuch bei Ausfall', $admin, idempotencyKey: 'tok-a1-new'))
+        ->toThrow(ValidationException::class);
+
+    $postCalls4 = array_filter($fake4->requests, fn (array $r) => strtolower($r['method']) === 'post');
+    expect($postCalls4)->toBeEmpty()
+        ->and(CreditNoteRefundAttempt::query()->where('request_token', 'tok-a1-down-pending')->value('status'))->toBe('pending');
 });
