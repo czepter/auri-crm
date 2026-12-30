@@ -810,3 +810,218 @@ it('A4: supports optional request_token on MCP issue_credit_note and clearly rep
         ->and($data5['creditNote']['id'] ?? null)->toBe($data4['creditNote']['id'])
         ->and($data5['notice'] ?? '')->toContain('request_token');
 });
+
+it('Fund 1: never reuses a completed old refund_token in creditNoteForm across multi-settlement partial success (R==X and R!=X) or crash-plus-changed-selection while keeping true replays idempotent', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    // 1. Multi-settlement partial success with R == X (20_000 finalized, 20_000 remaining): must mint fresh token and refund second 20_000 instead of silently swallowing it.
+    $invEq = stripeCreditInvoice('pi_f1_eq_1', 'cs_f1_eq_1');
+    $rateEq = $invEq->installments->firstOrFail();
+    $sEq1 = $rateEq->stripeCheckoutSettlements->firstOrFail();
+    $sEq1->update(['amount' => 20_000]);
+    $sEq2 = StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $rateEq->id,
+        'session_id' => 'cs_f1_eq_2',
+        'payment_intent_id' => 'pi_f1_eq_2',
+        'amount' => 55_000,
+        'applied' => true,
+    ]);
+
+    $formEq0 = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invEq->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $tokEq1 = $formEq0['refundToken'];
+
+    $fakeEq = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_f1_eq_1', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+        ['status' => 402, 'body' => ['error' => ['type' => 'card_error', 'message' => 'Temporary card error']]],
+        ['status' => 200, 'body' => ['id' => 're_f1_eq_2', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeEq);
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invEq->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invEq->public_id}/gutschrift", [
+            'amount' => 40_000,
+            'reason' => 'Zwei Positionen',
+            'refund_token' => $tokEq1,
+        ])
+        ->assertRedirect("/rechnungen/{$invEq->public_id}/gutschrift/neu")
+        ->assertSessionHasErrors('amount');
+
+    $formEq1 = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invEq->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($formEq1['refundToken'])->not->toBe($tokEq1);
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invEq->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invEq->public_id}/gutschrift", [
+            'amount' => 20_000,
+            'reason' => 'Restposition R == X',
+            'refund_token' => $formEq1['refundToken'],
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(CreditNote::query()->where('invoice_id', $invEq->id)->orderBy('id')->pluck('stripe_refund_id')->all())
+        ->toBe(['re_f1_eq_1', 're_f1_eq_2'])
+        ->and($sEq1->fresh()->refunded_amount)->toBe(20_000)
+        ->and($sEq2->fresh()->refunded_amount)->toBe(20_000);
+
+    // 2. Multi-settlement partial success with R != X (50_000 finalized, 25_000 remaining): must mint fresh token and avoid 422 loop.
+    $invNeq = stripeCreditInvoice('pi_f1_neq_1', 'cs_f1_neq_1');
+    $rateNeq = $invNeq->installments->firstOrFail();
+    $sNeq1 = $rateNeq->stripeCheckoutSettlements->firstOrFail();
+    $sNeq1->update(['amount' => 50_000]);
+    $sNeq2 = StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $rateNeq->id,
+        'session_id' => 'cs_f1_neq_2',
+        'payment_intent_id' => 'pi_f1_neq_2',
+        'amount' => 25_000,
+        'applied' => true,
+    ]);
+
+    $tokNeq1 = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invNeq->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props']['refundToken'];
+
+    $fakeNeq = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_f1_neq_1', 'object' => 'refund', 'amount' => 50_000, 'status' => 'succeeded']],
+        ['status' => 402, 'body' => ['error' => ['type' => 'card_error', 'message' => 'Temporary card error']]],
+        ['status' => 200, 'body' => ['id' => 're_f1_neq_2', 'object' => 'refund', 'amount' => 25_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeNeq);
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invNeq->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invNeq->public_id}/gutschrift", [
+            'amount' => 75_000,
+            'reason' => 'Alles',
+            'refund_token' => $tokNeq1,
+        ])
+        ->assertRedirect("/rechnungen/{$invNeq->public_id}/gutschrift/neu")
+        ->assertSessionHasErrors('amount');
+
+    $tokNeq2 = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invNeq->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props']['refundToken'];
+
+    expect($tokNeq2)->not->toBe($tokNeq1);
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invNeq->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invNeq->public_id}/gutschrift", [
+            'amount' => 25_000,
+            'reason' => 'Restposition R != X',
+            'refund_token' => $tokNeq2,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(CreditNote::query()->where('invoice_id', $invNeq->id)->orderBy('id')->pluck('stripe_refund_id')->all())
+        ->toBe(['re_f1_neq_1', 're_f1_neq_2'])
+        ->and($sNeq2->fresh()->refunded_amount)->toBe(25_000);
+
+    // 3. Crash after Stripe refund (X = 20_000) + changed selection (Y = 50_000 != X): T1 finalized as completed -> redirect GET must mint fresh token for both R==X and R!=X.
+    $invCrash = stripeCreditInvoice('pi_f1_crash', 'cs_f1_crash');
+    $sCrash = $invCrash->installments->firstOrFail()->stripeCheckoutSettlements->firstOrFail();
+
+    CreditNoteRefundAttempt::query()->create([
+        'request_token' => 'tok-f1-crash-1',
+        'invoice_id' => $invCrash->id,
+        'amount' => 20_000,
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $sCrash->id,
+            'payment_intent_id' => 'pi_f1_crash',
+            'amount' => 20_000,
+            'step_key' => 'tok-f1-crash-1',
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    $tokCrashReopen = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invCrash->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props']['refundToken'];
+    expect($tokCrashReopen)->toBe('tok-f1-crash-1');
+
+    $fakeCrash = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => [
+            'object' => 'list',
+            'data' => [[
+                'id' => 're_f1_crash_200',
+                'object' => 'refund',
+                'amount' => 20_000,
+                'status' => 'succeeded',
+                'metadata' => ['auri_refund_key' => 'tok-f1-crash-1'],
+            ]],
+            'has_more' => false,
+        ]],
+        ['status' => 200, 'body' => ['id' => 're_f1_crash_second_200', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_f1_crash_third_150', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeCrash);
+
+    // Changed selection Y=50_000 != X=20_000 finalizes tok-f1-crash-1 as completed and throws creditNoteTokenMismatch.
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invCrash->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invCrash->public_id}/gutschrift", [
+            'amount' => 50_000,
+            'reason' => 'Geänderte Auswahl',
+            'refund_token' => $tokCrashReopen,
+        ])
+        ->assertRedirect("/rechnungen/{$invCrash->public_id}/gutschrift/neu")
+        ->assertSessionHasErrors('amount');
+
+    $tokAfterMismatch = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invCrash->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props']['refundToken'];
+    expect($tokAfterMismatch)->not->toBe('tok-f1-crash-1');
+
+    // Follow-up R == X (20_000) succeeds and refunds a second time.
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invCrash->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invCrash->public_id}/gutschrift", [
+            'amount' => 20_000,
+            'reason' => 'Zweite Teilgutschrift R==X',
+            'refund_token' => $tokAfterMismatch,
+        ])
+        ->assertSessionHasNoErrors();
+
+    // True double-click replay with the SAME token still deduplicates cleanly (zero third refund).
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invCrash->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invCrash->public_id}/gutschrift", [
+            'amount' => 20_000,
+            'reason' => 'Zweite Teilgutschrift R==X',
+            'refund_token' => $tokAfterMismatch,
+        ])
+        ->assertSessionHasNoErrors();
+
+    // Fresh form + R != X (15_000) succeeds cleanly.
+    $tokThird = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invCrash->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props']['refundToken'];
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invCrash->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invCrash->public_id}/gutschrift", [
+            'amount' => 15_000,
+            'reason' => 'Dritte Teilgutschrift R!=X',
+            'refund_token' => $tokThird,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(CreditNote::query()->where('invoice_id', $invCrash->id)->orderBy('id')->pluck('stripe_refund_id')->all())
+        ->toBe(['re_f1_crash_200', 're_f1_crash_second_200', 're_f1_crash_third_150'])
+        ->and($sCrash->fresh()->refunded_amount)->toBe(55_000);
+});
