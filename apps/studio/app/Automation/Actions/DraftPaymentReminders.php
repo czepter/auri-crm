@@ -248,7 +248,7 @@ class DraftPaymentReminders
         if ($fresh === null
             || $fresh->first_reminder_sent_at->setTimezone($timezone)->toDateString() > $cutoffDate
             || ! $this->hasDiscardedSecondReminderDraft($fresh)
-            || InvoicePaymentRule::hasPendingStripePayment($fresh)) {
+            || InvoicePaymentRule::hasBlockingStripeSessionForEscalation($fresh)) {
             return;
         }
 
@@ -276,7 +276,7 @@ class DraftPaymentReminders
             ->filter(fn (PaymentInstallment $installment) => $installment->second_reminder_sent_at->setTimezone($timezone)->toDateString() <= $cutoffDate);
 
         foreach ($afterSecond as $candidate) {
-            if (! InvoicePaymentRule::hasPendingStripePayment($candidate)) {
+            if (! InvoicePaymentRule::hasBlockingStripeSessionForEscalation($candidate)) {
                 $this->escalateInstallment($candidate, requireSecondReminderSent: true);
             }
         }
@@ -289,7 +289,7 @@ class DraftPaymentReminders
                 && $this->hasDiscardedSecondReminderDraft($installment));
 
         foreach ($afterDiscardedDraft as $candidate) {
-            if (! InvoicePaymentRule::hasPendingStripePayment($candidate)) {
+            if (! InvoicePaymentRule::hasBlockingStripeSessionForEscalation($candidate)) {
                 $this->escalateInstallment($candidate, requireSecondReminderSent: false);
             }
         }

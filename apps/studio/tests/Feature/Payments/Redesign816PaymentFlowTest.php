@@ -887,7 +887,10 @@ it('F4 (Variante A): escalates a discarded 2nd-reminder draft to Anrufen 14 days
     $rateF->update(['status' => PaymentInstallmentStatus::Paid, 'paid_amount' => 17_000, 'paid_on' => today()->toDateString()]);
     $invoiceG->update(['cancelled_at' => now()]);
 
-    // Discard A (day 8), B (day 15), D (paused), E (SEPA processing); leave C untouched.
+    // Discard A (day 8), B (day 15, session expired at Stripe), D (paused), E (SEPA processing); leave C untouched.
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        stripeSession816('cs_f4_b', 'expired', 'unpaid', 28_000),
+    ]));
     $this->actingAs($admin, 'staff')->post("/posteingang/entwuerfe/{$draftA->public_id}/verwerfen")->assertRedirect();
     $this->actingAs($admin, 'staff')->post("/posteingang/entwuerfe/{$draftB->public_id}/verwerfen")->assertRedirect();
     $this->actingAs($admin, 'staff')->post("/posteingang/entwuerfe/{$draftD->public_id}/verwerfen")->assertRedirect();
@@ -920,8 +923,11 @@ it('F4 (Variante A): escalates a discarded 2nd-reminder draft to Anrufen 14 days
     app(DraftPaymentReminders::class)();
     expect($rateA->fresh()->reminder_escalated_at)->toBeNull();
 
-    // Day 14 for A (+1 more day): daily run escalates A to "Anrufen"; C/D/E/F/G remain unescalated; ZERO client mails; no 2nd draft recreated.
+    // Day 14 for A (+1 more day): daily run checks expired session at Stripe and escalates A to "Anrufen"; C/D/E/F/G remain unescalated; ZERO client mails; no 2nd draft recreated.
     $this->travel(1)->days();
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        stripeSession816('cs_f4_a', 'expired', 'unpaid', 39_000),
+    ]));
     app(DraftPaymentReminders::class)();
 
     expect($rateA->fresh()->reminder_escalated_at)->not->toBeNull()

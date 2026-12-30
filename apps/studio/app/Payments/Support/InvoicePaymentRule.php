@@ -274,6 +274,130 @@ final class InvoicePaymentRule
     }
 
     /**
+     * Read-only escalation guard mirroring expireOpenStripeSessions(): blocks
+     * "Anrufen" while an async SEPA payment is processing, a Checkout Session is
+     * still open or paid without webhook, or an uncheckable session is within
+     * the 25h window. Never mutates sessions or installment state.
+     */
+    public static function hasBlockingStripeSessionForEscalation(PaymentInstallment $installment): bool
+    {
+        if (self::hasPendingStripePayment($installment)) {
+            return true;
+        }
+
+        $invoice = $installment->invoice;
+        $rows = $invoice !== null
+            ? $invoice->installments()->get()
+            : collect([$installment]);
+
+        $rowIds = $rows->pluck('id')->all();
+
+        $tracked = StripeCheckoutSession::query()
+            ->whereIn('payment_installment_id', $rowIds)
+            ->get()
+            ->keyBy('session_id');
+
+        $settledIds = array_fill_keys(
+            StripeCheckoutSettlement::query()
+                ->whereIn('payment_installment_id', $rowIds)
+                ->pluck('session_id')
+                ->all(),
+            true,
+        );
+
+        /** @var array<string, ?CarbonInterface> $sessionMap */
+        $sessionMap = [];
+
+        foreach ($tracked as $sessionId => $record) {
+            if ($record->expired_at !== null || $record->failed_at !== null || isset($settledIds[$sessionId])) {
+                continue;
+            }
+
+            if ($record->processing_at !== null) {
+                return true;
+            }
+
+            $sessionMap[$sessionId] = $record->created_at;
+        }
+
+        foreach ($rows as $row) {
+            if ($row->stripe_checkout_session_id !== null
+                && ! $tracked->has($row->stripe_checkout_session_id)
+                && ! isset($settledIds[$row->stripe_checkout_session_id])) {
+                $sessionMap[$row->stripe_checkout_session_id] = $row->updated_at ?? $row->created_at;
+            }
+        }
+
+        if ($sessionMap === []) {
+            return false;
+        }
+
+        $stripeEnabled = (bool) StudioSettings::current()->payments_stripe_enabled;
+        $activeSecret = PaymentSettings::activeStripeSecretKey();
+        $liveSecret = PaymentSettings::liveStripeSecretKey();
+        $activeClient = $activeSecret === null ? null : new StripeClient($activeSecret);
+        $liveIsLive = $liveSecret !== null && (str_starts_with($liveSecret, 'sk_live_') || str_starts_with($liveSecret, 'rk_live_'));
+        $liveClient = ! $liveIsLive ? null : ($liveSecret === $activeSecret ? $activeClient : new StripeClient($liveSecret));
+        $activeIsLive = $activeSecret !== null && (str_starts_with($activeSecret, 'sk_live_') || str_starts_with($activeSecret, 'rk_live_'));
+
+        foreach ($sessionMap as $sessionId => $createdAt) {
+            $isTestSession = str_starts_with($sessionId, 'cs_test_');
+            $isLiveSession = str_starts_with($sessionId, 'cs_live_');
+            $isStale = $createdAt !== null && $createdAt->lte(now()->subHours(self::STRIPE_SESSION_MAX_AGE_HOURS));
+
+            if ($activeIsLive && $isTestSession) {
+                continue;
+            }
+
+            $client = $isLiveSession ? $liveClient : $activeClient;
+
+            if ($client === null) {
+                if (! $isStale) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            try {
+                $session = $client->checkout->sessions->retrieve($sessionId);
+            } catch (InvalidRequestException $e) {
+                $missing = $e->getHttpStatus() === 404 || $e->getStripeCode() === 'resource_missing';
+
+                if ($missing && ($isTestSession || $isStale)) {
+                    continue;
+                }
+
+                report($e);
+
+                return true;
+            } catch (AuthenticationException|PermissionException $e) {
+                if ($isStale) {
+                    continue;
+                }
+
+                report($e);
+
+                return true;
+            } catch (Throwable $e) {
+                if (! $stripeEnabled && $isStale) {
+                    continue;
+                }
+
+                report($e);
+
+                return true;
+            }
+
+            if ($session->status !== 'expired') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Expires all open Stripe Checkout Sessions on the installment's invoice
      * before a manual booking, cancellation, or plan settlement commits. Refuses
      * when a Stripe payment is already complete/processing or a still-live session
