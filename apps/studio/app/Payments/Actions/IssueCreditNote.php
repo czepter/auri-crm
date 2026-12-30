@@ -478,7 +478,9 @@ class IssueCreditNote
         $figures = InvoiceFigures::forInvoice($invoice);
 
         if ($invoice->paidAmount() < $figures->gross) {
-            return __('payments.creditNoteMixedVatPartialPaidOutsideAuri');
+            return $invoice->isImported()
+                ? __('payments.creditNoteMixedVatPartialPaidImported')
+                : __('payments.creditNoteMixedVatPartialPaidOutsideAuri');
         }
 
         if (self::hasSettledPlanRetention($invoice, $existingCreditNotes)) {

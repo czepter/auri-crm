@@ -124,9 +124,13 @@ class CancelInvoice
         $invoice->loadMissing(['items.installment', 'installments.plan.case']);
         $figures = InvoiceFigures::forInvoice($invoice);
 
-        return count($figures->rates) > 1 && $invoice->paidAmount() < $figures->gross
-            ? __('payments.cancelMixedVatPartialPaidOutsideAuri')
-            : __('payments.cancelPaidRefused');
+        if (count($figures->rates) > 1 && $invoice->paidAmount() < $figures->gross) {
+            return $invoice->isImported()
+                ? __('payments.cancelMixedVatPartialPaidImported')
+                : __('payments.cancelMixedVatPartialPaidOutsideAuri');
+        }
+
+        return __('payments.cancelPaidRefused');
     }
 
     private function retire(PaymentInstallment $installment, CancellationKind $kind): void

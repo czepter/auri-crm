@@ -13,6 +13,7 @@ return [
     // den Storno — welcher von beiden, sagt der Vertrag.
     'cancelPaidRefused' => 'Bezahlte Rechnung: Gutschrift statt Storno',
     'cancelMixedVatPartialPaidOutsideAuri' => 'Storno und Gutschrift sind für diese teilbezahlte Rechnung mit gemischten Steuersätzen in Auri nicht möglich und müssen außerhalb von Auri geklärt werden.',
+    'cancelMixedVatPartialPaidImported' => 'Storno und eigene Gutschrift sind für diese teilbezahlte Rechnung mit gemischten Steuersätzen in Auri nicht möglich. Bitte Gutschrift extern ausstellen und importieren.',
     'cancelUndatedRefused' => 'Rate ohne Eingangsdatum: erst „Datum nachtragen“',
     'cancelAmountlessUndoRefused' => 'Bezahlte Rate ohne Zahlbetrag: erst „Rückgängig“ wählen',
     'cancelAmountlessRefused' => 'Bezahlte Rate ohne Zahlbetrag lässt sich nicht stornieren',
@@ -112,6 +113,7 @@ return [
     'creditNoteItemAlreadyCredited' => 'Mindestens eine gewählte Position wurde bereits gutgeschrieben.',
     'creditNoteMixedVatFullOnly' => 'Bei gemischten Steuersätzen ist nur die Gutschrift über den gesamten offenen Restbetrag möglich.',
     'creditNoteMixedVatPartialPaidOutsideAuri' => 'Eine Gutschrift zu dieser teilbezahlten Rechnung mit gemischten Steuersätzen ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
+    'creditNoteMixedVatPartialPaidImported' => 'Für diese teilbezahlte Rechnung mit gemischten Steuersätzen kann Auri keine eigene Gutschrift ausstellen. Bitte Gutschrift extern ausstellen und importieren.',
     'creditNoteUnallocatedRemainderOnly' => 'Nach einer Gutschrift ohne Positionszuordnung ist bei gemischten Steuersätzen nur noch der komplette Restbetrag gutschreibbar.',
     'creditNoteRemainderTaxUnclear' => 'Die Steuerzeilen der bisherigen Gutschriften sind nicht vollständig belegbar. Eine weitere Gutschrift ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
     'creditNoteRemainderTaxUnclearImported' => 'Die Steuerzeilen der bisherigen Gutschriften sind nicht vollständig belegbar. Bitte Gutschrift extern ausstellen und importieren.',
