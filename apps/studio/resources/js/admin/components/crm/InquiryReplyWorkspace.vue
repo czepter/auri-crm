@@ -39,6 +39,7 @@ const props = defineProps<{
   mailTemplates: App.Documents.Data.MailTemplateData[]
   replyToken: string
   replyBlocker: string | null
+  replyPartialPending?: boolean
   latestMessageId: string | null
   canManageMessages: boolean
   canManageQuotes: boolean
@@ -420,9 +421,9 @@ const summaryLine = computed(() => [props.lead.typeLabel, props.primaryVenue].fi
         </Alert>
 
         <Alert v-if="staleError" variant="danger" role="alert" class="mb-4">
-          <AlertTitle>{{ $t('lead.replyStaleTitle') }}</AlertTitle>
+          <AlertTitle>{{ replyPartialPending ? $t('lead.replyPartialTitle') : $t('lead.replyStaleTitle') }}</AlertTitle>
           <AlertDescription>{{ staleError }}</AlertDescription>
-          <div class="mt-2">
+          <div v-if="!replyPartialPending" class="mt-2">
             <Button variant="secondary" size="sm" type="button" @click="reloadState">
               {{ $t('lead.replyReload') }}
             </Button>

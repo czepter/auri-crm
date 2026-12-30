@@ -107,16 +107,46 @@ class LeadCaseController extends Controller
 
         $oldToken = request()->old('send_token');
         $errors = request()->session()->get('errors');
-        $hasIncompleteForOldToken = is_string($oldToken) && $oldToken !== ''
-            && $latestThread !== null
-            && $latestThread->messages->contains(
-                fn (Message $message) => $message->author_id !== null
-                    && in_array($message->delivery_state, ['sending', 'failed'], true)
-                    && in_array($oldToken, $message->send_tokens ?? [], true),
-            );
-        $retryToken = $errors !== null && ($errors->has('mail') || $hasIncompleteForOldToken)
-            ? $oldToken
-            : null;
+        $isPartialChangeError = $errors?->first('reply') === __('crm.replyPartialChanged');
+        $keepAfterUpdate = request()->session()->get("lead_reply_retry_keep.{$case->public_id}");
+
+        $latestVisibleId = $conversation?->messages
+            ?->reject(fn (Message $message) => $message->delivery_state === 'sending')
+            ->last()?->id;
+
+        $findIncomplete = function (mixed $token) use ($case): ?Message {
+            if (! is_string($token) || $token === '') {
+                return null;
+            }
+
+            return Message::query()
+                ->whereHas('thread', fn ($q) => $q->where('case_id', $case->id))
+                ->whereNotNull('author_id')
+                ->whereIn('delivery_state', ['sending', 'failed'])
+                ->whereJsonContains('send_tokens', $token)
+                ->latest('id')
+                ->first();
+        };
+
+        $retryToken = null;
+
+        if ($errors !== null && $errors->has('mail') && is_string($oldToken) && $oldToken !== '') {
+            $retryToken = $oldToken;
+        } elseif ($isPartialChangeError && $findIncomplete($oldToken) !== null) {
+            $retryToken = $oldToken;
+        } elseif ($errors !== null && $errors->hasAny(['subject', 'body'])) {
+            $incomplete = $findIncomplete($oldToken);
+
+            if ($incomplete !== null && ($latestVisibleId === null || $latestVisibleId <= $incomplete->id)) {
+                $retryToken = $oldToken;
+            }
+        } elseif (is_string($keepAfterUpdate) && $keepAfterUpdate !== '') {
+            $incomplete = $findIncomplete($keepAfterUpdate);
+
+            if ($incomplete !== null && ($latestVisibleId === null || $latestVisibleId <= $incomplete->id)) {
+                $retryToken = $keepAfterUpdate;
+            }
+        }
 
         return Inertia::render('Leads/Show', [
             'tab' => $tab,
@@ -179,6 +209,7 @@ class LeadCaseController extends Controller
                 app(DocumentMergeData::class)->forCase($case),
             )),
             'replyToken' => is_string($retryToken) && $retryToken !== '' ? $retryToken : (string) Str::uuid(),
+            'replyPartialPending' => $isPartialChangeError,
             'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
             'booking' => LiveUpdate::live(
                 auth('staff')->user()?->can('book', $case)
@@ -277,8 +308,14 @@ class LeadCaseController extends Controller
                 $validated['decline_reason'] ?? null,
             );
         } catch (InquiryReplyDeliveryException $e) {
+            if (is_string($validated['send_token'] ?? null) && $validated['send_token'] !== '') {
+                $request->session()->put("lead_reply_retry.{$case->public_id}", $validated['send_token']);
+            }
+
             throw ValidationException::withMessages(['mail' => $e->getMessage()]);
         }
+
+        $request->session()->forget("lead_reply_retry.{$case->public_id}");
 
         if (($validated['then'] ?? null) === 'create_quote' && auth('staff')->user()->can('manageQuotes', $case)) {
             return redirect("/angebote/neu?projekt={$case->public_id}");
@@ -410,6 +447,12 @@ class LeadCaseController extends Controller
                     ]);
             }
         });
+
+        $pendingRetryToken = $request->session()->get("lead_reply_retry.{$case->public_id}");
+
+        if (is_string($pendingRetryToken) && $pendingRetryToken !== '') {
+            $request->session()->flash("lead_reply_retry_keep.{$case->public_id}", $pendingRetryToken);
+        }
 
         return back();
     }

@@ -181,6 +181,14 @@ class ReplyToInquiry
                         ->map(fn ($id) => (int) $id)
                         ->all();
 
+                    if ($alreadyDeliveredIds === [] && $latestVisible !== null && $latestVisible->id > $incomplete->id) {
+                        $incomplete->delete();
+                        $incomplete = null;
+                    }
+                }
+
+                if ($incomplete !== null) {
+
                     $hasMailableParticipant = $thread->participants()
                         ->active()
                         ->whereNotNull('contact_id')

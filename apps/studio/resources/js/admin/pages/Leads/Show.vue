@@ -85,11 +85,13 @@ const props = withDefaults(defineProps<{
     mailTemplates?: App.Documents.Data.MailTemplateData[];
     replyToken?: string;
     replyBlocker?: string | null;
+    replyPartialPending?: boolean;
     booking?: BookingPreview | null;
 }>(), {
     mailTemplates: () => [],
     replyToken: "",
     replyBlocker: null,
+    replyPartialPending: false,
     booking: null,
 });
 
@@ -596,6 +598,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                     :mail-templates="mailTemplates"
                     :reply-token="replyToken"
                     :reply-blocker="replyBlocker"
+                    :reply-partial-pending="replyPartialPending"
                     :latest-message-id="latestMessageId"
                     :can-manage-messages="header.canManageMessages"
                     :can-manage-quotes="header.canManageQuotes"
