@@ -569,7 +569,7 @@ it('N-02 part 1: reads pre-v0.27.2 credit note snapshots without vatLines or sma
     $invoice->forceFill(['vat_mode' => null, 'vat_rate' => null, 'tax_lines' => null])->save();
     $cn = app(IssueCreditNote::class)($invoice->fresh(), 5_000, 'Alte Teilgutschrift');
     $pdfPath = "credit-notes/{$cn->tenant_id}/{$cn->public_id}.pdf";
-    $cn->forceFill(['pdf_path' => $pdfPath])->save();
+    $cn->forceFill(['pdf_path' => $pdfPath, 'tax_lines' => null])->save();
 
     Storage::disk('documents')->put(MergeDataSnapshot::pathFor($pdfPath), json_encode([
         'creditNote' => [
@@ -1706,7 +1706,8 @@ it('S-02: SettlePaymentPlan :part:2 and position-based credit notes refuse with 
     $gs1 = CreditNote::query()->where('invoice_id', $inv->id)->sole();
     $counterBefore = NumberCounter::where('document_type', DocumentType::CreditNote->value)->count();
 
-    // Case A: Contradictory snapshot on GS-1 (7 % VAT 140,19 / 9,81 exceeds r1's 7 % bucket 65,42 / 4,58)
+    // Case A: Legacy row (tax_lines = null) with contradictory snapshot on GS-1 (7 % VAT 140,19 / 9,81 exceeds r1's 7 % bucket 65,42 / 4,58)
+    $gs1->forceFill(['tax_lines' => null])->save();
     $snapPath = MergeDataSnapshot::pathFor((string) $gs1->pdf_path);
     Storage::disk('documents')->put($snapPath, json_encode([
         'creditNote' => [

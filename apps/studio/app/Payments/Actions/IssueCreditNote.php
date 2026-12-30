@@ -341,7 +341,7 @@ class IssueCreditNote
         $hasUnallocatedCredit = $existingCreditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
 
         if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
-            $this->assertPriorTaxLinesProvable($invoice, $invoiceFigures, $existingCreditNotes, $alreadyCreditedAmount, $normalizedItemIds);
+            $this->assertPriorTaxLinesProvable($invoice, $existingCreditNotes);
         }
 
         if ($hasMixedVat && $hasUnallocatedCredit && $normalizedItemIds !== null) {
@@ -394,6 +394,15 @@ class IssueCreditNote
             ]);
         }
 
+        if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
+            $invoice->setRelation('creditNotes', $existingCreditNotes);
+            $provisional = (new CreditNote([
+                'amount' => $amount,
+                'credited_item_ids' => $normalizedItemIds,
+            ]))->setRelation('invoice', $invoice);
+            $this->assertPriorTaxLinesProvable($invoice, $existingCreditNotes, InvoiceFigures::forCreditNote($provisional));
+        }
+
         [$steps] = $this->planSteps(
             $installments,
             $refundInstallment,
@@ -426,37 +435,13 @@ class IssueCreditNote
 
     /**
      * @param  Collection<int, CreditNote>  $existingCreditNotes
-     * @param  list<int>|null  $itemIds
      */
     private function assertPriorTaxLinesProvable(
         Invoice $invoice,
-        InvoiceFigures $invoiceFigures,
         Collection $existingCreditNotes,
-        int $alreadyCreditedAmount,
-        ?array $itemIds,
+        ?InvoiceFigures $proposedFigures = null,
     ): void {
-        if (InvoiceFigures::exactRemainderForCreditNote($invoice, $existingCreditNotes, $invoiceFigures->gross - $alreadyCreditedAmount) === null) {
-            throw ValidationException::withMessages([
-                'amount' => self::remainderTaxUnclearMessage($invoice),
-            ]);
-        }
-
-        if ($itemIds === null) {
-            return;
-        }
-
-        $sameSelectionEarlier = $existingCreditNotes
-            ->filter(fn (CreditNote $note) => self::sameItemSelection($note->credited_item_ids, $itemIds))
-            ->values();
-
-        if ($sameSelectionEarlier->isEmpty()) {
-            return;
-        }
-
-        $positionFigures = InvoiceFigures::forItems($invoice, $itemIds);
-
-        if (count($positionFigures->rates) > 1
-            && InvoiceFigures::exactRemainderForItems($invoice, $itemIds, $sameSelectionEarlier, $positionFigures->gross - (int) $sameSelectionEarlier->sum('amount')) === null) {
+        if (! InvoiceFigures::taxBucketsAllowCredit($invoice, $existingCreditNotes, $proposedFigures)) {
             throw ValidationException::withMessages([
                 'amount' => self::remainderTaxUnclearMessage($invoice),
             ]);
@@ -643,7 +628,7 @@ class IssueCreditNote
             $hasUnallocatedCredit = $existingCreditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
 
             if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
-                $this->assertPriorTaxLinesProvable($locked, $invoiceFigures, $existingCreditNotes, $alreadyCreditedAmount, $itemIds);
+                $this->assertPriorTaxLinesProvable($locked, $existingCreditNotes);
             }
 
             if ($hasMixedVat && $hasUnallocatedCredit && $itemIds !== null) {
@@ -693,6 +678,15 @@ class IssueCreditNote
                 throw ValidationException::withMessages([
                     'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
                 ]);
+            }
+
+            if ($hasMixedVat && $existingCreditNotes->isNotEmpty()) {
+                $locked->setRelation('creditNotes', $existingCreditNotes);
+                $provisional = (new CreditNote([
+                    'amount' => $amount,
+                    'credited_item_ids' => $itemIds,
+                ]))->setRelation('invoice', $locked);
+                $this->assertPriorTaxLinesProvable($locked, $existingCreditNotes, InvoiceFigures::forCreditNote($provisional));
             }
 
             $stripeRefundSkipped = $skipStripeRefund
@@ -1121,6 +1115,14 @@ class IssueCreditNote
         bool $stripeRefundSkipped = false,
         ?array $creditedItemIds = null,
     ): CreditNote {
+        $locked->loadMissing(['items.installment', 'installments.plan.case']);
+        $locked->load('creditNotes');
+        $provisional = (new CreditNote([
+            'amount' => $amount,
+            'credited_item_ids' => $creditedItemIds,
+        ]))->setRelation('invoice', $locked);
+        $taxLines = InvoiceFigures::forCreditNote($provisional)->rates;
+
         $number = ($this->allocate)(documentType: DocumentType::CreditNote)['number'];
 
         $creditNote = $locked->creditNotes()->create([
@@ -1128,6 +1130,7 @@ class IssueCreditNote
             'issued_at' => $issuedOn === null ? now() : now()->setDateFrom($issuedOn),
             'amount' => $amount,
             'credited_item_ids' => $creditedItemIds,
+            'tax_lines' => $taxLines,
             'reason' => $reason,
             'intro' => $intro,
             'outro' => $outro,
@@ -1137,6 +1140,8 @@ class IssueCreditNote
             'stripe_refund_skipped_at' => $stripeRefundSkipped ? now() : null,
             'stripe_refund_skipped_by' => $stripeRefundSkipped ? $actor?->id : null,
         ]);
+
+        $locked->unsetRelation('creditNotes');
 
         AuditLogger::record(
             event: 'payments.credit_note.issued',

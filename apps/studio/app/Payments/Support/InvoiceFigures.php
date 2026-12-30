@@ -700,6 +700,14 @@ final class InvoiceFigures
         $full = self::forInvoice($invoice);
         $amount = (int) $creditNote->amount;
 
+        if ($creditNote->exists && $creditNote->tax_lines !== null) {
+            $stored = self::fromStoredCreditNoteTaxLines($creditNote, $full);
+
+            if ($stored !== null) {
+                return $stored;
+            }
+        }
+
         if ($creditNote->exists && $creditNote->pdf_path !== null) {
             $snapshot = self::fromStoredCreditNoteSnapshot($creditNote, $full);
 
@@ -802,6 +810,80 @@ final class InvoiceFigures
         $positionFigures = self::forItems($invoice, $itemIds);
 
         return self::remainderFromEarlierCreditNotes($invoice, $positionFigures, $earlier, $expectedGross, strict: true);
+    }
+
+    /**
+     * Checks whether a mixed-VAT invoice's existing credit notes have provable,
+     * consistent tax lines (invoice-wide and per position group) and whether an
+     * optional proposed credit note fits within the remaining per-rate tax buckets.
+     *
+     * @param  Collection<int, CreditNote>  $existingCreditNotes
+     */
+    public static function taxBucketsAllowCredit(
+        Invoice $invoice,
+        Collection $existingCreditNotes,
+        ?self $proposedFigures = null,
+    ): bool {
+        $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
+        $full = self::forInvoice($invoice);
+
+        if (count($full->rates) <= 1 || $existingCreditNotes->isEmpty()) {
+            return true;
+        }
+
+        $openGross = $full->gross - (int) $existingCreditNotes->sum('amount');
+        $remaining = self::exactRemainderForCreditNote($invoice, $existingCreditNotes, $openGross);
+
+        if ($remaining === null) {
+            return false;
+        }
+
+        $bySelection = [];
+
+        foreach ($existingCreditNotes as $note) {
+            if (! is_array($note->credited_item_ids) || $note->credited_item_ids === []) {
+                continue;
+            }
+
+            $ids = array_values(array_map('intval', $note->credited_item_ids));
+            $key = implode(',', $ids);
+            $bySelection[$key] ??= ['ids' => $ids, 'notes' => collect()];
+            $bySelection[$key]['notes']->push($note);
+        }
+
+        foreach ($bySelection as $group) {
+            $posFigures = self::forItems($invoice, $group['ids']);
+            $posOpenGross = $posFigures->gross - (int) $group['notes']->sum('amount');
+
+            if ($posOpenGross < 0
+                || self::exactRemainderForItems($invoice, $group['ids'], $group['notes'], $posOpenGross) === null) {
+                return false;
+            }
+        }
+
+        if ($proposedFigures !== null) {
+            $byRate = [];
+
+            foreach ($remaining->rates as $line) {
+                $r = (int) $line['rate'];
+                $byRate[$r] ??= ['net' => 0, 'vat' => 0];
+                $byRate[$r]['net'] += (int) $line['net'];
+                $byRate[$r]['vat'] += (int) $line['vat'];
+            }
+
+            foreach ($proposedFigures->rates as $line) {
+                $r = (int) $line['rate'];
+                $byRate[$r] ??= ['net' => 0, 'vat' => 0];
+                $byRate[$r]['net'] -= (int) $line['net'];
+                $byRate[$r]['vat'] -= (int) $line['vat'];
+
+                if ($byRate[$r]['net'] < 0 || $byRate[$r]['vat'] < 0) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -945,15 +1027,57 @@ final class InvoiceFigures
         return new self($amount, $net, $vat, $rate, $vatNote, $rates, $smallBusiness);
     }
 
+    private static function fromStoredCreditNoteTaxLines(CreditNote $creditNote, self $full): ?self
+    {
+        if (! is_array($creditNote->tax_lines) || $creditNote->tax_lines === []) {
+            return null;
+        }
+
+        $amount = (int) $creditNote->amount;
+        $rates = [];
+
+        foreach ($creditNote->tax_lines as $line) {
+            if (! is_array($line) || ! isset($line['rate'], $line['net'], $line['vat'])) {
+                return null;
+            }
+
+            $rate = (int) $line['rate'];
+            $net = (int) $line['net'];
+            $vat = (int) $line['vat'];
+
+            if ($rate < 0 || $net < 0 || $vat < 0) {
+                return null;
+            }
+
+            $rates[] = ['rate' => $rate, 'net' => $net, 'vat' => $vat];
+        }
+
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+
+        if (($net + $vat) !== $amount) {
+            return null;
+        }
+
+        $smallBusiness = $full->smallBusiness && ! collect($rates)->contains(fn (array $line) => $line['rate'] > 0);
+        $rate = count($rates) === 1 ? $rates[0]['rate'] : ($smallBusiness ? 0 : $rates[0]['rate']);
+
+        return new self($amount, $net, $vat, $rate, $smallBusiness ? $full->vatNote : null, $rates, $smallBusiness);
+    }
+
     /**
      * Returns tax figures for a prior credit note ONLY when they are provably
-     * documented (stored snapshot or exact position/single-rate derivation).
-     * Never falls back to pro-rata share() on a mixed-VAT invoice.
+     * documented (persisted tax_lines, legacy stored snapshot, or exact
+     * position/single-rate derivation). Never guesses via share() on mixed VAT.
      */
     private static function provenCreditNoteFigures(Invoice $invoice, self $full, CreditNote $prior): ?self
     {
         if ($prior->isImported()) {
             return null;
+        }
+
+        if ($prior->tax_lines !== null) {
+            return self::fromStoredCreditNoteTaxLines($prior, $full);
         }
 
         if ($prior->pdf_path !== null) {

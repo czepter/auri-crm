@@ -226,7 +226,8 @@ class SettlePaymentPlan
     private function resolveCreditPlan(PaymentPlan $plan, PaymentInstallment $installment, int $confirmedAmount): array
     {
         $invoice = $installment->invoice;
-        $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.stripeCheckoutSettlements', 'installments.plan.case']);
+        $invoice->load('creditNotes');
+        $invoice->loadMissing(['items.installment', 'installments.stripeCheckoutSettlements', 'installments.plan.case']);
 
         if ($invoice->creditNotes->contains('refund_allocation_unclear', true)) {
             throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);

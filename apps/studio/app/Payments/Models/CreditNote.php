@@ -28,7 +28,7 @@ class CreditNote extends Model
     use HasPublicId;
 
     protected $fillable = [
-        'invoice_id', 'number', 'issued_at', 'amount', 'credited_item_ids',
+        'invoice_id', 'number', 'issued_at', 'amount', 'credited_item_ids', 'tax_lines',
         'reason', 'intro', 'outro', 'pdf_path', 'template_id', 'stripe_refund_id', 'settlement_key',
         'refund_allocation_unclear', 'stripe_refund_skipped_at', 'stripe_refund_skipped_by',
     ];
@@ -39,6 +39,7 @@ class CreditNote extends Model
             'issued_at' => 'immutable_datetime',
             'imported_at' => 'immutable_datetime',
             'credited_item_ids' => 'array',
+            'tax_lines' => 'array',
             'refund_allocation_unclear' => 'boolean',
             'stripe_refund_skipped_at' => 'immutable_datetime',
         ];

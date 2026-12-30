@@ -902,7 +902,7 @@ class InvoiceController extends Controller
         if ($hasImportedCreditNote) {
             $ownCreditBlockedMessage = IssueCreditNote::importedPaperBlocksOwnMessage($invoice);
         } elseif ($hasMixedVat && $invoice->creditNotes->isNotEmpty()
-            && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $detail->gross - $invoice->creditedAmount()) === null) {
+            && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
             $ownCreditBlockedMessage = IssueCreditNote::remainderTaxUnclearMessage($invoice);
         }
 
@@ -1048,7 +1048,7 @@ class InvoiceController extends Controller
         $hasUnallocated = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
 
         if ($hasMixedVat && $invoice->creditNotes->isNotEmpty()
-            && InvoiceFigures::exactRemainderForCreditNote($invoice, $invoice->creditNotes, $invoiceFigures->gross - $invoice->creditedAmount()) === null) {
+            && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
             throw ValidationException::withMessages(['amount' => IssueCreditNote::remainderTaxUnclearMessage($invoice)]);
         }
 
@@ -1091,6 +1091,11 @@ class InvoiceController extends Controller
             'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
         ]))->setRelation('invoice', $invoice)->setRelation('template', null);
+
+        if ($hasMixedVat && $amount > 0 && $invoice->creditNotes->isNotEmpty()
+            && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes, InvoiceFigures::forCreditNote($note))) {
+            throw ValidationException::withMessages(['amount' => IssueCreditNote::remainderTaxUnclearMessage($invoice)]);
+        }
 
         $html = ($validated['format'] ?? 'pdf') === 'mail'
             ? MailPreview::html(new CreditNoteSent($note), self::mailRecipient($invoice, CreditNoteSent::class)->contact ?? (object) [])
