@@ -814,6 +814,13 @@ class InvoiceController extends Controller
             ->latest('id')
             ->first();
         $oldToken = request()->old('refund_token');
+        $reusableOldToken = is_string($oldToken) && $oldToken !== ''
+            && ! CreditNoteRefundAttempt::query()
+                ->where('request_token', $oldToken)
+                ->where('status', 'completed')
+                ->exists()
+            ? $oldToken
+            : null;
 
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => InvoiceDetailData::fromModel($invoice),
@@ -821,7 +828,8 @@ class InvoiceController extends Controller
             'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
             'studioName' => StudioSettings::current()->display_name,
             'refundToken' => $pendingAttempt?->request_token
-                ?? (is_string($oldToken) && $oldToken !== '' ? $oldToken : (string) Str::uuid()),
+                ?? $reusableOldToken
+                ?? (string) Str::uuid(),
         ]);
     }
 
