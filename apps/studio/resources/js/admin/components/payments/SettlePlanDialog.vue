@@ -30,19 +30,17 @@ const open = ref(false)
 
 const rows = computed(() => props.plan.installments.filter((row) => row.status !== 'cancelled'))
 
+const canChoose = (row: Row) => row.status === 'paid' || row.paidAmount > 0
+
 const choices = reactive<Record<string, { action: 'keep' | 'credit'; amount: string }>>(
   Object.fromEntries(
     props.plan.installments
-      .filter((row) => row.status === 'paid')
-      .map((row) => [row.id, { action: 'keep' as const, amount: centsToEuros(row.amount) }]),
+      .filter((row) => row.status !== 'cancelled' && canChoose(row))
+      .map((row) => [row.id, { action: 'keep' as const, amount: centsToEuros(row.paidAmount > 0 ? row.paidAmount : row.amount) }]),
   ),
 )
 
 function outcome(row: Row): string {
-  if (row.paidAmount > 0) {
-    return 'settleKeep'
-  }
-
   return row.invoiceNumber ? 'settleVoid' : 'settleDelete'
 }
 
@@ -92,7 +90,7 @@ function submit() {
             <span class="flex-1">{{ row.label }}</span>
             <span class="w-[100px] flex-none text-right font-semibold tabular-nums">{{ formatEuros(row.amount) }}</span>
 
-            <template v-if="row.status === 'paid'">
+            <template v-if="canChoose(row)">
               <Select
                 :model-value="choices[row.id].action"
                 @update:model-value="(value) => (choices[row.id].action = value === 'credit' ? 'credit' : 'keep')"
@@ -112,7 +110,7 @@ function submit() {
               </InputGroup>
             </template>
 
-            <span v-else class="w-[130px] flex-none text-small text-ink-2">{{ $t(`payments.${outcome(row)}`) }}</span>
+            <span v-else class="w-[130px] flex-none text-small text-ink-2">{{ row.status === 'credited' ? row.statusLabel : $t(`payments.${outcome(row)}`) }}</span>
           </div>
 
           <p v-if="Object.keys(form.errors).length" role="alert" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>

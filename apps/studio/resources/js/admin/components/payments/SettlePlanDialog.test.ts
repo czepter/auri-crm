@@ -105,9 +105,13 @@ describe('SettlePlanDialog & CaseRail credited status handling', () => {
       id: 'plan-1',
       total: 50_000,
       openTotal: 0,
+      reference: null,
       settledOn: null,
-      canSettle: true,
       installments: [partialCredited, unpaidCredited],
+      hints: [],
+      offers: [],
+      takesNewRates: false,
+      waivableQuotes: [],
       acceptedQuotes: [],
     }
 
@@ -170,7 +174,6 @@ describe('SettlePlanDialog & CaseRail credited status handling', () => {
         total: 50_000,
         openTotal: 0,
         settledOn: null,
-        canSettle: false,
         installments: [partialCredited, unpaidCredited],
         acceptedQuotes: [],
       },

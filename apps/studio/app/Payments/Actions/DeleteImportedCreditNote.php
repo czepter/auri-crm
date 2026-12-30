@@ -22,6 +22,7 @@ class DeleteImportedCreditNote
 
             $path = $locked->file_path;
             $locked->delete();
+            ImportCreditNote::reconcilePaidInstallments($invoice);
 
             if ($path !== null) {
                 PurgeDocumentObjects::dispatch([$path])->afterCommit();

@@ -99,7 +99,7 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
             </div>
             <div class="flex gap-2 text-ink-2">
                 <span v-if="isUndatedTick(instalment)" class="text-destructive">{{ $t('payments.tickUndated') }}</span>
-                <span v-else>{{ instalment.status === 'paid' && instalment.paidOn ? day(instalment.paidOn) : day(instalment.dueOn) }}</span>
+                <span v-else>{{ (instalment.status === 'paid' || instalment.status === 'credited') && instalment.paidOn ? day(instalment.paidOn) : day(instalment.dueOn) }}</span>
                 <span v-if="instalment.status === 'paid' || instalment.status === 'credited'">{{ instalment.statusLabel }}</span>
                 <span v-else-if="instalment.isLate" class="text-destructive">{{ $t('dashboard.overdue') }}</span>
                 <Link v-if="instalment.invoiceId" :href="`/rechnungen/${instalment.invoiceId}`" class="ml-auto text-ring no-underline hover:underline">{{ instalment.invoiceNumber }}</Link>

@@ -45,6 +45,8 @@ class UpdateImportedCreditNote
                 throw new CreditNoteNumberTaken(CreditNote::query()->imported()->where('number', $data['number'])->firstOrFail());
             }
 
+            ImportCreditNote::reconcilePaidInstallments($invoice);
+
             if ($file !== null) {
                 ($this->attach)($locked, $file, replace: true);
             }

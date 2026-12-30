@@ -286,7 +286,6 @@ final class InvoiceFigures
 
             $allocatedElsewhere = $invoice->installments->contains(
                 fn (PaymentInstallment $other) => ! $other->is($installment)
-                    && ! $other->isCancelled()
                     && self::attributedCreditForNote($invoice, $other, $note, $breakdown) > 0
             );
 
