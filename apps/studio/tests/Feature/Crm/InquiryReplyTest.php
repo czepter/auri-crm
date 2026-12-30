@@ -2791,3 +2791,344 @@ it('B-2: keeps an older visible thread visible and active when a newer unsent-on
     expect($projectMsgs['thread']['id'] ?? null)->toBe($t0->public_id)
         ->and(json_encode($projectMsgs, JSON_UNESCAPED_UNICODE))->not->toContain('UNVERSENDETER T1 BETREFF');
 });
+
+it('Fund 2: derives open partial delivery from persisted state across every redirect and entry point without double-sending', function () {
+    // 1. DELETE /anfragen/{case}/kontakte/{c2} after partial failure -> GET -> resend completes M1 without emailing c1 again.
+    [$caseDel, , $delC1] = openInquiry(email: 'f2-del-c1@example.test');
+    $delC2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f2-del-c2@example.test']);
+    $caseDel->attachContact($delC2, CaseContactRole::Partner);
+
+    $delSent = [];
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$delSent, $delC2) {
+            if ($contact->id === $delC2->id) {
+                throw new RuntimeException('SMTP refused delC2');
+            }
+            $delSent[] = $contact->id;
+        });
+
+    $delInit = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseDel->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseDel->public_id}")
+        ->post("/anfragen/{$caseDel->public_id}/antworten", [
+            'subject' => 'Delete Retry',
+            'body' => 'Hallo nach Löschen.',
+            'send_token' => $delInit['replyToken'],
+            'expected_latest_message_id' => null,
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseDel->public_id}")
+        ->delete("/anfragen/{$caseDel->public_id}/kontakte/{$delC2->public_id}")
+        ->assertRedirect("/anfragen/{$caseDel->public_id}");
+
+    $delAfter = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseDel->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $delLatest = collect($delAfter['conversation']['messages'])->last()['id'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseDel->public_id}")
+        ->post("/anfragen/{$caseDel->public_id}/antworten", [
+            'subject' => 'Delete Retry',
+            'body' => 'Hallo nach Löschen.',
+            'send_token' => $delAfter['replyToken'],
+            'expected_latest_message_id' => $delLatest,
+        ])
+        ->assertRedirect("/anfragen/{$caseDel->public_id}")
+        ->assertSessionHasNoErrors();
+
+    $delMsgs = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $caseDel->id))->get();
+    expect($delSent)->toBe([$delC1->id])
+        ->and($delMsgs)->toHaveCount(1)
+        ->and($delMsgs->sole()->delivery_state)->toBe('sent');
+
+    // 2. POST /anfragen/{case}/kontakte after partial failure -> GET -> resend delivers only to remaining c2.
+    [$caseAdd, , $addC1] = openInquiry(email: 'f2-add-c1@example.test');
+    $addC2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f2-add-c2@example.test']);
+    $caseAdd->attachContact($addC2, CaseContactRole::Partner);
+
+    $addSent = [];
+    $failAddC2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$addSent, &$failAddC2Once, $addC2) {
+            if ($contact->id === $addC2->id && $failAddC2Once) {
+                $failAddC2Once = false;
+                throw new RuntimeException('SMTP refused addC2');
+            }
+            $addSent[] = $contact->id;
+        });
+
+    $addInit = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseAdd->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseAdd->public_id}")
+        ->post("/anfragen/{$caseAdd->public_id}/antworten", [
+            'subject' => 'Add Contact Retry',
+            'body' => 'Hallo nach Kontakt-Anlage.',
+            'send_token' => $addInit['replyToken'],
+            'expected_latest_message_id' => null,
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseAdd->public_id}")
+        ->post("/anfragen/{$caseAdd->public_id}/kontakte", [
+            'name' => 'Planerin Petra',
+            'email' => 'f2-add-c3@example.test',
+            'role' => 'Planerin',
+        ])
+        ->assertRedirect("/anfragen/{$caseAdd->public_id}")
+        ->assertSessionHasNoErrors();
+
+    $addAfter = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseAdd->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $addLatest = collect($addAfter['conversation']['messages'])->last()['id'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseAdd->public_id}")
+        ->post("/anfragen/{$caseAdd->public_id}/antworten", [
+            'subject' => 'Add Contact Retry',
+            'body' => 'Hallo nach Kontakt-Anlage.',
+            'send_token' => $addAfter['replyToken'],
+            'expected_latest_message_id' => $addLatest,
+        ])
+        ->assertRedirect("/anfragen/{$caseAdd->public_id}")
+        ->assertSessionHasNoErrors();
+
+    $addMsgs = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $caseAdd->id))->get();
+    expect($addSent)->toBe([$addC1->id, $addC2->id])
+        ->and($addMsgs)->toHaveCount(1)
+        ->and($addMsgs->sole()->delivery_state)->toBe('sent');
+
+    // 3. PATCH validation error -> GET -> valid PATCH -> GET -> resend delivers only to c2.
+    [$caseVal, , $valC1] = openInquiry(email: 'f2-val-c1@example.test');
+    $valC2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f2-val-c2-typo@example.test']);
+    $caseVal->attachContact($valC2, CaseContactRole::Partner);
+
+    $valSent = [];
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$valSent) {
+            if ($contact->email === 'f2-val-c2-typo@example.test') {
+                throw new RuntimeException('SMTP refused typo');
+            }
+            $valSent[] = $contact->id;
+        });
+
+    $valInit = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseVal->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseVal->public_id}")
+        ->post("/anfragen/{$caseVal->public_id}/antworten", [
+            'subject' => 'Validation Retry',
+            'body' => 'Hallo nach Validierungsfehler.',
+            'send_token' => $valInit['replyToken'],
+            'expected_latest_message_id' => null,
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseVal->public_id}")
+        ->patch("/anfragen/{$caseVal->public_id}", [
+            'people' => [
+                ['id' => $valC1->public_id, 'name' => $valC1->name, 'email' => $valC1->email, 'role' => CaseContactRole::Primary->value],
+                ['id' => $valC2->public_id, 'name' => $valC2->name, 'email' => 'not-an-email', 'role' => CaseContactRole::Partner->value],
+            ],
+        ])
+        ->assertSessionHasErrors('people.1.email');
+
+    $this->actingAs($this->staff, 'staff')->get("/anfragen/{$caseVal->public_id}")->assertOk();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseVal->public_id}")
+        ->patch("/anfragen/{$caseVal->public_id}", [
+            'people' => [
+                ['id' => $valC1->public_id, 'name' => $valC1->name, 'email' => $valC1->email, 'role' => CaseContactRole::Primary->value],
+                ['id' => $valC2->public_id, 'name' => $valC2->name, 'email' => 'f2-val-c2-ok@example.test', 'role' => CaseContactRole::Partner->value],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $valAfter = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseVal->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $valLatest = collect($valAfter['conversation']['messages'])->last()['id'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseVal->public_id}")
+        ->post("/anfragen/{$caseVal->public_id}/antworten", [
+            'subject' => 'Validation Retry',
+            'body' => 'Hallo nach Validierungsfehler.',
+            'send_token' => $valAfter['replyToken'],
+            'expected_latest_message_id' => $valLatest,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $valMsgs = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $caseVal->id))->get();
+    expect($valSent)->toBe([$valC1->id, $valC2->id])
+        ->and($valMsgs)->toHaveCount(1)
+        ->and($valMsgs->sole()->delivery_state)->toBe('sent');
+
+    // 4. Intervening client reply M2 before PATCH fixes c2 -> GET (latest=M2) -> resend delivers only to c2.
+    [$caseMid, , $midC1] = openInquiry(email: 'f2-mid-c1@example.test');
+    $midC2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f2-mid-c2-typo@example.test']);
+    $caseMid->attachContact($midC2, CaseContactRole::Partner);
+
+    $midSent = [];
+    $midMock = $this->mock(NotificationService::class);
+    $midMock->shouldReceive('send')->zeroOrMoreTimes();
+    $midMock->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$midSent) {
+            if ($contact->email === 'f2-mid-c2-typo@example.test') {
+                throw new RuntimeException('SMTP refused midC2');
+            }
+            $midSent[] = $contact->id;
+        });
+
+    $midInit = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseMid->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseMid->public_id}")
+        ->post("/anfragen/{$caseMid->public_id}/antworten", [
+            'subject' => 'Mid Client Reply',
+            'body' => 'Hallo vor Zwischenantwort.',
+            'send_token' => $midInit['replyToken'],
+            'expected_latest_message_id' => null,
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $midThread = $caseMid->latestThread()->firstOrFail();
+    $midM1 = $midThread->messages()->sole();
+    $midM2 = app(PostMessage::class)($midThread, $midC1, 'Danke, meine Mail kam an!');
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseMid->public_id}")
+        ->patch("/anfragen/{$caseMid->public_id}", [
+            'people' => [
+                ['id' => $midC1->public_id, 'name' => $midC1->name, 'email' => $midC1->email, 'role' => CaseContactRole::Primary->value],
+                ['id' => $midC2->public_id, 'name' => $midC2->name, 'email' => 'f2-mid-c2-ok@example.test', 'role' => CaseContactRole::Partner->value],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $midAfter = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseMid->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $midLatest = collect($midAfter['conversation']['messages'])->last()['id'];
+    expect($midLatest)->toBe($midM2->public_id);
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseMid->public_id}")
+        ->post("/anfragen/{$caseMid->public_id}/antworten", [
+            'subject' => 'Mid Client Reply',
+            'body' => 'Hallo vor Zwischenantwort.',
+            'send_token' => $midAfter['replyToken'],
+            'expected_latest_message_id' => $midLatest,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $midStaffMsgs = Message::query()
+        ->where('thread_id', $midThread->id)
+        ->whereNotNull('author_id')
+        ->get();
+    expect($midSent)->toBe([$midC1->id, $midC2->id])
+        ->and($midStaffMsgs)->toHaveCount(1)
+        ->and($midM1->fresh()->delivery_state)->toBe('sent');
+
+    // 5. Dashboard-Drawer (Uebersicht) partial failure -> edit flags reply_partial; "Zum Eintrag" & drawer reopen resume M1 without double-sending.
+    [$caseDraw, , $drawC1] = openInquiry(email: 'f2-draw-c1@example.test');
+    $drawC2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f2-draw-c2-typo@example.test']);
+    $caseDraw->attachContact($drawC2, CaseContactRole::Partner);
+
+    $drawSent = [];
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$drawSent) {
+            if ($contact->email === 'f2-draw-c2-typo@example.test') {
+                throw new RuntimeException('SMTP refused drawC2');
+            }
+            $drawSent[] = $contact->id;
+        });
+
+    $preview1 = $this->actingAs($this->staff, 'staff')
+        ->getJson("/anfragen/{$caseDraw->public_id}/antwort-vorschau")
+        ->assertOk()
+        ->json();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from('/')
+        ->post("/anfragen/{$caseDraw->public_id}/antworten", [
+            'subject' => 'Drawer Betreff',
+            'body' => 'Drawer Text.',
+            'send_token' => $preview1['replyToken'],
+            'expected_latest_message_id' => $preview1['latestMessageId'],
+        ])
+        ->assertRedirect('/')
+        ->assertSessionHasErrors('mail');
+
+    // Editing text inside Dashboard-Drawer sets both reply and reply_partial error keys.
+    $this->actingAs($this->staff, 'staff')
+        ->from('/')
+        ->post("/anfragen/{$caseDraw->public_id}/antworten", [
+            'subject' => 'Drawer Geändert',
+            'body' => 'Drawer Text geändert.',
+            'send_token' => $preview1['replyToken'],
+            'expected_latest_message_id' => $preview1['latestMessageId'],
+        ])
+        ->assertRedirect('/')
+        ->assertSessionHasErrors(['reply', 'reply_partial']);
+
+    // Click "Zum Eintrag" -> fix c2 email -> resend same text on Leads/Show delivers only to c2.
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseDraw->public_id}")
+        ->patch("/anfragen/{$caseDraw->public_id}", [
+            'people' => [
+                ['id' => $drawC1->public_id, 'name' => $drawC1->name, 'email' => $drawC1->email, 'role' => CaseContactRole::Primary->value],
+                ['id' => $drawC2->public_id, 'name' => $drawC2->name, 'email' => 'f2-draw-c2-ok@example.test', 'role' => CaseContactRole::Partner->value],
+            ],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $showAfterDrawer = $this->actingAs($this->staff, 'staff')
+        ->get("/anfragen/{$caseDraw->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+    $drawLatest = collect($showAfterDrawer['conversation']['messages'])->last()['id'];
+
+    $this->actingAs($this->staff, 'staff')
+        ->from("/anfragen/{$caseDraw->public_id}")
+        ->post("/anfragen/{$caseDraw->public_id}/antworten", [
+            'subject' => 'Drawer Betreff',
+            'body' => 'Drawer Text.',
+            'send_token' => $showAfterDrawer['replyToken'],
+            'expected_latest_message_id' => $drawLatest,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $drawMsgs = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $caseDraw->id))->get();
+    expect($drawSent)->toBe([$drawC1->id, $drawC2->id])
+        ->and($drawMsgs)->toHaveCount(1)
+        ->and($drawMsgs->sole()->delivery_state)->toBe('sent');
+});

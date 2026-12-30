@@ -400,6 +400,25 @@ describe('InquiryReplyWorkspace', () => {
     expect(findButton(root, 'Stand neu laden')).toBeUndefined()
   })
 
+  it('Fund 2: hides Stand neu laden in dashboard drawer when error bag carries reply_partial without replyPartialPending prop', async () => {
+    nextPostBehavior = {
+      type: 'error',
+      errors: {
+        reply: 'Ein Teil der Empfänger hat diese Antwort bereits erhalten. Betreff und Text unverändert erneut senden.',
+        reply_partial: '1',
+      },
+    }
+    const root = mountWorkspace()
+    await nextTick()
+
+    findButton(root, 'Antwort senden')!.click()
+    await nextTick()
+
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain('Teilweise gesendet')
+    expect(root.querySelector('[role="alert"]')?.textContent).not.toContain('Stand veraltet')
+    expect(findButton(root, 'Stand neu laden')).toBeUndefined()
+  })
+
   it('blocks sending on replyBlocker, missing permission, offline, or unresolved placeholders', async () => {
     const blockedRoot = mountWorkspace({ replyBlocker: 'Charlotte hat keine E-Mail-Adresse.' })
     await nextTick()
