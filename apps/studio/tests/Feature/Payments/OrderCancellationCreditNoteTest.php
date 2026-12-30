@@ -1194,3 +1194,414 @@ it('ST-13 (Fund 5 / Greta A): settles an uninvoiced partial rate by waiving its 
         ->and($forecast['overdue'])->toBe(0)
         ->and(collect($forecast['months'])->sum('due'))->toBe(0);
 });
+
+it('ST-14 (Fund 1): announces open free positions in PaymentPlanData and lets the studio credit them without refunding plan-rate money after settlement (single & mixed VAT, both orders, 0 € Einbehalt)', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
+
+    $makeFreeCombi = function (bool $mixedVat, int $ratePaid = 20_000) use ($admin): array {
+        $contact = Contact::factory()->create([
+            'name' => 'Freie Pos Kunde',
+            'email' => 'free.combi.'.uniqid().'@example.test',
+        ]);
+        $project = ClientCase::factory()->create(['portal_visible' => true]);
+        $project->attachContact($contact, CaseContactRole::Primary);
+
+        $shoot = Shoot::factory()->for($project, 'case')->create([
+            'is_primary' => true,
+            'cancelled_at' => now(),
+        ]);
+        $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => 'AN-ST14-'.uniqid(),
+            'status' => QuoteStatus::Draft,
+            'vat_mode' => 'standard',
+            'vat_rate' => 1900,
+        ]);
+
+        if ($mixedVat) {
+            $quote->items()->createMany([
+                ['title' => 'Fotografie 19 %', 'quantity' => 1, 'unit_price' => 50_420, 'vat_rate' => 1900, 'sort_order' => 0],
+                ['title' => 'Album 7 %', 'quantity' => 1, 'unit_price' => 37_383, 'vat_rate' => 700, 'sort_order' => 1],
+            ]);
+        } else {
+            $quote->items()->create([
+                'title' => 'Fotografie',
+                'quantity' => 1,
+                'unit_price' => 84_034,
+                'vat_rate' => 1900,
+                'sort_order' => 0,
+            ]);
+        }
+
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        $plan = app(CreatePaymentPlan::class)($project, 100_000, [
+            today()->subDays(20)->toDateString(),
+            today()->addDays(20)->toDateString(),
+        ]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => 50_000]);
+        $rates[1]->update(['amount' => 50_000]);
+        $rate = $rates[0];
+
+        $inv = app(IssueInvoice::class)->positions(
+            $contact,
+            $project,
+            [
+                ['title' => 'Anzahlung', 'installment' => $rate],
+                ['title' => 'Anfahrtspauschale', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ],
+            today()->addDays(10)->toDateString(),
+            [],
+            $admin,
+        )->fresh(['installments', 'items', 'creditNotes']);
+
+        app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Transfer, today()->subDays(12)->toDateString(), 'F1-'.uniqid(), $admin, amount: $ratePaid);
+
+        return [$project->fresh(), $plan->fresh(['installments.invoice.installments', 'installments.invoice.creditNotes', 'installments.invoice.items']), $rate->fresh(), $inv->fresh(['installments', 'items', 'creditNotes'])];
+    };
+
+    // Case A (single + mixed VAT): free position credited FIRST (0 € refund), then 80 € Einbehalt refunded
+    foreach (['single' => false, 'mixed' => true] as $label => $mixedVat) {
+        [$project, $plan, $rate, $inv] = $makeFreeCombi($mixedVat, 20_000);
+        $origFigures = InvoiceFigures::forInvoice($inv);
+
+        // Before settlement: PaymentPlanData announces the open 119 € free position on this invoice
+        $planDataBefore = PaymentPlanData::fromModel($plan);
+        expect($planDataBefore->openFreeInvoices)->toBe([
+            ['invoiceNumber' => $inv->number, 'amount' => 11_900],
+        ]);
+
+        // Settle plan: Rate 1 gets 120 € refund (80 € Einbehalt), free position 119 € is NOT silently cancelled
+        app(SettlePaymentPlan::class)($plan->fresh(), [
+            $rate->public_id => ['action' => 'credit', 'amount' => 12_000],
+        ], $admin);
+
+        $invAfterSettle = $inv->fresh(['installments', 'items', 'creditNotes']);
+        expect($plan->fresh()->isSettled())->toBeTrue()
+            ->and($invAfterSettle->openAmount())->toBe(11_900)
+            ->and($invAfterSettle->refundableAmount())->toBe(8_000)
+            ->and($invAfterSettle->canIssueCreditNote())->toBeTrue();
+
+        // Attempting to refund cash from Rate 1 while crediting the unpaid free position MUST fail 422
+        useSurface(Surface::API);
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', "st14-bad-refund-{$label}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'positions' => [2],
+                'refund_amount' => 5_000,
+                'reason' => 'Unzulässige Erstattung aus Rate 1',
+            ])
+            ->assertUnprocessable();
+
+        // Credit unpaid free position (119 € / 0 € refund) via API (positions: [2] on single, scalar 11_900 / 0 on mixed)
+        $payload = $mixedVat
+            ? ['amount' => 11_900, 'refund_amount' => 0, 'reason' => 'Anfahrt entfällt']
+            : ['positions' => [2], 'refund_amount' => 0, 'reason' => 'Anfahrt entfällt'];
+
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', "st14-free-{$label}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", $payload)
+            ->assertCreated();
+
+        $invAfterFree = $inv->fresh(['installments', 'items', 'creditNotes']);
+        expect($invAfterFree->openAmount())->toBe(0)
+            ->and($invAfterFree->status())->toBe('paid')
+            ->and($invAfterFree->refundedAmount())->toBe(12_000)
+            ->and($invAfterFree->refundableAmount())->toBe(8_000)
+            ->and(PortalPaymentPlanData::forCase($project->fresh())->openTotal)->toBe(0);
+
+        // Refund remaining 80 € Einbehalt -> exact cent-level VAT conservation
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', "st14-einbehalt-{$label}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'amount' => 8_000,
+                'reason' => 'Einbehalt erstattet',
+            ])
+            ->assertCreated();
+
+        $invFinal = $inv->fresh(['installments', 'items', 'creditNotes']);
+        expect($invFinal->openAmount())->toBe(0)
+            ->and($invFinal->creditedAmount())->toBe(61_900)
+            ->and($invFinal->refundedAmount())->toBe(20_000)
+            ->and($invFinal->refundableAmount())->toBe(0);
+
+        foreach ($origFigures->rates as $origLine) {
+            $sumNet = (int) $invFinal->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['net'] ?? 0);
+            $sumVat = (int) $invFinal->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['vat'] ?? 0);
+            expect($sumNet)->toBe($origLine['net'])
+                ->and($sumVat)->toBe($origLine['vat']);
+        }
+    }
+
+    // Case B (mixed VAT, reverse order): Einbehalt 80 € refunded FIRST, then unpaid free position 119 € credited (with 0 € Einbehalt remaining!)
+    [$projectRev, $planRev, $rateRev, $invRev] = $makeFreeCombi(mixedVat: true, ratePaid: 20_000);
+    $origRev = InvoiceFigures::forInvoice($invRev);
+    app(SettlePaymentPlan::class)($planRev->fresh(), [$rateRev->public_id => ['action' => 'credit', 'amount' => 12_000]], $admin);
+
+    useSurface(Surface::API);
+    $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', 'st14-rev-einbehalt')
+        ->postJson("/api/invoices/{$invRev->public_id}/credit-notes", [
+            'amount' => 8_000,
+            'reason' => 'Einbehalt zuerst erstattet',
+        ])
+        ->assertCreated();
+
+    // Now refundableAmount === 0, yet the 119 € free position is open: creditNoteForm MUST return 200 OK (not 404)
+    $invRevMid = $invRev->fresh(['installments', 'items', 'creditNotes']);
+    expect($invRevMid->refundableAmount())->toBe(0)
+        ->and($invRevMid->canIssueCreditNote())->toBeTrue();
+
+    useSurface(Surface::ADMIN);
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invRev->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('creditable', 0)
+            ->where('unpaidFreeAmount', 11_900)
+            ->where('ownCreditBlockedMessage', null));
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invRev->public_id}/gutschrift", [
+            'amount' => 11_900,
+            'refund_amount' => 0,
+            'reason' => 'Anfahrt nach Einbehalt gutgeschrieben',
+        ])
+        ->assertRedirect("/rechnungen/{$invRev->public_id}");
+
+    $invRevFinal = $invRev->fresh(['installments', 'items', 'creditNotes']);
+    expect($invRevFinal->openAmount())->toBe(0)
+        ->and($invRevFinal->creditedAmount())->toBe(61_900)
+        ->and($invRevFinal->refundedAmount())->toBe(20_000);
+
+    foreach ($origRev->rates as $origLine) {
+        $sumNet = (int) $invRevFinal->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['net'] ?? 0);
+        $sumVat = (int) $invRevFinal->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['vat'] ?? 0);
+        expect($sumNet)->toBe($origLine['net'])
+            ->and($sumVat)->toBe($origLine['vat']);
+    }
+});
+
+it('ST-15 (Fund 2): SettlePaymentPlan issues a 0 € refund correction credit note for an unpaid second plan rate on a multi-rate invoice', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
+
+    foreach (['single' => false, 'mixed' => true] as $label => $mixedVat) {
+        $contact = Contact::factory()->create([
+            'name' => "Kombi Unbezahlt {$label}",
+            'email' => "kombi.unpaid.{$label}.".uniqid().'@example.test',
+        ]);
+        $project = ClientCase::factory()->create(['portal_visible' => true]);
+        $project->attachContact($contact, CaseContactRole::Primary);
+
+        $shoot = Shoot::factory()->for($project, 'case')->create([
+            'is_primary' => true,
+            'cancelled_at' => now(),
+        ]);
+        $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => "AN-ST15-{$label}-".uniqid(),
+            'status' => QuoteStatus::Draft,
+            'vat_mode' => 'standard',
+            'vat_rate' => 1900,
+        ]);
+
+        if ($mixedVat) {
+            $quote->items()->createMany([
+                ['title' => 'Fotografie 19 %', 'quantity' => 1, 'unit_price' => 42_017, 'vat_rate' => 1900, 'sort_order' => 0],
+                ['title' => 'Album 7 %', 'quantity' => 1, 'unit_price' => 28_037, 'vat_rate' => 700, 'sort_order' => 1],
+            ]);
+        } else {
+            $quote->items()->create([
+                'title' => 'Fotografie',
+                'quantity' => 1,
+                'unit_price' => 67_227,
+                'vat_rate' => 1900,
+                'sort_order' => 0,
+            ]);
+        }
+
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        // 800 € combi invoice: Rate 1 = 500 € (200 € partial paid) + Rate 2 = 300 € (0 € unpaid)
+        $plan = app(CreatePaymentPlan::class)($project, 80_000, [
+            today()->subDays(20)->toDateString(),
+            today()->addDays(15)->toDateString(),
+        ]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => 50_000]);
+        $rates[1]->update(['amount' => 30_000]);
+        $inv = app(IssueInvoice::class)([$rates[0], $rates[1]], $admin)->fresh(['installments', 'items', 'creditNotes']);
+        $origFigures = InvoiceFigures::forInvoice($inv);
+
+        app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(15)->toDateString(), "U1-{$label}", $admin, amount: 20_000);
+
+        app(SettlePaymentPlan::class)($plan->fresh(), [
+            $rates[0]->public_id => ['action' => 'credit', 'amount' => 12_000],
+        ], $admin);
+
+        $invSettled = $inv->fresh(['installments', 'items', 'creditNotes']);
+        $rate2Item = $invSettled->items->firstWhere('payment_installment_id', $rates[1]->id);
+        $rate2Note = $invSettled->creditNotes->first(fn (CreditNote $n) => $n->credited_item_ids === [(int) $rate2Item->id]);
+
+        expect($rate2Note)->not->toBeNull()
+            ->and((int) $rate2Note->amount)->toBe(30_000)
+            ->and($rate2Note->effectiveRefundAmount())->toBe(0)
+            ->and($rates[1]->fresh()->status)->toBe(PaymentInstallmentStatus::Cancelled)
+            ->and($invSettled->openAmount())->toBe(0)
+            ->and($invSettled->creditedAmount())->toBe(72_000)
+            ->and($invSettled->refundedAmount())->toBe(12_000)
+            ->and($invSettled->refundableAmount())->toBe(8_000)
+            ->and((int) $plan->fresh()->total)->toBe(50_000);
+
+        // Refund remaining 80 € Einbehalt -> full 800 € invoice is completely balanced in gross, net and VAT
+        useSurface(Surface::API);
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', "st15-einbehalt-{$label}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'amount' => 8_000,
+                'reason' => 'Einbehalt erstattet',
+            ])
+            ->assertCreated();
+
+        $invFinal = $inv->fresh(['installments', 'items', 'creditNotes']);
+        expect($invFinal->amount())->toBe(80_000)
+            ->and($invFinal->creditedAmount())->toBe(80_000)
+            ->and($invFinal->refundedAmount())->toBe(20_000)
+            ->and($invFinal->refundableAmount())->toBe(0)
+            ->and($invFinal->openAmount())->toBe(0);
+
+        foreach ($origFigures->rates as $origLine) {
+            $sumNet = (int) $invFinal->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['net'] ?? 0);
+            $sumVat = (int) $invFinal->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['vat'] ?? 0);
+            expect($sumNet)->toBe($origLine['net'])
+                ->and($sumVat)->toBe($origLine['vat']);
+        }
+    }
+});
+
+it('ST-16 (Fund 3): replays identical refund_amount-only calls (without amount, including refund_amount 0) across Admin, API (>24h), MCP and action while rejecting mismatched refund_amount', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
+
+    // 1) Admin POST double-submit with refund_amount=12_000 and no amount
+    [, , , $invAdmin] = cancelledOrderRateSetup($admin, 50_000, mixedVat: false, cancelShoot: true, partialPaid: 20_000);
+    useSurface(Surface::ADMIN);
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invAdmin->public_id}/gutschrift", [
+            'refund_amount' => 12_000,
+            'reason' => 'Admin Replay',
+            'refund_token' => 'st16-admin-1',
+        ])
+        ->assertRedirect("/rechnungen/{$invAdmin->public_id}");
+
+    $firstAdminNote = $invAdmin->fresh(['creditNotes'])->creditNotes->sole();
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invAdmin->public_id}/gutschrift", [
+            'refund_amount' => 12_000,
+            'reason' => 'Admin Replay',
+            'refund_token' => 'st16-admin-1',
+        ])
+        ->assertRedirect("/rechnungen/{$invAdmin->public_id}")
+        ->assertSessionHasNoErrors();
+
+    expect($invAdmin->fresh(['creditNotes'])->creditNotes)->toHaveCount(1)
+        ->and($invAdmin->fresh(['creditNotes'])->creditNotes->sole()->id)->toBe($firstAdminNote->id);
+
+    // Mismatched refund_amount on same token MUST still fail 422
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invAdmin->public_id}/gutschrift", [
+            'refund_amount' => 10_000,
+            'reason' => 'Admin Replay',
+            'refund_token' => 'st16-admin-1',
+        ])
+        ->assertSessionHasErrors();
+
+    // 2) REST API replay after >24h with refund_amount=12_000 and no amount
+    [, , , $invApi] = cancelledOrderRateSetup($admin, 50_000, mixedVat: true, cancelShoot: true, partialPaid: 20_000);
+    useSurface(Surface::API);
+    $res1 = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', 'st16-api-24h')
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'refund_amount' => 12_000,
+            'reason' => 'API Replay',
+        ])
+        ->assertCreated();
+
+    $this->travel(25)->hours();
+    $res2 = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->withHeader('Idempotency-Key', 'st16-api-24h')
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'refund_amount' => 12_000,
+            'reason' => 'API Replay',
+        ])
+        ->assertCreated()
+        ->assertHeader('X-Idempotent-Replay', '1');
+
+    expect($res2->json('data.id'))->toBe($res1->json('data.id'))
+        ->and($invApi->fresh(['creditNotes'])->creditNotes)->toHaveCount(1);
+
+    // 3) MCP replay after >24h with refund_amount=12_000 and no amount
+    [, , , $invMcp] = cancelledOrderRateSetup($admin, 50_000, mixedVat: false, cancelShoot: true, partialPaid: 20_000);
+    $mcp1 = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->postJson('/mcp', [
+            'jsonrpc' => '2.0',
+            'id' => 'st16-mcp-1',
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'issue_credit_note',
+                'arguments' => [
+                    'invoice' => $invMcp->public_id,
+                    'refund_amount' => 12_000,
+                    'reason' => 'MCP Replay',
+                    'request_token' => 'st16-mcp-tok',
+                ],
+            ],
+        ])
+        ->assertOk()
+        ->json('result');
+
+    $this->travel(25)->hours();
+    $mcp2 = $this->withHeader('Authorization', "Bearer {$plain}")
+        ->postJson('/mcp', [
+            'jsonrpc' => '2.0',
+            'id' => 'st16-mcp-2',
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'issue_credit_note',
+                'arguments' => [
+                    'invoice' => $invMcp->public_id,
+                    'refund_amount' => 12_000,
+                    'reason' => 'MCP Replay',
+                    'request_token' => 'st16-mcp-tok',
+                ],
+            ],
+        ])
+        ->assertOk()
+        ->json('result');
+
+    expect($mcp1['isError'] ?? false)->toBeFalse()
+        ->and($mcp2['isError'] ?? false)->toBeFalse()
+        ->and($mcp2['structuredContent']['created'])->toBeFalse()
+        ->and($mcp2['structuredContent']['creditNote']['id'])->toBe($mcp1['structuredContent']['creditNote']['id'])
+        ->and($invMcp->fresh(['creditNotes'])->creditNotes)->toHaveCount(1);
+
+    // 4) refund_amount=0 without amount (action + API >24h) returns first 300 €/0 € CreditNote idempotently
+    [, , , $invZero] = cancelledOrderRateSetup($admin, 50_000, mixedVat: false, cancelShoot: true, partialPaid: 20_000);
+    $z1 = app(IssueCreditNote::class)($invZero->fresh(), null, 'Nur Rest storniert', $admin, idempotencyKey: 'st16-zero-tok', refundAmount: 0);
+    $z2 = app(IssueCreditNote::class)($invZero->fresh(), null, 'Nur Rest storniert', $admin, idempotencyKey: 'st16-zero-tok', refundAmount: 0);
+
+    expect($z2->id)->toBe($z1->id)
+        ->and((int) $z2->amount)->toBe(30_000)
+        ->and($z2->effectiveRefundAmount())->toBe(0)
+        ->and($invZero->fresh(['creditNotes'])->creditNotes)->toHaveCount(1);
+});

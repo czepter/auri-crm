@@ -107,7 +107,10 @@ function installment(overrides: Partial<TestInstallment> = {}): TestInstallment 
   }
 }
 
-function makePlan(installments: TestInstallment[]): App.Payments.Data.PaymentPlanData {
+function makePlan(
+  installments: TestInstallment[],
+  extra: Record<string, unknown> = {},
+): App.Payments.Data.PaymentPlanData {
   return {
     id: 'plan-1',
     total: installments.reduce((sum, row) => sum + row.amount, 0),
@@ -120,13 +123,14 @@ function makePlan(installments: TestInstallment[]): App.Payments.Data.PaymentPla
     takesNewRates: false,
     waivableQuotes: [],
     acceptedQuotes: [],
+    ...extra,
   }
 }
 
-async function openSettleDialog(installments: TestInstallment[]) {
+async function openSettleDialog(installments: TestInstallment[], extra: Record<string, unknown> = {}) {
   const root = document.createElement('div')
   document.body.append(root)
-  const app = createApp({ render: () => h(SettlePlanDialog, { plan: makePlan(installments) }) })
+  const app = createApp({ render: () => h(SettlePlanDialog, { plan: makePlan(installments, extra) }) })
   app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
   app.mount(root)
   await settle()
@@ -215,6 +219,29 @@ describe('SettlePlanDialog & CaseRail credited status handling', () => {
     expect(dialog.textContent).toContain('300,00')
     expect(dialog.textContent).toContain('gestrichen')
     expect(dialog.textContent).not.toContain('wird storniert')
+    app.unmount()
+  })
+
+  it('Fund 1: shows server-reported open free positions that stay open outside the plan', async () => {
+    const partialRate = installment({
+      id: 'ra-partial-free',
+      label: 'Anzahlung',
+      amount: 50_000,
+      paidAmount: 20_000,
+      remaining: 30_000,
+      status: 'partial',
+      statusLabel: 'Teilzahlung',
+      invoiceNumber: 'RE-2026-42',
+      settleCreditable: 20_000,
+    })
+
+    const { app, dialog } = await openSettleDialog([partialRate], {
+      openFreeInvoices: [{ invoiceNumber: 'RE-2026-42', amount: 11_900 }],
+    })
+
+    expect(dialog.textContent).toContain('RE-2026-42')
+    expect(dialog.textContent).toContain('119,00')
+    expect(dialog.textContent).toContain('bleibt offen')
     app.unmount()
   })
 

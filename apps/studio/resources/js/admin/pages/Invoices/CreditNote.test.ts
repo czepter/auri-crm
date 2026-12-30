@@ -458,4 +458,46 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
 
     app.unmount()
   })
+
+  it('Fund 1: credits open unpaid free positions on a cancelled order with refund_amount 0 without touching plan-rate Einbehalt', async () => {
+    const base = meta.args!.invoice!
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: true },
+        creditable: 8_000,
+        isOrderCancelled: true,
+        unpaidPartialAmount: 0,
+        unpaidFreeAmount: 11_900,
+        unpaidFreePositions: [2],
+        stripeRefundable: 8_000,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-st14-free',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    expect(root.textContent).toContain('119,00')
+    const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
+    reason.value = 'Anfahrt entfällt'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy.mock.calls[0][1]).toMatchObject({
+      amount: 11_900,
+      refund_amount: 0,
+      positions: [2],
+    })
+
+    app.unmount()
+  })
 })
