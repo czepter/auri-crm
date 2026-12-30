@@ -364,4 +364,49 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     await new Promise((r) => setTimeout(r, 30))
     app.unmount()
   })
+
+  it('X-Greta & F-03: hides position selection on mixed-VAT (remainderOnly) invoices and passes refund_token in preview requests', async () => {
+    const base = meta.args!.invoice!
+    const itemsWithPositions = [
+      { ...base.items[0], position: 1, gross: 11_900 },
+      { ...base.items[1], position: 2, gross: 10_700 },
+    ]
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<p>Vorschau</p>', { status: 200 }))
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithPositions as never },
+        creditable: 22_600,
+        creditedPositions: [],
+        unallocatedCreditAmount: 0,
+        canCreditFullRemainder: true,
+        remainderOnly: true,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-preview-f03',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // Mixed-VAT invoice offers NO position checkboxes at all
+    expect(root.querySelectorAll('table button[role="checkbox"]')).toHaveLength(0)
+
+    // Switching to Vorschau posts refund_token in the preview payload
+    const previewBtn = [...root.querySelectorAll('button')].find((b) => b.textContent?.includes('Vorschau'))!
+    previewBtn.click()
+    await new Promise((r) => setTimeout(r, 350))
+    await settle()
+
+    expect(fetchSpy).toHaveBeenCalled()
+    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body ?? '{}'))
+    expect(body).toMatchObject({ amount: 22_600, refund_token: 'tok-preview-f03' })
+    expect(body).not.toHaveProperty('positions')
+
+    fetchSpy.mockRestore()
+    app.unmount()
+  })
 })

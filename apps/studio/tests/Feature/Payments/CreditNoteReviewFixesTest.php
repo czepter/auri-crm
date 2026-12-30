@@ -18,6 +18,7 @@ use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Actions\SettlePaymentPlan;
+use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
@@ -45,6 +46,8 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request as McpRequest;
 use Stripe\ApiRequestor;
+use Stripe\Exception\ApiConnectionException;
+use Stripe\HttpClient\ClientInterface;
 use Tests\Support\FakeStripeHttpClient;
 
 uses(RefreshDatabase::class);
@@ -3171,4 +3174,613 @@ it('W-04 (Fund 4 & v0.27.2 settlement_key): hasSettledPlanRetention matches by s
     expect(IssueCreditNote::hasSettledPlanRetention($invBFresh, $invBFresh->creditNotes))->toBeTrue();
     expect(fn () => app(IssueCreditNote::class)($invBFresh, 4_000, 'Einbehalt v0.27.2', $admin))
         ->toThrow(ValidationException::class);
+});
+
+it('X-Greta: mixed-VAT invoices allow only full open remainder without positions (UI, preview, REST, MCP), allow remainder recovery after mid-Stripe partial failure, and keep SettlePaymentPlan with Einbehalt working', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'Greta Mixed', 'email' => 'greta.mixed@example.test']);
+
+    $mixed = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+
+    $inst = $mixed->installments()->sole();
+    app(MarkInstallmentPaid::class)($inst, SettledVia::Stripe, '2026-12-20', 'pi_greta_s1', checkoutSessionId: 'cs_test_greta_s1');
+    StripeCheckoutSettlement::query()->where('payment_installment_id', $inst->id)->delete();
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $inst->id,
+        'session_id' => 'cs_test_greta_s1',
+        'payment_intent_id' => 'pi_greta_s1',
+        'amount' => 15_000,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $inst->id,
+        'session_id' => 'cs_test_greta_s2',
+        'payment_intent_id' => 'pi_greta_s2',
+        'amount' => 7_600,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+
+    $fakeEmpty = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fakeEmpty);
+
+    // 1. UI form forces remainderOnly on every mixed-VAT invoice (even with 0 prior credit notes)
+    $props = $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$mixed->public_id}/gutschrift/neu")
+        ->assertOk()
+        ->viewData('page')['props'];
+    expect($props['remainderOnly'])->toBeTrue()
+        ->and($props['canCreditFullRemainder'])->toBeTrue();
+
+    // 2. Preview rejects positions ([1] and [1, 2]) and partial scalar, accepts full scalar without positions
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
+            'positions' => [1],
+            'amount' => 11_900,
+            'reason' => 'Pos 1 Vorschau',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('positions');
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
+            'positions' => [1, 2],
+            'amount' => 22_600,
+            'reason' => 'Alle Pos Vorschau',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('positions');
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
+            'amount' => 10_700,
+            'reason' => 'Teilbetrag Vorschau',
+        ])
+        ->assertUnprocessable();
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
+            'amount' => 22_600,
+            'reason' => 'Vollgutschrift Vorschau',
+        ])
+        ->assertOk();
+
+    // 3. UI submit rejects positions (both with and without without_stripe_refund)
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$mixed->public_id}/gutschrift", [
+            'positions' => [2],
+            'amount' => 10_700,
+            'reason' => 'UI Pos 2',
+            'without_stripe_refund' => true,
+        ])
+        ->assertSessionHasErrors('positions');
+
+    // 4. REST API & MCP reject positions (partial and full) and partial scalar before Stripe/numbering
+    useSurface(Surface::API);
+    Auth::forgetGuards();
+    $bearer = 'Bearer '.$admin->createToken('greta-mixed-api', [Capability::ManageContracts->value])->plainTextToken;
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'greta-pos-1')
+        ->postJson("/api/invoices/{$mixed->public_id}/credit-notes", [
+            'positions' => [1],
+            'reason' => 'API Pos 1',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('positions');
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'greta-pos-all')
+        ->postJson("/api/invoices/{$mixed->public_id}/credit-notes", [
+            'positions' => [1, 2],
+            'reason' => 'API Alle Pos',
+            'without_stripe_refund' => true,
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('positions');
+
+    request()->headers->set('Authorization', $bearer);
+    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
+    $mcpPos = app()->call([$tool, 'handle'], ['request' => new McpRequest([
+        'invoice' => $mixed->public_id,
+        'positions' => [2],
+        'reason' => 'MCP Pos 2',
+    ])]);
+    expect($mcpPos->isError())->toBeTrue();
+
+    expect($fakeEmpty->requests)->toBeEmpty()
+        ->and(CreditNote::query()->where('invoice_id', $mixed->id)->count())->toBe(0)
+        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe(0);
+
+    // 5. Full credit note aborts mid-Stripe (150 € succeeded, 76 € card_error) -> remaining 76 € (complete open remainder) MUST still be creditable!
+    useSurface(Surface::ADMIN);
+    Auth::forgetGuards();
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_greta_s1', 'object' => 'refund', 'amount' => 15_000, 'status' => 'succeeded']],
+        ['status' => 402, 'body' => ['error' => ['type' => 'card_error', 'message' => 'declined']]],
+    ]));
+    expect(fn () => app(IssueCreditNote::class)($mixed->fresh(), 22_600, 'Vollgutschrift Lauf 1', $admin))
+        ->toThrow(ValidationException::class);
+
+    $partial = CreditNote::query()->where('invoice_id', $mixed->id)->sole();
+    expect((int) $partial->amount)->toBe(15_000)
+        ->and($partial->credited_item_ids)->toBeNull();
+
+    // Partial scalar below the remaining 76 € is refused with 422
+    expect(fn () => app(IssueCreditNote::class)($mixed->fresh(), 5_000, 'Nur Teil vom Rest', $admin))
+        ->toThrow(ValidationException::class);
+
+    // Complete open remainder (76 €) without positions succeeds cleanly and sums exactly to invoice tax_lines
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_greta_s2', 'object' => 'refund', 'amount' => 7_600, 'status' => 'succeeded']],
+    ]));
+    $rest = app(IssueCreditNote::class)($mixed->fresh(), 7_600, 'Offener Rest', $admin);
+    expect((int) $rest->amount)->toBe(7_600)
+        ->and(CreditNote::query()->where('invoice_id', $mixed->id)->count())->toBe(2);
+
+    $fullFig = InvoiceFigures::forInvoice($mixed->fresh());
+    $f1 = InvoiceFigures::forCreditNote($partial->fresh('invoice'));
+    $f2 = InvoiceFigures::forCreditNote($rest->fresh('invoice'));
+    expect($f1->net + $f2->net)->toBe($fullFig->net)
+        ->and($f1->vat + $f2->vat)->toBe($fullFig->vat);
+});
+
+it('X-F01: itemBreakdown and invoice views never crash with Undefined variable $pickedGross on imported mixed-VAT invoices or #480 invoices after a later quote-item invoice', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'F01 Kunde', 'email' => 'f01@example.test']);
+
+    // Repro A: Imported mixed-VAT invoice with 2 items (vat_rate = null) and explicit tax_lines
+    $imported = app(ImportInvoice::class)([
+        'number' => 'RE-IMP-F01',
+        'issued_on' => '2026-06-01',
+        'due_on' => '2026-06-15',
+        'total' => 11_900,
+        'vat_rate' => 1900,
+        'items' => [
+            ['title' => 'Leistung A', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => null],
+            ['title' => 'Leistung B', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => null],
+        ],
+        'tax_lines' => [
+            ['rate' => 1900, 'net' => 9_000, 'vat' => 1_710],
+            ['rate' => 700, 'net' => 1_112, 'vat' => 78],
+        ],
+        'payments' => [
+            ['amount' => 11_900, 'paid_on' => '2026-06-05'],
+        ],
+    ], $contact, null, null, $admin);
+
+    $imported = $imported->fresh(['items', 'installments', 'creditNotes', 'contact']);
+    $bdImp = InvoiceFigures::itemBreakdown($imported);
+    expect($bdImp)->toHaveCount(2)
+        ->and(array_sum(array_column($bdImp, 'gross')))->toBe(11_900);
+
+    $detailImp = InvoiceDetailData::fromModel($imported);
+    expect($detailImp->gross)->toBe(11_900);
+
+    $this->actingAs($admin, 'staff')->get("/rechnungen/{$imported->public_id}")->assertOk();
+    $this->actingAs($admin, 'staff')->get("/rechnungen/{$imported->public_id}/gutschrift/neu")->assertOk();
+
+    // Repro B: Own #480 mixed-VAT invoice with 1 shared plan rate (vat_rate = null) + 1 free position (1900 or 700),
+    // after a second invoice bills the 7 % quote_item_id
+    foreach ([1900, 700] as $freeRate) {
+        $project = ClientCase::factory()->create();
+        $project->attachContact($contact, CaseContactRole::Primary);
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => "AN-F01-{$freeRate}",
+            'status' => QuoteStatus::Draft,
+        ]);
+        $quote->items()->createMany([
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900, 'sort_order' => 0],
+            ['title' => 'Album 7', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => 700, 'sort_order' => 1],
+        ]);
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        $albumItem = $quote->items()->where('title', 'Album 7')->sole();
+
+        [, [$r1, $r2Open]] = reviewPlan($project, [
+            ['amount' => 10_000, 'quote_id' => $quote->id, 'due' => '2026-07-01'],
+            ['amount' => 7_250, 'quote_id' => $quote->id, 'due' => '2026-09-01'],
+        ]);
+
+        $inv1 = app(IssueInvoice::class)->positions(
+            contact: $contact,
+            project: $project,
+            positions: [
+                ['title' => 'Anzahlung', 'installment' => $r1->fresh()],
+                ['title' => 'Zusatz', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => $freeRate],
+            ],
+            dueOn: '2026-12-31',
+            dispatchRender: false,
+        )->fresh(['installments', 'items']);
+
+        $frozenBreakdownBefore = InvoiceFigures::itemBreakdown($inv1);
+
+        // Inv2 bills the 7 % quote item, shifting QuoteLines::remainingForFinal($quote, null) to pure 19 %
+        app(IssueInvoice::class)->positions(
+            contact: $contact,
+            project: $project,
+            positions: [
+                ['title' => 'Album 7', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => 700, 'quote_item_id' => $albumItem->id],
+            ],
+            dueOn: '2026-12-31',
+            dispatchRender: false,
+        );
+
+        $inv1Reloaded = $inv1->fresh(['items.installment', 'installments.plan.case', 'creditNotes', 'contact']);
+        $breakdownAfter = InvoiceFigures::itemBreakdown($inv1Reloaded);
+
+        expect($breakdownAfter)->toBe($frozenBreakdownBefore)
+            ->and(InvoiceDetailData::fromModel($inv1Reloaded)->gross)->toBe($inv1Reloaded->amount());
+
+        $this->actingAs($admin, 'staff')->get("/rechnungen/{$inv1Reloaded->public_id}")->assertOk();
+    }
+});
+
+it('X-F02: itemBreakdown matches forInvoice() on #480 invoices without free positions even with explicit vat_rate, so SettlePaymentPlan never aborts or creates negative VAT buckets', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'F02 Kunde', 'email' => 'f02@example.test']);
+
+    // Repro A: r1 @ explicit 1900, r2 @ null, NO free positions -> both credit must succeed without 422
+    $projectA = ClientCase::factory()->create();
+    $projectA->attachContact($contact, CaseContactRole::Primary);
+    $quoteA = Quote::factory()->for($projectA, 'case')->create(['number' => 'AN-F02-A', 'status' => QuoteStatus::Draft]);
+    $quoteA->items()->createMany([
+        ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900, 'sort_order' => 0],
+        ['title' => 'Album 7', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => 700, 'sort_order' => 1],
+    ]);
+    $quoteA->recalculateTotal();
+    $quoteA->refresh()->snapshotVat();
+    $quoteA->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    [$planA, [$ra1, $ra2]] = reviewPlan($projectA, [
+        ['amount' => 10_000, 'quote_id' => $quoteA->id, 'due' => '2026-07-01'],
+        ['amount' => 7_250, 'quote_id' => $quoteA->id, 'due' => '2026-08-01'],
+    ]);
+    app(MarkInstallmentPaid::class)($ra1->fresh(), SettledVia::Transfer, '2026-07-02', 'UEB-F02-A1');
+    app(MarkInstallmentPaid::class)($ra2->fresh(), SettledVia::Transfer, '2026-08-02', 'UEB-F02-A2');
+
+    $invA = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: $projectA,
+        positions: [
+            ['title' => 'Rate 1', 'installment' => $ra1->fresh(), 'vat_rate' => 1900],
+            ['title' => 'Rate 2', 'installment' => $ra2->fresh(), 'vat_rate' => null],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+
+    $fullA = InvoiceFigures::forInvoice($invA);
+    $bdA = InvoiceFigures::itemBreakdown($invA, $fullA);
+    $sumA = [];
+    foreach ($bdA as $entry) {
+        foreach ($entry['rates'] as $line) {
+            $sumA[$line['rate']] = [
+                'net' => ($sumA[$line['rate']]['net'] ?? 0) + $line['net'],
+                'vat' => ($sumA[$line['rate']]['vat'] ?? 0) + $line['vat'],
+            ];
+        }
+    }
+    foreach ($fullA->rates as $line) {
+        expect($sumA[$line['rate']] ?? null)->toBe(['net' => $line['net'], 'vat' => $line['vat']]);
+    }
+
+    $settledA = app(SettlePaymentPlan::class)($planA->fresh(), [
+        $ra1->public_id => ['action' => 'credit', 'amount' => 10_000],
+        $ra2->public_id => ['action' => 'credit', 'amount' => 7_250],
+    ], $admin);
+    expect($settledA->isSettled())->toBeTrue()
+        ->and(CreditNote::query()->where('invoice_id', $invA->id)->count())->toBe(2);
+
+    // Repro B: r1 @ explicit 700, r2 @ null, NO free positions -> r1 credit + r2 keep must NOT create a negative 7 % bucket
+    $projectB = ClientCase::factory()->create();
+    $projectB->attachContact($contact, CaseContactRole::Primary);
+    $quoteB = Quote::factory()->for($projectB, 'case')->create(['number' => 'AN-F02-B', 'status' => QuoteStatus::Draft]);
+    $quoteB->items()->createMany([
+        ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900, 'sort_order' => 0],
+        ['title' => 'Album 7', 'quantity' => 1, 'unit_price' => 5_000, 'vat_rate' => 700, 'sort_order' => 1],
+    ]);
+    $quoteB->recalculateTotal();
+    $quoteB->refresh()->snapshotVat();
+    $quoteB->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    [$planB, [$rb1, $rb2]] = reviewPlan($projectB, [
+        ['amount' => 10_000, 'quote_id' => $quoteB->id, 'due' => '2026-07-01'],
+        ['amount' => 7_250, 'quote_id' => $quoteB->id, 'due' => '2026-08-01'],
+    ]);
+    app(MarkInstallmentPaid::class)($rb1->fresh(), SettledVia::Transfer, '2026-07-02', 'UEB-F02-B1');
+    app(MarkInstallmentPaid::class)($rb2->fresh(), SettledVia::Transfer, '2026-08-02', 'UEB-F02-B2');
+
+    $invB = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: $projectB,
+        positions: [
+            ['title' => 'Rate 1', 'installment' => $rb1->fresh(), 'vat_rate' => 700],
+            ['title' => 'Rate 2', 'installment' => $rb2->fresh(), 'vat_rate' => null],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+
+    $settledB = app(SettlePaymentPlan::class)($planB->fresh(), [
+        $rb1->public_id => ['action' => 'credit', 'amount' => 10_000],
+        $rb2->public_id => ['action' => 'keep'],
+    ], $admin);
+    expect($settledB->isSettled())->toBeTrue();
+
+    $invBFresh = $invB->fresh(['creditNotes', 'items', 'installments.plan']);
+    $gsB = $invBFresh->creditNotes->sole();
+    $vat7OnGs = collect($gsB->tax_lines)->firstWhere('rate', 700);
+    expect((int) ($vat7OnGs['net'] ?? 0))->toBeLessThanOrEqual(5_000)
+        ->and((int) ($vat7OnGs['vat'] ?? 0))->toBeLessThanOrEqual(350)
+        ->and(InvoiceFigures::taxBucketsAllowCredit($invBFresh, $invBFresh->creditNotes))->toBeTrue();
+});
+
+it('X-F03: creditNotePreview honors own pending refund_token identically to creditNote() on single-VAT and mixed-VAT invoices', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'F03 Kunde', 'email' => 'f03@example.test']);
+
+    // 1. Single-VAT invoice with pending UI attempt for positions: [1]
+    $single = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Leistung A', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Leistung B', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+    $singleInst = $single->installments()->sole();
+    app(MarkInstallmentPaid::class)($singleInst, SettledVia::Stripe, '2026-12-20', 'pi_f03_s1', checkoutSessionId: 'cs_test_f03_s1');
+    $singleSettlement = StripeCheckoutSettlement::query()->where('payment_installment_id', $singleInst->id)->sole();
+    $item1 = $single->items->sortBy('sort_order')->first();
+
+    CreditNoteRefundAttempt::query()->create([
+        'invoice_id' => $single->id,
+        'refund_installment_id' => null,
+        'request_token' => 'tok-f03-single',
+        'amount' => 11_900,
+        'credited_item_ids' => [$item1->id],
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $singleSettlement->id,
+            'session_id' => 'cs_test_f03_s1',
+            'payment_intent_id' => 'pi_f03_s1',
+            'amount' => 11_900,
+            'step_key' => 'tok-f03-single',
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    // Preview with matching refund_token -> 200 OK
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$single->public_id}/gutschrift/vorschau", [
+            'positions' => [1],
+            'amount' => 11_900,
+            'refund_token' => 'tok-f03-single',
+            'reason' => 'Wiederaufnahme Pos 1',
+        ])
+        ->assertOk();
+
+    // Preview with mismatched selection under same refund_token -> 422
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$single->public_id}/gutschrift/vorschau", [
+            'positions' => [2],
+            'amount' => 11_900,
+            'refund_token' => 'tok-f03-single',
+            'reason' => 'Falsch',
+        ])
+        ->assertUnprocessable();
+
+    // 2. Mixed-VAT invoice with pending UI full-credit attempt (credited_item_ids = null)
+    $mixed = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+        ],
+        dueOn: '2026-12-31',
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+    $mixedInst = $mixed->installments()->sole();
+    app(MarkInstallmentPaid::class)($mixedInst, SettledVia::Stripe, '2026-12-20', 'pi_f03_m1', checkoutSessionId: 'cs_test_f03_m1');
+    $mixedSettlement = StripeCheckoutSettlement::query()->where('payment_installment_id', $mixedInst->id)->sole();
+
+    CreditNoteRefundAttempt::query()->create([
+        'invoice_id' => $mixed->id,
+        'refund_installment_id' => null,
+        'request_token' => 'tok-f03-mixed',
+        'amount' => 22_600,
+        'credited_item_ids' => null,
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $mixedSettlement->id,
+            'session_id' => 'cs_test_f03_m1',
+            'payment_intent_id' => 'pi_f03_m1',
+            'amount' => 22_600,
+            'step_key' => 'tok-f03-mixed',
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
+            'amount' => 22_600,
+            'refund_token' => 'tok-f03-mixed',
+            'reason' => 'Wiederaufnahme Vollgutschrift',
+        ])
+        ->assertOk();
+});
+
+it('X-F04: Stripe transport error leaves pending attempt without 500, SettlePaymentPlan refuses keep while pending exists, and resuming with credit closes cleanly without double refund', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'F04 Kunde', 'email' => 'f04@example.test']);
+    $project = ClientCase::factory()->create();
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $quote = mixedRateQuoteForReview($project, 'AN-F04');
+
+    [$plan, [$r1, $r2Open]] = reviewPlan($project, [
+        ['amount' => 10_000, 'quote_id' => $quote->id, 'due' => '2026-08-01'],
+        ['amount' => 162_500, 'quote_id' => $quote->id, 'due' => '2026-10-01'],
+    ]);
+    $inv = app(IssueInvoice::class)($r1, dispatchRender: false)->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-02', 'pi_f04_s1', checkoutSessionId: 'cs_test_f04_s1');
+    StripeCheckoutSettlement::query()->where('payment_installment_id', $r1->id)->delete();
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $r1->id,
+        'session_id' => 'cs_test_f04_s1',
+        'payment_intent_id' => 'pi_f04_s1',
+        'amount' => 6_000,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+    StripeCheckoutSettlement::query()->create([
+        'payment_installment_id' => $r1->id,
+        'session_id' => 'cs_test_f04_s2',
+        'payment_intent_id' => 'pi_f04_s2',
+        'amount' => 4_000,
+        'refunded_amount' => 0,
+        'applied' => true,
+    ]);
+
+    // Step 1 succeeds (6_000), Step 2 throws ApiConnectionException (uncaught transport error previously)
+    $transportClient = new class implements ClientInterface
+    {
+        public int $calls = 0;
+
+        public function request($method, $absUrl, $headers, $params, $hasFile, $apiMode = 'v1', $maxNetworkRetries = null)
+        {
+            $this->calls++;
+            if ($this->calls === 1) {
+                return [json_encode(['id' => 're_f04_step1', 'object' => 'refund', 'amount' => 6_000, 'status' => 'succeeded']), 200, []];
+            }
+
+            throw ApiConnectionException::factory('Connection reset by peer');
+        }
+    };
+    ApiRequestor::setHttpClient($transportClient);
+
+    // Must throw ValidationException (422), NOT raw ApiConnectionException (500)
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [
+        $r1->public_id => ['action' => 'credit', 'amount' => 10_000],
+    ], $admin))->toThrow(ValidationException::class);
+
+    $attempt = CreditNoteRefundAttempt::query()->where('invoice_id', $inv->id)->sole();
+    expect($attempt->status)->toBe('pending')
+        ->and($attempt->steps[0]['status'])->toBe('succeeded')
+        ->and($attempt->steps[0]['stripe_refund_id'])->toBe('re_f04_step1')
+        ->and(CreditNote::query()->where('invoice_id', $inv->id)->count())->toBe(0)
+        ->and($plan->fresh()->isSettled())->toBeFalse();
+
+    // Trying to close the plan with keep (or empty decisions) MUST fail with 422 while attempt is pending
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [
+        $r1->public_id => ['action' => 'keep'],
+    ], $admin))->toThrow(ValidationException::class);
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [], $admin))
+        ->toThrow(ValidationException::class);
+
+    expect($plan->fresh()->isSettled())->toBeFalse();
+
+    // Way out (no permanent deadlock): resuming with credit (10_000) reconciles Step 2 against Stripe,
+    // refunds ONLY Step 2 (4_000), creates the CreditNote with both refund IDs, and closes the plan
+    $resumeFake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['object' => 'list', 'data' => [], 'has_more' => false]],
+        ['status' => 200, 'body' => ['id' => 're_f04_step2', 'object' => 'refund', 'amount' => 4_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($resumeFake);
+
+    $settled = app(SettlePaymentPlan::class)($plan->fresh(), [
+        $r1->public_id => ['action' => 'credit', 'amount' => 10_000],
+    ], $admin);
+
+    $note = CreditNote::query()->where('invoice_id', $inv->id)->sole();
+    expect($settled->isSettled())->toBeTrue()
+        ->and((int) $note->amount)->toBe(10_000)
+        ->and($note->stripe_refund_id)->toBe('re_f04_step1,re_f04_step2')
+        ->and($attempt->fresh()->status)->toBe('completed');
+});
+
+it('X-F05: creditNotePreview validates issued_on against notBeforeLatestCreditNote just like creditNote()', function () {
+    Bus::fake([RenderCreditNoteJob::class]);
+
+    $admin = staffMember(StaffRole::Admin);
+    $contact = Contact::factory()->create(['name' => 'F05 Kunde', 'email' => 'f05@example.test']);
+
+    $invoice = app(IssueInvoice::class)->positions(
+        contact: $contact,
+        project: null,
+        positions: [
+            ['title' => 'Leistung A', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => 'Leistung B', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        dueOn: '2026-12-31',
+        attributes: ['issued_on' => now()->subDays(5)->toDateString()],
+        dispatchRender: false,
+    )->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($invoice->installments()->sole(), SettledVia::Transfer, now()->subDays(4)->toDateString(), null);
+
+    // 1. Before invoice issued_at -> 422 on issued_on
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/gutschrift/vorschau", [
+            'positions' => [1],
+            'amount' => 11_900,
+            'issued_on' => now()->subDays(10)->toDateString(),
+            'reason' => 'Vor Rechnung',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('issued_on');
+
+    // Issue a credit note dated 2 days ago
+    app(IssueCreditNote::class)($invoice->fresh(), 11_900, 'Pos 1', $admin, issuedOn: now()->subDays(2)->toDateString(), itemIds: [$invoice->items->first()->id]);
+
+    // 2. Before latest credit note (3 days ago, even though after invoice date) -> 422 on issued_on
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/gutschrift/vorschau", [
+            'positions' => [2],
+            'amount' => 11_900,
+            'issued_on' => now()->subDays(3)->toDateString(),
+            'reason' => 'Vor letzter Gutschrift',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('issued_on');
+
+    // 3. On or after latest credit note (yesterday) -> 200 OK
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/gutschrift/vorschau", [
+            'positions' => [2],
+            'amount' => 11_900,
+            'issued_on' => now()->subDay()->toDateString(),
+            'reason' => 'Nach letzter Gutschrift',
+        ])
+        ->assertOk();
 });
