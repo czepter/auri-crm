@@ -60,6 +60,8 @@ const meta = {
             hasDocument: true,
             imported: false,
             fileName: null,
+            stripeRefundSkippedAt: null,
+            stripeRefundSkippedByName: null,
           },
         ],
         hasUndatedTick: false,
@@ -79,6 +81,7 @@ const meta = {
         legacyReminded: false,
         automationInstallmentId: null,
         automationPausedAt: null,
+        secondReminderDraftPending: false,
       },
       {
         id: 'in-15',
@@ -123,6 +126,7 @@ const meta = {
         legacyReminded: false,
         automationInstallmentId: null,
         automationPausedAt: null,
+        secondReminderDraftPending: false,
       },
       {
         id: 'in-16',
@@ -167,6 +171,7 @@ const meta = {
         legacyReminded: false,
         automationInstallmentId: null,
         automationPausedAt: null,
+        secondReminderDraftPending: false,
       },
     ],
   },
@@ -199,8 +204,8 @@ const imported = {
   fileName: 'rechnung-2019-0114.pdf',
   openInstallments: [],
   creditNotes: [
-    { id: 'gs-9', number: 'GS-2019-007', amount: 23_800, issuedOn: '2019-08-02', reason: 'Album entfällt', hasDocument: true, imported: true, fileName: 'gutschrift.pdf' },
-    { id: 'gs-10', number: 'GS-2019-011', amount: 11_900, issuedOn: '2019-09-12', reason: '', hasDocument: false, imported: true, fileName: null },
+    { id: 'gs-9', number: 'GS-2019-007', amount: 23_800, issuedOn: '2019-08-02', reason: 'Album entfällt', hasDocument: true, imported: true, fileName: 'gutschrift.pdf', stripeRefundSkippedAt: null, stripeRefundSkippedByName: null },
+    { id: 'gs-10', number: 'GS-2019-011', amount: 11_900, issuedOn: '2019-09-12', reason: '', hasDocument: false, imported: true, fileName: null, stripeRefundSkippedAt: null, stripeRefundSkippedByName: null },
   ],
 }
 

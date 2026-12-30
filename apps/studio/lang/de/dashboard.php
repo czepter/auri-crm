@@ -4,6 +4,7 @@ return [
     'galleryWorkFallback' => 'Galerie fertigstellen',
     'continueWork' => 'Weitermachen',
     'reminderNotSent' => 'Noch nicht erinnert',
+    'reminderInvoiceUnsent' => 'Noch nicht versendet',
     'reminderFirstSent' => 'Erste Erinnerung gesendet',
     'reminderSecondSent' => 'Zweite Erinnerung gesendet',
     'reminderLegacySent' => 'Bereits erinnert',

@@ -250,7 +250,14 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
                   <div class="min-w-0 flex-1">
                     <a v-if="note.hasDocument" class="block truncate" :title="note.number" :href="noteUrl(note)" target="_blank">{{ note.number }}</a>
                     <span v-else class="block truncate" :title="note.number">{{ note.number }}</span>
-                    <span class="text-small text-ink-2">{{ dayWithWeekday(note.issuedOn) }}</span>
+                    <span class="block text-small text-ink-2">{{ dayWithWeekday(note.issuedOn) }}</span>
+                    <span v-if="note.stripeRefundSkippedAt" class="block text-small text-destructive">
+                      {{
+                        note.stripeRefundSkippedByName
+                          ? $t('invoiceDetail.stripeRefundSkippedBy', { name: note.stripeRefundSkippedByName, date: dayWithWeekday(note.stripeRefundSkippedAt) })
+                          : $t('invoiceDetail.stripeRefundSkippedAt', { date: dayWithWeekday(note.stripeRefundSkippedAt) })
+                      }}
+                    </span>
                   </div>
                   <span class="shrink-0 tabular-nums">−{{ formatEuros(note.amount) }}</span>
                   <DropdownMenu v-if="note.imported">

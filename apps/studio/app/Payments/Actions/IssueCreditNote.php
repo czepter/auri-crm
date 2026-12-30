@@ -242,6 +242,9 @@ class IssueCreditNote
                 ]);
             }
 
+            $stripeRefundSkipped = $skipStripeRefund
+                && $installments->contains(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled());
+
             [$steps, $hasStripe] = $skipStripeRefund
                 ? [[], false]
                 : $this->planSteps(
@@ -266,6 +269,7 @@ class IssueCreditNote
                     refundIds: [],
                     refundedAmount: 0,
                     hasStripe: $hasStripe,
+                    stripeRefundSkipped: $stripeRefundSkipped,
                 );
 
                 CreditNoteRefundAttempt::query()->create([
@@ -312,7 +316,7 @@ class IssueCreditNote
         }, 3);
 
         if ($completedNote !== null) {
-            if ($createdNow && $template !== null) {
+            if ($createdNow) {
                 RenderCreditNoteJob::dispatch($completedNote);
             }
 
@@ -616,7 +620,7 @@ class IssueCreditNote
             return [$creditNote, true];
         }, 3);
 
-        if ($createdNow && $template !== null) {
+        if ($createdNow) {
             RenderCreditNoteJob::dispatch($creditNote);
         }
 
@@ -639,6 +643,7 @@ class IssueCreditNote
         array $refundIds,
         int $refundedAmount,
         bool $hasStripe,
+        bool $stripeRefundSkipped = false,
     ): CreditNote {
         $number = ($this->allocate)(documentType: DocumentType::CreditNote)['number'];
 
@@ -652,6 +657,8 @@ class IssueCreditNote
             'template_id' => $template?->id,
             'stripe_refund_id' => $refundIds !== [] ? implode(',', $refundIds) : null,
             'settlement_key' => $settlementKey,
+            'stripe_refund_skipped_at' => $stripeRefundSkipped ? now() : null,
+            'stripe_refund_skipped_by' => $stripeRefundSkipped ? $actor?->id : null,
         ]);
 
         AuditLogger::record(
@@ -663,6 +670,7 @@ class IssueCreditNote
                 'amount' => $amount,
                 'reason' => $reason,
                 'stripe_refunded' => $hasStripe ? $refundedAmount : null,
+                'stripe_refund_skipped' => $stripeRefundSkipped ? true : null,
             ], fn (mixed $value) => $value !== null),
             subject: $creditNote->public_id,
             projectId: $locked->case_id,

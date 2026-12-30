@@ -9,6 +9,7 @@ use App\Models\StudioSettings;
 use App\Payments\Actions\CreateInstallmentCheckoutSession;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Data\InvoiceRowData;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
@@ -22,6 +23,7 @@ use App\Payments\Notifications\CreditNoteSent;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -1289,4 +1291,81 @@ it('F-06: handles Stripe mode switches without 500 in Checkout and CreditNote an
 
     expect($accountingNote->json('data.amount'))->toBe(10_000)
         ->and(CreditNote::query()->where('invoice_id', $extInvoice->id)->sole()->stripe_refund_id)->toBeNull();
+});
+
+it('F-06-Greta: enforces explicit opt-in, permission, and visible actor/timestamp audit trail for without_stripe_refund', function () {
+    $admin = staffMember(StaffRole::Admin);
+    $contrib = staffMember(StaffRole::Contributor);
+
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_f06_greta',
+    ]);
+    StudioSettings::forgetCurrent();
+
+    $invoice = stripeCreditInvoice('pi_greta_1', 'cs_test_greta_1');
+
+    // (4) Contributor without refund permission is refused (403) in Admin and API.
+    $this->actingAs($contrib, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
+            'amount' => 5_000,
+            'reason' => 'Unbefugt',
+            'without_stripe_refund' => true,
+        ])
+        ->assertForbidden();
+
+    useSurface(Surface::API);
+    Auth::forgetGuards();
+    $contribBearer = 'Bearer '.$contrib->createToken('contrib-cn', [Capability::ManageShoots->value])->plainTextToken;
+    $this->withHeader('Authorization', $contribBearer)
+        ->withHeader('Idempotency-Key', 'greta-contrib-1')
+        ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
+            'amount' => 5_000,
+            'reason' => 'Unbefugt',
+            'without_stripe_refund' => true,
+        ])
+        ->assertForbidden();
+
+    // (1) & (3) Omitting without_stripe_refund ALWAYS calls Stripe (default is Stripe refund).
+    Auth::forgetGuards();
+    $fakeDefault = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_greta_default', 'object' => 'refund', 'amount' => 4_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeDefault);
+
+    $adminBearer = 'Bearer '.$admin->createToken('admin-cn', [Capability::ManageContracts->value])->plainTextToken;
+    $defaultResp = $this->withHeader('Authorization', $adminBearer)
+        ->withHeader('Idempotency-Key', 'greta-default-1')
+        ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
+            'amount' => 4_000,
+            'reason' => 'Standard Erstattung',
+        ])
+        ->assertCreated();
+
+    expect($fakeDefault->requests)->toHaveCount(1)
+        ->and($defaultResp->json('data.stripeRefundSkippedAt'))->toBeNull()
+        ->and($defaultResp->json('data.stripeRefundSkippedByName'))->toBeNull();
+
+    // (3) & (5) Explicit without_stripe_refund records actor and timestamp visibly on the credit note.
+    $fakeSkip = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fakeSkip);
+
+    $skipResp = $this->withHeader('Authorization', $adminBearer)
+        ->withHeader('Idempotency-Key', 'greta-skip-1')
+        ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
+            'amount' => 6_000,
+            'reason' => 'Extern bei Stripe erstattet',
+            'without_stripe_refund' => true,
+        ])
+        ->assertCreated();
+
+    expect($fakeSkip->requests)->toBeEmpty()
+        ->and($skipResp->json('data.stripeRefundSkippedAt'))->not->toBeNull()
+        ->and($skipResp->json('data.stripeRefundSkippedByName'))->toBe($admin->name);
+
+    $row = InvoiceRowData::fromModel($invoice->fresh(['installments', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views']));
+    $skippedRow = collect($row->creditNotes)->firstWhere('id', $skipResp->json('data.id'));
+    expect($skippedRow['stripeRefundSkippedAt'])->not->toBeNull()
+        ->and($skippedRow['stripeRefundSkippedByName'])->toBe($admin->name);
 });

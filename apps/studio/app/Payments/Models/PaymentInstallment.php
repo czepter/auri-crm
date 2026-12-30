@@ -429,6 +429,14 @@ class PaymentInstallment extends Model
         return hash('sha256', "payment-reminder-second|{$installmentId}");
     }
 
+    public function hasPendingSecondReminderDraft(): bool
+    {
+        return AutomationRun::query()
+            ->where('idempotency_key', self::secondReminderDraftKey($this->id))
+            ->where('status', 'awaiting_approval')
+            ->exists();
+    }
+
     public function hasDiscardedSecondReminderDraft(): bool
     {
         return AutomationRun::query()

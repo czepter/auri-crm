@@ -149,7 +149,7 @@ class PaymentController extends Controller
                         'number' => $note->number,
                         'amount' => $note->amount,
                         'issuedOn' => $note->issued_at->format('Y-m-d'),
-                        'hasDocument' => $note->pdf_path !== null,
+                        'hasDocument' => ! $note->isImported() || $note->pdf_path !== null,
                     ])
                     ->values()
                     ->all(),

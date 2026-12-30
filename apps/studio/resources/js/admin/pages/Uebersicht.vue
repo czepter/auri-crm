@@ -77,7 +77,7 @@ export type TodoItem =
       title: string
       overdueDays: number
       amount: number
-      reminderState: 'unreminded' | 'first_sent' | 'second_sent' | 'escalated' | 'legacy'
+      reminderState: 'unsent' | 'unreminded' | 'first_sent' | 'second_sent' | 'escalated' | 'legacy'
       detail: string
       invoice: App.Payments.Data.InvoiceRowData
       canCallTask: boolean
@@ -311,6 +311,12 @@ function openReminder(invoice: App.Payments.Data.InvoiceRowData) {
   reminderOpen.value = true
 }
 
+function editReplyInquiry() {
+  if (!replyCaseHref.value) return
+  replyOpen.value = false
+  router.visit(`${replyCaseHref.value}?bearbeiten=1`)
+}
+
 function switchToPayment() {
   if (!activeReminderInvoice.value) return
   activePaymentInvoice.value = activeReminderInvoice.value
@@ -495,7 +501,7 @@ function complete(task: App.Crm.Data.TaskRowData) {
           </Link>
         </section>
 
-        <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(280px,320px)_minmax(0,1fr)_232px] xl:grid-cols-[336px_minmax(0,1fr)_240px]" :class="!kpis && 'mt-6'">
+        <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-[280px_minmax(0,1fr)] 2xl:grid-cols-[336px_minmax(0,1fr)_240px]" :class="!kpis && 'mt-6'">
           <!-- Left column: Dein Tag -->
           <section :aria-label="$t('dashboard.yourDay')" class="min-w-0">
             <h2 class="mt-0 mb-4 text-body font-semibold text-foreground">{{ $t('dashboard.yourDay') }}</h2>
@@ -626,7 +632,7 @@ function complete(task: App.Crm.Data.TaskRowData) {
           </section>
 
           <!-- Center column: Heute erledigen / Pipeline leer -->
-          <section class="min-w-0" :aria-label="todoItems.length ? $t('dashboard.todayTodo') : $t('dashboard.pipelineEmptyTitle')">
+          <section class="min-w-0 lg:row-span-2 2xl:row-span-1" :aria-label="todoItems.length ? $t('dashboard.todayTodo') : $t('dashboard.pipelineEmptyTitle')">
             <template v-if="primaryTodo">
               <h2 class="mt-0 mb-4 text-body font-semibold text-foreground">{{ $t('dashboard.todayTodo') }}</h2>
 
@@ -639,6 +645,16 @@ function complete(task: App.Crm.Data.TaskRowData) {
                   <p class="m-0 text-small text-ink-2">{{ primaryTodo.detail }}</p>
                   <div class="mt-4 flex flex-wrap gap-2">
                     <Button
+                      v-if="primaryTodo.reminderState === 'unsent'"
+                      :as="Link"
+                      variant="default"
+                      :href="`/rechnungen/${primaryTodo.invoice.id}/versenden`"
+                      class="max-[640px]:min-h-11 max-[640px]:w-full"
+                    >
+                      {{ $t('invoicesOverview.send') }}
+                    </Button>
+                    <Button
+                      v-else
                       type="button"
                       variant="default"
                       class="max-[640px]:min-h-11 max-[640px]:w-full"
@@ -759,7 +775,15 @@ function complete(task: App.Crm.Data.TaskRowData) {
 
                 <div class="flex shrink-0 items-center gap-2">
                   <template v-if="item.kind === 'overdue_invoice'">
-                    <Button type="button" variant="outline" @click="openReminder(item.invoice)">
+                    <Button
+                      v-if="item.reminderState === 'unsent'"
+                      :as="Link"
+                      variant="outline"
+                      :href="`/rechnungen/${item.invoice.id}/versenden`"
+                    >
+                      {{ $t('invoicesOverview.send') }}
+                    </Button>
+                    <Button v-else type="button" variant="outline" @click="openReminder(item.invoice)">
                       {{ $t('dashboard.viewReminder') }}
                     </Button>
                   </template>
@@ -844,7 +868,7 @@ function complete(task: App.Crm.Data.TaskRowData) {
           </section>
 
           <!-- Right column: Neu seit gestern & Diese Woche -->
-          <div class="flex min-w-0 flex-col gap-8">
+          <div class="flex min-w-0 flex-col gap-8 lg:col-start-1 2xl:col-start-3 2xl:row-start-1">
             <section :aria-label="$t('dashboard.sinceYesterday')">
               <h2 class="mt-0 mb-4 text-body font-semibold text-foreground">{{ $t('dashboard.sinceYesterday') }}</h2>
               <ul v-if="sinceYesterday.length" class="m-0 list-none p-0">
@@ -934,6 +958,7 @@ function complete(task: App.Crm.Data.TaskRowData) {
             :can-manage-messages="replyPayload.canManageMessages"
             :can-manage-quotes="replyPayload.canManageQuotes"
             :can-manage-shoots="replyPayload.canManageShoots"
+            @edit-inquiry="editReplyInquiry"
           />
         </SlideOverBody>
       </SlideOverContent>

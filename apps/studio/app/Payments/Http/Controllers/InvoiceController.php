@@ -108,7 +108,7 @@ class InvoiceController extends Controller
 
         $invoices = Invoice::query()
             ->where(fn ($query) => $query->whereNull('case_id')->orWhereHas('case', fn ($project) => $project->visibleTo($viewer)))
-            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views'])
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views'])
             ->orderByDesc('issued_at')
             ->orderByDesc('id')
             ->get();
@@ -896,7 +896,7 @@ class InvoiceController extends Controller
             app(NotificationService::class)->send($recipient->contact, new CreditNoteSent($note));
         }
 
-        return back();
+        return redirect("/rechnungen/{$invoice->public_id}");
     }
 
     /** Gutschriften laufen in eigener Reihe, ihre Daten also auch; keine liegt vor der Rechnung. */
@@ -1056,6 +1056,9 @@ class InvoiceController extends Controller
             'sendToken' => (string) Str::uuid(),
             'firstReminderSentAt' => $target?->first_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
             'secondReminderSentAt' => $target?->second_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+            'secondReminderDraftStatus' => $target?->hasPendingSecondReminderDraft()
+                ? 'pending'
+                : ($target?->hasDiscardedSecondReminderDraft() ? 'discarded' : null),
             'lastRemindedAt' => $lastReminded?->setTimezone($timezone)->toIso8601String(),
             'legacyReminded' => $legacyReminded,
             'reminderPausedAt' => $target?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),

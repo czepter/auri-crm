@@ -63,6 +63,7 @@ const meta = {
         legacyReminded: false,
         automationInstallmentId: null,
         automationPausedAt: null,
+        secondReminderDraftPending: false,
       },
       recipient: 'Marie Fuhrmann',
       quoteId: 'q-3',

@@ -1504,3 +1504,32 @@ it('N-2: forbids booking preview endpoint and omits booking preview prop for cre
     'reader' => StaffRole::Reader,
     'manager' => StaffRole::Manager,
 ]);
+
+it('T-F13e: preserves bookingResult on /auftraege/{case} after a successful JSON booking and Mercure redirect from /anfragen/{case}', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+    [$case, , $quote] = acceptedInquiry815(netCents: 200_000, vatRate: 0);
+
+    $this->actingAs($admin, 'staff')
+        ->postJson("/anfragen/{$case->public_id}/buchen", [
+            'quote_id' => $quote->public_id,
+            'create_deposit' => false,
+            'send_confirmation' => false,
+            'create_decline_drafts' => false,
+        ])
+        ->assertOk()
+        ->assertJsonPath('booked', true);
+
+    // Mercure reload hits /anfragen/{case} -> redirects to /auftraege/{case}.
+    $this->actingAs($admin, 'staff')
+        ->get("/anfragen/{$case->public_id}")
+        ->assertRedirect("/auftraege/{$case->public_id}");
+
+    $props = $this->actingAs($admin, 'staff')
+        ->get("/auftraege/{$case->public_id}")
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect($props['bookingResult'])->not->toBeNull()
+        ->and($props['bookingResult']['booked'])->toBeTrue();
+});

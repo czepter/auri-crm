@@ -30,7 +30,7 @@ class CreditNoteController extends Controller
             ->when($user !== null, fn (Builder $q) => $q->whereHas('invoice', fn (Builder $invoice) => $invoice
                 ->where(fn (Builder $q) => $q->whereNull('case_id')
                     ->orWhereHas('case', fn (Builder $case) => $case->visibleTo($user)))))
-            ->with(['invoice.case', 'invoice.contact']);
+            ->with(['invoice.case', 'invoice.contact', 'stripeRefundSkippedBy']);
 
         return CrmReadController::page($query, $request, CreditNoteRowData::class);
     }
@@ -74,7 +74,7 @@ class CreditNoteController extends Controller
             $notifications->send($recipient->contact, new CreditNoteSent($note));
         }
 
-        $response = response()->json(['data' => CreditNoteRowData::fromModel($note->load('invoice.case', 'invoice.contact'))], 201);
+        $response = response()->json(['data' => CreditNoteRowData::fromModel($note->load('invoice.case', 'invoice.contact', 'stripeRefundSkippedBy'))], 201);
 
         return $note->wasRecentlyCreated
             ? $response

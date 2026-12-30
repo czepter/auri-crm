@@ -19,6 +19,7 @@ return [
     'cancelledNotIssuable' => 'Stornierte Rate',
     'cancelledNotPayable' => 'Stornierte Rate: keine Zahlung möglich',
     'cancelledNotRemindable' => 'Stornierte Rechnung: keine Erinnerung möglich.',
+    'unsentNotRemindable' => 'Rechnung zuerst versenden.',
     'alreadyPaidNotRemindable' => 'Rechnung ist bereits bezahlt.',
     'reminderBlockedByActiveStripe' => 'Für diese Rechnung läuft bereits eine Stripe-Zahlung.',
     'reminderAutomationNotActive' => 'Für diese Rate läuft keine Erinnerungsautomatik.',

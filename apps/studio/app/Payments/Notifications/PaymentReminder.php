@@ -87,9 +87,14 @@ class PaymentReminder
             ? "\n\n".self::paymentsUrl($project->public_id)
             : '';
 
+        [$greeting, $formal] = self::greeting($contact);
+        $fallbackBody = $formal
+            ? "{$greeting}\n\ndie Rate über {$amount} war am {$dueOn} fällig."
+            : "{$greeting}\n\ndie Rate über {$amount} war am {$dueOn} fällig.";
+
         return [
             'subject' => $default['subject'] ?? ($project !== null ? "Offene Rate zu {$project->name}" : "Offene Rechnung {$number}"),
-            'body' => ($default['message'] ?? "Hallo,\n\ndie Rate über {$amount} war am {$dueOn} fällig.")
+            'body' => ($default['message'] ?? $fallbackBody)
                 .$portalTail,
         ];
     }
@@ -101,16 +106,7 @@ class PaymentReminder
         $amount = Number::currency($this->installment->remaining() / 100, in: 'EUR', locale: 'de');
         $dueOn = $this->installment->payableOn()->format('d.m.Y');
         $number = $this->installment->invoice?->number ?? '';
-        $formal = StudioSettings::current()->clientAddress(1) === 'sie';
-        $name = trim($contact->name);
-        $firstName = $name === '' ? '' : explode(' ', $name, 2)[0];
-
-        $greeting = match (true) {
-            $formal && $name !== '' => "Guten Tag {$name},",
-            $formal => 'Guten Tag,',
-            $firstName !== '' => "Hallo {$firstName},",
-            default => 'Hallo,',
-        };
+        [$greeting, $formal] = self::greeting($contact);
 
         $ref = $number !== '' ? "Rechnung {$number}" : 'die offene Rate';
         $body = $formal
@@ -128,5 +124,22 @@ class PaymentReminder
             'subject' => $number !== '' ? "Zweite Erinnerung zu Rechnung {$number}" : 'Zweite Zahlungserinnerung',
             'body' => $body,
         ];
+    }
+
+    /** @return array{0: string, 1: bool} */
+    private static function greeting(Contact $contact): array
+    {
+        $formal = StudioSettings::current()->clientAddress(1) === 'sie';
+        $name = trim($contact->name);
+        $firstName = $name === '' ? '' : explode(' ', $name, 2)[0];
+
+        $greeting = match (true) {
+            $formal && $name !== '' => "Guten Tag {$name},",
+            $formal => 'Guten Tag,',
+            $firstName !== '' => "Hallo {$firstName},",
+            default => 'Hallo,',
+        };
+
+        return [$greeting, $formal];
     }
 }

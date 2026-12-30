@@ -249,7 +249,7 @@ it('813-D1: ranks Heute erledigen in strict priority order, highlights only posi
     $plan = app(CreatePaymentPlan::class)($overdueCase, 119_000, ['2026-12-25']);
     $overdueRate = $plan->installments()->sole();
     $overdueInvoice = app(IssueInvoice::class)($overdueRate->fresh())->fresh();
-    $overdueInvoice->update(['due_on' => '2026-12-25']);
+    $overdueInvoice->update(['due_on' => '2026-12-25', 'sent_at' => now()->subDays(10)]);
     $overdueRate->refresh();
     expect($overdueRate->overdue_notified_at)->toBeNull();
 

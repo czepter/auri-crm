@@ -99,7 +99,7 @@ const bind = (kind: string, id: string) => ({
 const unpaid = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.openInstallments.length > 0
 const creditable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.paidAmount > invoice.credited
 const cancellable = (invoice: Invoice) => invoice.status !== 'cancelled' && invoice.status !== 'paid' && invoice.paidAmount === 0 && !invoice.hasUndatedTick && !invoice.hasPaidInstallment
-const remindable = (invoice: Invoice) => unpaid(invoice) && !invoice.imported && !invoice.hasPendingStripePayment
+const remindable = (invoice: Invoice) => unpaid(invoice) && !invoice.imported && Boolean(invoice.sentOn) && !invoice.hasPendingStripePayment
 
 const importable = (invoice: Invoice) => invoice.imported && invoice.status !== 'cancelled' && invoice.amount > invoice.credited
 const noteUrl = (invoice: Invoice, note: CreditNote) => `/rechnungen/${invoice.id}/gutschrift/${note.id}`
@@ -119,11 +119,11 @@ const importCreditNote = (invoice: Invoice, note?: CreditNote) => {
 
 const quick = (invoice: Invoice): 'remind' | 'send' | 'paid' | 'credit' | null => {
   if (unpaid(invoice)) {
-    if (invoice.status === 'overdue' && remindable(invoice) && !invoice.firstReminderSentAt && !invoice.legacyReminded) {
-      return 'remind'
-    }
     if (!invoice.sentOn && !invoice.imported) {
       return 'send'
+    }
+    if (invoice.status === 'overdue' && remindable(invoice) && !invoice.firstReminderSentAt && !invoice.legacyReminded) {
+      return 'remind'
     }
     if (!invoice.hasPendingStripePayment) {
       return 'paid'
@@ -191,9 +191,11 @@ function standInfo(invoice: Invoice): { chip?: { text: string; tone: 'danger' | 
       text: t('invoicesOverview.standReminded', { date: dayMonth(invoice.firstReminderSentAt) }),
       sub: invoice.reminderPausedAt
         ? t('invoicesOverview.standPaused')
-        : invoice.nextReminderOn
-          ? t('invoicesOverview.standNextReminder', { date: dayMonth(invoice.nextReminderOn) })
-          : undefined,
+        : invoice.secondReminderDraftPending
+          ? t('invoicesOverview.standSecondDraft')
+          : invoice.nextReminderOn
+            ? t('invoicesOverview.standNextReminder', { date: dayMonth(invoice.nextReminderOn) })
+            : undefined,
     }
   }
 
@@ -357,7 +359,7 @@ const shown = computed(() =>
                   <TableCell tone="name">
                     <div class="flex flex-col items-start">
                       <Link class="block" :href="`/rechnungen/${invoice.id}`">{{ invoice.contact ?? invoice.projectName ?? invoice.number }}</Link>
-                      <Link v-if="invoice.projectId && invoice.contact" class="block text-small text-ink-2" :href="`/auftraege/${invoice.projectId}/angebote`">
+                      <Link v-if="invoice.projectId && invoice.contact" class="block text-small text-ink-2" :href="`/auftraege/${invoice.projectId}`">
                         {{ invoice.projectName }}
                       </Link>
                     </div>

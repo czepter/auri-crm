@@ -97,7 +97,7 @@ describe('QuoteExtendSlideOver', () => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')
     expect(dialog).not.toBeNull()
     expect(dialog!.textContent).toContain('Gültigkeit verlängern')
-    expect(dialog!.textContent).toContain('Das Paar bekommt keine Mail.')
+    expect(dialog!.textContent).not.toContain('Das Paar bekommt keine Mail.')
     expect(dialog!.textContent).toContain('01.01.2027')
 
     const preset7 = [...dialog!.querySelectorAll('button')].find((b) => b.textContent?.includes('+7 Tage'))!

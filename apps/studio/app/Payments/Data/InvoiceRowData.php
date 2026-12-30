@@ -22,7 +22,7 @@ class InvoiceRowData extends Data
     /**
      * @param  list<array{id: string, remaining: int}>  $openInstallments
      * @param  list<DocumentViewData>  $views
-     * @param  list<array{id: string, number: string, amount: int, issuedOn: string, reason: ?string, hasDocument: bool, imported: bool, fileName: ?string}>  $creditNotes
+     * @param  list<array{id: string, number: string, amount: int, issuedOn: string, reason: ?string, hasDocument: bool, imported: bool, fileName: ?string, stripeRefundSkippedAt: ?string, stripeRefundSkippedByName: ?string}>  $creditNotes
      */
     public function __construct(
         public string $id,
@@ -67,6 +67,7 @@ class InvoiceRowData extends Data
         public bool $legacyReminded = false,
         public ?string $automationInstallmentId = null,
         public ?string $automationPausedAt = null,
+        public bool $secondReminderDraftPending = false,
     ) {}
 
     /** Days since the earliest rate that is late; null while nothing is. */
@@ -150,9 +151,11 @@ class InvoiceRowData extends Data
                 'amount' => (int) $note->amount,
                 'issuedOn' => $note->issued_at->setTimezone($timezone)->format('Y-m-d'),
                 'reason' => $note->reason,
-                'hasDocument' => $note->pdf_path !== null || $note->hasFile(),
+                'hasDocument' => ! $note->isImported() || $note->pdf_path !== null || $note->hasFile(),
                 'imported' => $note->isImported(),
                 'fileName' => $note->file_name,
+                'stripeRefundSkippedAt' => $note->stripe_refund_skipped_at?->setTimezone($timezone)->toIso8601String(),
+                'stripeRefundSkippedByName' => $note->stripeRefundSkippedBy?->name,
             ])->all(),
             hasUndatedTick: $invoice->installments->contains->isUndatedTick(),
             hasPaidInstallment: $invoice->installments->contains(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid),
@@ -171,6 +174,7 @@ class InvoiceRowData extends Data
             legacyReminded: $legacyReminded,
             automationInstallmentId: $automationRate?->public_id,
             automationPausedAt: $automationRate?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+            secondReminderDraftPending: $reminderRate?->hasPendingSecondReminderDraft() ?? false,
         );
     }
 }

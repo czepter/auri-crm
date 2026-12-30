@@ -239,6 +239,7 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
       legacyReminded: false,
       automationInstallmentId: null,
       automationPausedAt: null,
+      secondReminderDraftPending: false,
     }
 
     const root = document.createElement('div')
@@ -272,6 +273,98 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
 
     expect(dialog.textContent).toContain('Angehalten')
     expect(dialog.textContent).toContain('Automatik fortsetzen')
+
+    vi.unstubAllGlobals()
+    app.unmount()
+  })
+
+  it('T-F13d: renders Verworfen under Zweite Erinnerung when the 2nd-reminder draft was discarded', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        installmentId: 'ra-discarded',
+        installmentLabel: 'Anzahlung',
+        amount: 50_000,
+        openAmount: 50_000,
+        dueOn: '2026-12-01',
+        overdueDays: 10,
+        sentOn: '2026-11-15',
+        viewedOn: null,
+        recipientName: 'Anna Test',
+        recipientEmail: 'anna@example.test',
+        blocker: null,
+        hasPendingStripePayment: false,
+        subject: 'Erinnerung',
+        message: 'Text',
+        sendToken: 'tok-d-1',
+        firstReminderSentAt: '2026-12-05T10:00:00+01:00',
+        secondReminderSentAt: null,
+        secondReminderDraftStatus: 'discarded',
+        reminderPausedAt: null,
+        reminderEscalatedAt: null,
+        nextReminderOn: null,
+        escalateOn: '2026-12-19',
+        portalVisible: false,
+      }),
+    }))
+
+    const invoice: App.Payments.Data.InvoiceRowData = {
+      id: 'inv-disc',
+      number: 'RE-2026-99',
+      issuedOn: '2026-11-15',
+      projectId: 'p-1',
+      projectName: 'Hochzeit Anna',
+      contact: 'Anna Test',
+      amount: 50_000,
+      paidAmount: 0,
+      openAmount: 50_000,
+      overdueAmount: 50_000,
+      credited: 0,
+      dueOn: '2026-12-01',
+      status: 'overdue',
+      statusLabel: 'Überfällig',
+      overdueDays: 10,
+      settledOn: null,
+      cancelledOn: null,
+      sentOn: '2026-11-15',
+      viewedOn: null,
+      views: [],
+      hasDocument: true,
+      imported: false,
+      fileName: null,
+      openInstallments: [{ id: 'ra-discarded', remaining: 50_000 }],
+      creditNotes: [],
+      hasUndatedTick: false,
+      hasPaidInstallment: false,
+      firstReminderSentAt: '2026-12-05T10:00:00+01:00',
+      secondReminderSentAt: null,
+      lastRemindedAt: '2026-12-05T10:00:00+01:00',
+      reminderPausedAt: null,
+      reminderEscalatedAt: null,
+      nextReminderOn: null,
+      escalateOn: '2026-12-19',
+      reminderInstallmentId: 'ra-discarded',
+      hasPendingStripePayment: false,
+      mailRecipientName: 'Anna Test',
+      mailRecipientEmail: 'anna@example.test',
+      mailBlocker: null,
+      legacyReminded: false,
+      automationInstallmentId: 'ra-discarded',
+      automationPausedAt: null,
+      secondReminderDraftPending: false,
+    }
+
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(InvoiceReminderDrawer, { open: true, invoice }),
+    })
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+    await settle()
+
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Verworfen')
 
     vi.unstubAllGlobals()
     app.unmount()

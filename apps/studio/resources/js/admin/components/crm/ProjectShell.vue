@@ -22,7 +22,7 @@ import { toast } from 'vue-sonner'
 import { SectionTabs } from '@/ui/section-tabs'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 
-const props = defineProps<{ header: App.Crm.Screens.CaseHeaderData; active: string }>()
+const props = defineProps<{ header: App.Crm.Screens.CaseHeaderData; active: string; hideBook?: boolean }>()
 
 const { t } = useI18n()
 const page = usePage()
@@ -190,8 +190,8 @@ usePageCommands(() => {
             </template>
 
             <!-- A page with a stage menu books through it. -->
-            <Button v-if="!header.isBooked && header.canBook && !$slots.stage && header.openQuotes.length" ref="bookButton" :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button" @click="booking = true">{{ $t('project.book') }}</Button>
-            <AlertDialog v-else-if="!header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
+            <Button v-if="!hideBook && !header.isBooked && header.canBook && !$slots.stage && header.openQuotes.length" ref="bookButton" :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button" @click="booking = true">{{ $t('project.book') }}</Button>
+            <AlertDialog v-else-if="!hideBook && !header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
               <AlertDialogTrigger as-child>
                 <Button :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button">{{ $t('project.book') }}</Button>
               </AlertDialogTrigger>

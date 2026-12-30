@@ -828,6 +828,7 @@
     "standSecondReminded": "2. Erinnerung {date}",
     "standReminded": "Erinnert {date}",
     "standNextReminder": "2. Erinnerung {date}",
+    "standSecondDraft": "2. Erinnerung als Entwurf",
     "standPaused": "Automatik angehalten",
     "standUnsent": "Noch nicht versendet",
     "standViewedUnreminded": "Geöffnet {date}, nicht erinnert",
@@ -875,6 +876,8 @@
     "stepSecond": "Zweite Erinnerung",
     "stepSecondAuto": "{date}, automatisch, wenn keine Zahlung erfasst ist",
     "stepSecondSent": "{date}, automatisch",
+    "stepSecondDraft": "Entwurf im Posteingang",
+    "stepSecondDiscarded": "Verworfen",
     "stepCall": "Zurück auf deiner Liste",
     "stepCallDate": "{date}: „Anrufen“",
     "stepPaused": "Angehalten",
@@ -894,6 +897,9 @@
     "submit": "Gutschrift erstellen",
     "send": "Per E-Mail senden",
     "withoutStripeRefund": "Ohne Stripe-Erstattung",
+    "withoutStripeRefundWarning": "Der Kunde bekommt über Auri kein Geld zurück",
+    "withoutStripeRefundConfirmTitle": "Ohne Stripe-Erstattung erstellen?",
+    "withoutStripeRefundConfirmAction": "Ohne Stripe-Erstattung erstellen",
     "exceeds": "Höchstens {amount}"
   },
   "invoiceDetail": {
@@ -911,7 +917,9 @@
     "quoteOpen": "Ansehen",
     "project": "Projekt",
     "stripeRefundReviewTitle": "Stripe-Erstattung prüfen",
-    "stripeRefundReviewBody": "Frühere Gutschrift keiner Stripe-Rate eindeutig zuzuordnen."
+    "stripeRefundReviewBody": "Frühere Gutschrift keiner Stripe-Rate eindeutig zuzuordnen.",
+    "stripeRefundSkippedBy": "Nicht über Stripe erstattet · {name}, {date}",
+    "stripeRefundSkippedAt": "Nicht über Stripe erstattet · {date}"
   },
   "timeline": {
     "created": "Erstellt",
@@ -1453,7 +1461,7 @@
     "revoke": "Zurückziehen",
     "revokeConfirm": "Einladung für {email} zurückziehen? Der Link wird ungültig.",
     "mfaOn": "Zwei Faktoren",
-    "mfaPending": "Anmeldung noch nicht eingerichtet",
+    "mfaPending": "Ohne Zwei-Faktor",
     "more": "Mehr",
     "actionsFor": "Aktionen für {name}",
     "changeRole": "Rolle ändern",
@@ -3353,6 +3361,8 @@
     "replyRetry": "Noch einmal senden",
     "replyStaleTitle": "Stand veraltet",
     "replyPartialTitle": "Teilweise gesendet",
+    "replyPartialOpenBody": "Einige Empfänger haben diese Antwort noch nicht erhalten.",
+    "replyRestoreOriginal": "Originaltext wiederherstellen",
     "replyReload": "Stand neu laden",
     "replyBlockedTitle": "Versand nicht möglich",
     "replyOfflineTitle": "Keine Verbindung",

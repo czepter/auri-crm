@@ -427,6 +427,7 @@ class ReadStartOfDay
                 $overdueDays = $row->overdueDays ?? 0;
 
                 $reminderState = match (true) {
+                    $row->sentOn === null && ! $row->imported => 'unsent',
                     $row->reminderEscalatedAt !== null => 'escalated',
                     $row->secondReminderSentAt !== null => 'second_sent',
                     $row->firstReminderSentAt !== null => 'first_sent',
@@ -435,6 +436,7 @@ class ReadStartOfDay
                 };
 
                 $detail = match ($reminderState) {
+                    'unsent' => __('dashboard.reminderInvoiceUnsent'),
                     'escalated' => __('dashboard.reminderEscalated'),
                     'second_sent' => __('dashboard.reminderSecondSent'),
                     'first_sent' => __('dashboard.reminderFirstSent'),

@@ -67,7 +67,7 @@ class DraftPaymentReminders
             ->whereNull('second_reminder_sent_at')
             ->whereNull('reminder_automation_paused_at')
             ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
-            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
+            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at')->whereNotNull('sent_at'))
             ->with(['invoice.contact', 'invoice.case', 'invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
             ->get()
             ->filter(fn (PaymentInstallment $installment) => $installment->first_reminder_sent_at->setTimezone($timezone)->toDateString() <= $cutoffDate);
@@ -86,6 +86,7 @@ class DraftPaymentReminders
                     || $locked->invoice === null
                     || $locked->invoice->isCancelled()
                     || $locked->invoice->isImported()
+                    || $locked->invoice->sent_at === null
                     || $locked->plan?->settled_at !== null
                     || $locked->first_reminder_sent_at === null
                     || $locked->first_reminder_sent_at->setTimezone($timezone)->toDateString() > $cutoffDate
@@ -241,7 +242,7 @@ class DraftPaymentReminders
             ->whereNull('reminder_escalated_at')
             ->whereNull('reminder_automation_paused_at')
             ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
-            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
+            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at')->whereNotNull('sent_at'))
             ->with(['invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case'])
             ->first();
 
@@ -267,7 +268,7 @@ class DraftPaymentReminders
             ->whereNull('reminder_escalated_at')
             ->whereNull('reminder_automation_paused_at')
             ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
-            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
+            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at')->whereNotNull('sent_at'))
             ->with(['invoice.installments.stripeCheckoutSessions', 'invoice.installments.stripeCheckoutSettlements', 'plan.case']);
 
         $afterSecond = $base()

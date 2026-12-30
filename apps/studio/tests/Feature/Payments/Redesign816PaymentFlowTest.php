@@ -35,9 +35,11 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSession;
 use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\PaymentReminder;
 use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Notifications\Studio\StripePaymentConflict;
 use App\Payments\Screens\ReadInvoiceReminders;
+use App\Portal\Notifications\ClientAccessLink;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1094,4 +1096,89 @@ it('A5: clears nextSecondReminderDate and nextReminderOn once the 2nd-reminder d
         ->assertOk()
         ->assertJsonPath('nextReminderOn', null)
         ->assertJsonPath('escalateOn', $expectedEscalate);
+});
+
+it('T-F6: blocks 1st and automatic 2nd reminders for unsent own invoices and marks them unsent on dashboard', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    [, , $invoice, [$rate]] = setup816Invoice([30_000]);
+    $invoice->update(['sent_at' => null]);
+
+    // 1st reminder refused for unsent own invoice.
+    $this->actingAs($admin, 'staff')
+        ->postJson("/rechnungen/{$invoice->public_id}/erinnern", [
+            'subject' => 'Erinnerung',
+            'message' => 'Bitte zahlen.',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('reminder');
+
+    // Automatic 2nd reminder and escalation never fire on an unsent own invoice.
+    $rate->update(['first_reminder_sent_at' => now()->subDays(16), 'last_reminded_at' => now()->subDays(16)]);
+    app(DraftPaymentReminders::class)();
+
+    expect($rate->fresh()->second_reminder_sent_at)->toBeNull()
+        ->and($rate->fresh()->reminder_escalated_at)->toBeNull();
+    Notification::assertNothingSent();
+
+    // Dashboard marks the overdue unsent invoice as 'unsent' so primary CTA is Versenden.
+    $dashboard = $this->actingAs($admin, 'staff')->get('/')->assertOk()->viewData('page')['props'];
+    $item = collect($dashboard['todoItems'] ?? [])->firstWhere('key', "inv:{$invoice->public_id}");
+    expect($item)->not->toBeNull()
+        ->and($item['reminderState'])->toBe('unsent');
+});
+
+it('T-F13d: exposes pending and discarded 2nd-reminder draft state on InvoiceRowData and reminderPreview', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    [, , $invoice, [$rate]] = setup816Invoice([32_000]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816('cs_tf13d_draft', 'open', 'unpaid', 32_000)]));
+    app(CreateInstallmentCheckoutSession::class)($rate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+    $rate->update(['first_reminder_sent_at' => now()->subDays(8), 'last_reminded_at' => now()->subDays(8)]);
+
+    app(DraftPaymentReminders::class)();
+    $draft = AutomationRun::query()->whereMorphedTo('anchorable', $rate)->sole();
+
+    $rowPending = InvoiceRowData::fromModel($invoice->fresh(['installments', 'creditNotes', 'contact', 'case', 'views']));
+    expect($rowPending->secondReminderDraftPending)->toBeTrue();
+
+    $this->actingAs($admin, 'staff')
+        ->getJson("/rechnungen/{$invoice->public_id}/erinnerung")
+        ->assertOk()
+        ->assertJsonPath('secondReminderDraftStatus', 'pending');
+
+    $this->actingAs($admin, 'staff')
+        ->post("/posteingang/entwuerfe/{$draft->public_id}/verwerfen")
+        ->assertRedirect();
+
+    $rowDiscarded = InvoiceRowData::fromModel($invoice->fresh(['installments', 'creditNotes', 'contact', 'case', 'views']));
+    expect($rowDiscarded->secondReminderDraftPending)->toBeFalse();
+
+    $this->actingAs($admin, 'staff')
+        ->getJson("/rechnungen/{$invoice->public_id}/erinnerung")
+        ->assertOk()
+        ->assertJsonPath('secondReminderDraftStatus', 'discarded');
+});
+
+it('T-F14b: formats PaymentReminder 1st-draft fallback with contact name and Sie/Du and starts ClientAccessLink body lowercase after comma', function () {
+    [, $contact, , [$rate]] = setup816Invoice([30_000]);
+    $contact->update(['name' => 'Elena Weber']);
+
+    StudioSettings::query()->first()->update(['client_register' => 'formal']);
+    StudioSettings::forgetCurrent();
+    $formalDraft = (new PaymentReminder($rate->fresh()))->draft($contact->fresh());
+    expect($formalDraft['body'])->toContain('Guten Tag Elena Weber,');
+
+    $formalAccess = (new ClientAccessLink($contact->fresh(), 'https://portal.test/zugang/abc'))->toMail($contact->fresh());
+    expect($formalAccess->introLines[0])->toStartWith('mit diesem Link');
+
+    StudioSettings::query()->first()->update(['client_register' => 'informal']);
+    StudioSettings::forgetCurrent();
+    $informalDraft = (new PaymentReminder($rate->fresh()))->draft($contact->fresh());
+    expect($informalDraft['body'])->toContain('Hallo Elena,');
+
+    $informalAccess = (new ClientAccessLink($contact->fresh(), 'https://portal.test/zugang/abc'))->toMail($contact->fresh());
+    expect($informalAccess->introLines[0])->toStartWith('mit diesem Link');
 });

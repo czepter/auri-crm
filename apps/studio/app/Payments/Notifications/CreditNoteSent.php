@@ -10,9 +10,9 @@ use App\Documents\Support\MailDefaults;
 use App\Payments\Models\CreditNote;
 use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\PdfFilename;
+use App\Payments\Support\StoredPdf;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * The Gutschrift to the client who paid the invoice it takes back. Transactional
@@ -47,10 +47,10 @@ class CreditNoteSent extends Notification
 
         $message = $this->composedMail($subject, $body);
 
-        $path = $this->creditNote->pdf_path;
+        $pdf = StoredPdf::creditNoteContents($this->creditNote);
 
-        if ($path !== null && Storage::disk('documents')->exists($path)) {
-            $message->attachData(Storage::disk('documents')->get($path), PdfFilename::for($this->creditNote), ['mime' => 'application/pdf']);
+        if ($pdf !== null) {
+            $message->attachData($pdf, PdfFilename::for($this->creditNote), ['mime' => 'application/pdf']);
         }
 
         return $this->appendStudioMailIdentity($message);

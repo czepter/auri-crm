@@ -54,7 +54,7 @@ class InvoiceDetailData extends Data
      */
     public static function fromModel(Invoice $invoice, array $reminders = [], array $legacySent = []): self
     {
-        $invoice->loadMissing(['items.installment', 'installments.plan', 'installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views']);
+        $invoice->loadMissing(['items.installment', 'installments.plan', 'installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views']);
 
         $figures = InvoiceFigures::forInvoice($invoice);
         $unclear = $invoice->installments->first()?->hasUnclearQuote() === true;

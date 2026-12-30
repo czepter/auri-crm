@@ -44,6 +44,7 @@ const sampleInvoice: App.Payments.Data.InvoiceRowData = {
   legacyReminded: false,
   automationInstallmentId: null,
   automationPausedAt: null,
+  secondReminderDraftPending: false,
 }
 
 const meta = {

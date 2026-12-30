@@ -58,8 +58,31 @@ final class StoredPdf
         }
     }
 
-    private static function read(Invoice $invoice): ?string
+    public static function creditNoteContents(CreditNote $creditNote): ?string
     {
-        return $invoice->pdf_path === null ? null : Storage::disk('documents')->get($invoice->pdf_path);
+        if ($creditNote->isImported()) {
+            return null;
+        }
+
+        try {
+            $pdf = self::read($creditNote);
+
+            if ($pdf === null) {
+                RenderCreditNoteJob::dispatchSync($creditNote);
+                $creditNote->refresh();
+                $pdf = self::read($creditNote);
+            }
+
+            return $pdf;
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
+    }
+
+    private static function read(Invoice|CreditNote $document): ?string
+    {
+        return $document->pdf_path === null ? null : Storage::disk('documents')->get($document->pdf_path);
     }
 }

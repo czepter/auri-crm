@@ -6,6 +6,7 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Documents\Concerns\HasOriginalFile;
 use App\Documents\Models\DocumentTemplate;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -29,7 +30,7 @@ class CreditNote extends Model
     protected $fillable = [
         'invoice_id', 'number', 'issued_at', 'amount',
         'reason', 'intro', 'outro', 'pdf_path', 'template_id', 'stripe_refund_id', 'settlement_key',
-        'refund_allocation_unclear',
+        'refund_allocation_unclear', 'stripe_refund_skipped_at', 'stripe_refund_skipped_by',
     ];
 
     protected function casts(): array
@@ -38,6 +39,7 @@ class CreditNote extends Model
             'issued_at' => 'immutable_datetime',
             'imported_at' => 'immutable_datetime',
             'refund_allocation_unclear' => 'boolean',
+            'stripe_refund_skipped_at' => 'immutable_datetime',
         ];
     }
 
@@ -49,6 +51,11 @@ class CreditNote extends Model
     public function template(): BelongsTo
     {
         return $this->belongsTo(DocumentTemplate::class, 'template_id');
+    }
+
+    public function stripeRefundSkippedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'stripe_refund_skipped_by');
     }
 
     public function isImported(): bool

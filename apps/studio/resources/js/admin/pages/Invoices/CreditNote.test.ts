@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+import { createApp, h, nextTick } from 'vue'
+import { createI18n } from 'vue-i18n'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import de from '@/locales/de.json'
+import CreditNote from './CreditNote.vue'
+import meta from './CreditNote.stories'
+
+const postSpy = vi.hoisted(() => vi.fn())
+
+vi.mock('@inertiajs/vue3', async () => {
+  const inertia = await import('../../../../../.storybook/inertia')
+  inertia.setPage({
+    auth: { user: { name: 'Team Nordlicht' }, can: [] },
+    nav: {},
+    brand: 'Atelier Nordlicht',
+    recent: [],
+  }, '/rechnungen/in-5/gutschrift/neu')
+
+  return {
+    ...inertia,
+    useForm: (data: Record<string, unknown>) => {
+      const form = inertia.useForm(data)
+      let transformer: (d: Record<string, unknown>) => Record<string, unknown> = (d) => d
+      return Object.assign(form, {
+        transform: (fn: (d: Record<string, unknown>) => Record<string, unknown>) => {
+          transformer = fn
+          return form
+        },
+        post: (url: string) => {
+          postSpy(url, transformer(form.data()))
+        },
+      })
+    },
+  }
+})
+
+afterEach(() => {
+  document.body.innerHTML = ''
+  postSpy.mockReset()
+})
+
+const settle = async () => {
+  await nextTick()
+  await new Promise((r) => setTimeout(r))
+  await nextTick()
+}
+
+describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
+  it('defaults to Stripe refund, shows warning text, and requires explicit confirmation dialog before posting when without_stripe_refund is selected', async () => {
+    const base = meta.args!.invoice!
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: true },
+        creditable: 68_500,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-cn-ui-1',
+      }),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // Default does not show the warning text
+    expect(root.textContent).not.toContain('Der Kunde bekommt über Auri kein Geld zurück')
+
+    // Fill reason and toggle "Ohne Stripe-Erstattung"
+    const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
+    reason.value = 'Im Stripe-Dashboard erstattet'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+
+    const skipLabel = [...root.querySelectorAll('label')].find((l) => l.textContent?.includes('Ohne Stripe-Erstattung'))!
+    const skipBtn = skipLabel.querySelector<HTMLButtonElement>('button[role="checkbox"]')!
+    skipBtn.click()
+    await settle()
+
+    expect(root.textContent).toContain('Der Kunde bekommt über Auri kein Geld zurück')
+
+    // Submitting opens confirmation dialog instead of posting directly
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(postSpy).not.toHaveBeenCalled()
+    const dialog = document.querySelector<HTMLElement>('[role="alertdialog"], [role="dialog"]')
+    expect(dialog).not.toBeNull()
+    expect(dialog!.textContent).toContain('Der Kunde bekommt über Auri kein Geld zurück')
+
+    // Confirming inside dialog posts with without_stripe_refund: true
+    const confirmBtn = [...dialog!.querySelectorAll('button')].find((b) => b.textContent?.includes('Ohne Stripe-Erstattung erstellen'))!
+    confirmBtn.click()
+    await settle()
+
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy.mock.calls[0][1]).toMatchObject({ without_stripe_refund: true })
+
+    app.unmount()
+  })
+})

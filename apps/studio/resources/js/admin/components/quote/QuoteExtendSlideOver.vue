@@ -112,7 +112,6 @@ function submit() {
       </SlideOverBody>
 
       <SlideOverFooter class="flex-wrap gap-4">
-        <span class="text-small text-ink-2">{{ $t('quotes.extendNoMailHint') }}</span>
         <div class="ml-auto flex items-center gap-2 max-[640px]:w-full max-[640px]:justify-end">
           <SlideOverClose as-child>
             <Button variant="ghost" type="button">{{ $t('common.cancel') }}</Button>

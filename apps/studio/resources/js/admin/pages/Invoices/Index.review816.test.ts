@@ -84,6 +84,7 @@ function makeInvoiceRow(overrides: Partial<App.Payments.Data.InvoiceRowData> = {
     legacyReminded: false,
     automationInstallmentId: null,
     automationPausedAt: null,
+    secondReminderDraftPending: false,
     ...overrides,
   }
 }

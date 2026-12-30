@@ -4,20 +4,17 @@ import { useForm } from '@inertiajs/vue3'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import SettingsNav from '@/admin/components/settings/SettingsNav.vue'
-import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Label } from '@/ui/label'
 import { saveState } from '@/admin/lib/autosave'
-import { formatGermanList, liveNumberPreview, lockedRanges, orderNumberRanges } from '@/admin/lib/numberingPreview'
+import { liveNumberPreview, orderNumberRanges } from '@/admin/lib/numberingPreview'
 
 const props = defineProps<{ ranges: App.Settings.Data.NumberRangeData[] }>()
 
 const orderedRanges = computed(() => orderNumberRanges(props.ranges))
-const locked = computed(() => lockedRanges(orderedRanges.value))
 const currentYear = new Date().getFullYear()
-const nextYear = currentYear + 1
 
 const forms = Object.fromEntries(
   props.ranges.map((range) => [
@@ -40,7 +37,6 @@ function previewFor(range: App.Settings.Data.NumberRangeData): string {
 }
 
 const invoiceRange = computed(() => orderedRanges.value.find((range) => range.documentType === 'invoice'))
-const hasYearlyLocked = computed(() => locked.value.some((range) => range.resetRule === 'yearly'))
 
 function save(rangeId: string) {
   forms[rangeId].patch(`/einstellungen/nummernkreise/${rangeId}`, { preserveScroll: true })
@@ -120,19 +116,21 @@ function save(rangeId: string) {
                   </p>
                 </td>
                 <td class="px-3 py-3">
-                  <Input
-                    :id="`starting-counter-${range.id}`"
-                    v-model.number="forms[range.id].starting_counter"
-                    class="w-[120px] tabular-nums"
-                    type="number"
-                    min="1"
-                    :disabled="!range.canSetStartingCounter"
-                    :aria-label="`${$t('settings.numberingStartingCounter')} ${range.documentTypeLabel}`"
-                    @keydown.enter.prevent="save(range.id)"
-                  />
-                  <p v-if="forms[range.id].errors.starting_counter" class="mt-1 text-small text-destructive">
-                    {{ forms[range.id].errors.starting_counter }}
-                  </p>
+                  <template v-if="range.canSetStartingCounter">
+                    <Input
+                      :id="`starting-counter-${range.id}`"
+                      v-model.number="forms[range.id].starting_counter"
+                      class="w-[120px] tabular-nums"
+                      type="number"
+                      min="1"
+                      :aria-label="`${$t('settings.numberingStartingCounter')} ${range.documentTypeLabel}`"
+                      @keydown.enter.prevent="save(range.id)"
+                    />
+                    <p v-if="forms[range.id].errors.starting_counter" class="mt-1 text-small text-destructive">
+                      {{ forms[range.id].errors.starting_counter }}
+                    </p>
+                  </template>
+                  <span v-else class="text-body tabular-nums text-muted-foreground">{{ range.startingCounter }}</span>
                 </td>
                 <td class="py-3 pl-3 text-right whitespace-nowrap">
                   <div class="inline-flex items-center justify-end gap-4">
@@ -192,15 +190,17 @@ function save(rangeId: string) {
 
             <div class="flex flex-col gap-2">
               <Label :for="`m-counter-${range.id}`">{{ $t('settings.numberingStartingCounter') }}</Label>
-              <Input
-                :id="`m-counter-${range.id}`"
-                v-model.number="forms[range.id].starting_counter"
-                class="tabular-nums"
-                type="number"
-                min="1"
-                :disabled="!range.canSetStartingCounter"
-              />
-              <p v-if="forms[range.id].errors.starting_counter" class="text-small text-destructive">{{ forms[range.id].errors.starting_counter }}</p>
+              <template v-if="range.canSetStartingCounter">
+                <Input
+                  :id="`m-counter-${range.id}`"
+                  v-model.number="forms[range.id].starting_counter"
+                  class="tabular-nums"
+                  type="number"
+                  min="1"
+                />
+                <p v-if="forms[range.id].errors.starting_counter" class="text-small text-destructive">{{ forms[range.id].errors.starting_counter }}</p>
+              </template>
+              <span v-else class="text-body tabular-nums text-muted-foreground">{{ range.startingCounter }}</span>
             </div>
 
             <Button v-if="forms[range.id].isDirty" type="submit" class="w-full" :disabled="forms[range.id].processing">
@@ -208,15 +208,6 @@ function save(rangeId: string) {
             </Button>
           </form>
         </div>
-
-        <Alert v-if="locked.length" variant="neutral" class="mt-4">
-          <AlertTitle>
-            {{ $t('settings.numberingLockedTitle', { names: formatGermanList(locked.map((range) => range.documentTypeLabel)) }) }}
-          </AlertTitle>
-          <AlertDescription>
-            {{ hasYearlyLocked ? $t('settings.numberingLockedBodyYearly', { year: nextYear }) : $t('settings.numberingLockedBodyContinuous') }}
-          </AlertDescription>
-        </Alert>
       </section>
     </FormShell>
   </AdminLayout>

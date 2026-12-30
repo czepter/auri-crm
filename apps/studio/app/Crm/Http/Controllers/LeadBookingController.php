@@ -182,6 +182,10 @@ class LeadBookingController extends Controller
         LiveUpdate::publish();
 
         if ($request->expectsJson()) {
+            if (! ($result['steps']['calendar']['alreadyDone'] ?? false)) {
+                $request->session()->flash('bookingResult', $result);
+            }
+
             return response()->json($result);
         }
 

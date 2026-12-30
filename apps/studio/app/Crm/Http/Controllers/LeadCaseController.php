@@ -86,6 +86,8 @@ class LeadCaseController extends Controller
 
         // A booked inquiry lives on as the project's overview.
         if ($case->isBooked()) {
+            request()->session()->reflash();
+
             return redirect("/auftraege/{$case->public_id}");
         }
 

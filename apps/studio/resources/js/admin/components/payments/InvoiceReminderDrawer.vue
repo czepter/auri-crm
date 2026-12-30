@@ -47,6 +47,7 @@ type PreviewState = {
   sendToken: string
   firstReminderSentAt: string | null
   secondReminderSentAt: string | null
+  secondReminderDraftStatus: 'pending' | 'discarded' | null
   lastRemindedAt: string | null
   legacyReminded: boolean
   reminderPausedAt: string | null
@@ -104,6 +105,7 @@ function fromRow(row: App.Payments.Data.InvoiceRowData): PreviewState {
     sendToken: '',
     firstReminderSentAt: row.firstReminderSentAt,
     secondReminderSentAt: row.secondReminderSentAt,
+    secondReminderDraftStatus: row.secondReminderDraftPending ? 'pending' : null,
     lastRemindedAt: row.lastRemindedAt,
     legacyReminded: row.legacyReminded,
     reminderPausedAt: row.reminderPausedAt,
@@ -143,6 +145,7 @@ async function loadPreview(installmentId?: string) {
     const data = (await response.json()) as PreviewState
     state.value = {
       ...data,
+      secondReminderDraftStatus: data.secondReminderDraftStatus ?? null,
       installmentRemaining: data.installmentRemaining ?? data.openAmount,
       lastRemindedAt: data.lastRemindedAt ?? data.firstReminderSentAt,
       legacyReminded: Boolean(data.legacyReminded),
@@ -473,6 +476,12 @@ async function toggleAutomation() {
                   <span class="text-small text-ink-2">
                     <template v-if="state.secondReminderSentAt">
                       {{ $t('invoiceReminder.stepSecondSent', { date: shortDate(state.secondReminderSentAt, studioTimezone) }) }}
+                    </template>
+                    <template v-else-if="state.secondReminderDraftStatus === 'pending'">
+                      {{ $t('invoiceReminder.stepSecondDraft') }}
+                    </template>
+                    <template v-else-if="state.secondReminderDraftStatus === 'discarded'">
+                      {{ $t('invoiceReminder.stepSecondDiscarded') }}
                     </template>
                     <template v-else-if="paused">
                       {{ $t('invoiceReminder.stepPaused') }}

@@ -6,13 +6,16 @@ use App\Numbering\Enums\DocumentType;
 use App\Numbering\Models\NumberCounter;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Data\InvoiceRowData;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\CreditNote;
+use App\Payments\Notifications\CreditNoteSent;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\GotenbergClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Stripe\ApiRequestor;
@@ -192,4 +195,63 @@ it('takes no Gutschrift date before its invoice', function () {
 
     $admin->post($url, ['amount' => 5_000, 'reason' => 'Nachlass', 'issued_on' => '2026-11-09'])->assertSessionHasErrors('issued_on');
     $admin->post($url, ['amount' => 5_000, 'reason' => 'Nachlass', 'issued_on' => '2026-11-10'])->assertSessionHasNoErrors();
+});
+
+it('T-F3: renders credit note PDF even without a CreditNote template, attaches it to CreditNoteSent, and exposes download links in Admin and Portal', function () {
+    Storage::fake('documents');
+    Notification::fake();
+    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 credit-note-bytes');
+
+    $paid = creditableInstallment();
+    $invoice = $paid->invoice;
+    $contact = $invoice->contact;
+    $admin = staffMember(StaffRole::Admin);
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
+            'amount' => 10_000,
+            'reason' => 'Nachlass ohne Vorlage',
+            'send' => true,
+        ])
+        ->assertRedirect();
+
+    $note = CreditNote::query()->where('invoice_id', $invoice->id)->sole();
+    expect($note->pdf_path)->not->toBeNull()
+        ->and(Storage::disk('documents')->exists($note->pdf_path))->toBeTrue();
+
+    Notification::assertSentTo($contact, CreditNoteSent::class, function (CreditNoteSent $mail) use ($contact) {
+        $rendered = $mail->toMail($contact);
+
+        return count($rendered->rawAttachments) === 1
+            && $rendered->rawAttachments[0]['data'] === '%PDF-1.4 credit-note-bytes';
+    });
+
+    $row = InvoiceRowData::fromModel($invoice->fresh(['installments', 'creditNotes', 'contact', 'case', 'views']));
+    expect($row->creditNotes[0]['hasDocument'])->toBeTrue();
+
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}/gutschrift/{$note->public_id}")
+        ->assertOk()
+        ->assertHeader('content-type', 'application/pdf');
+});
+
+it('T-F4: redirects to the invoice detail page after issuing a full credit note instead of returning 404 on /gutschrift/neu', function () {
+    Storage::fake('documents');
+    $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 full-credit');
+
+    $paid = creditableInstallment();
+    $invoice = $paid->invoice;
+    $admin = staffMember(StaffRole::Admin);
+
+    $this->actingAs($admin, 'staff')
+        ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
+        ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
+            'amount' => 50_000,
+            'reason' => 'Vollgutschrift',
+        ])
+        ->assertRedirect("/rechnungen/{$invoice->public_id}");
+
+    $this->actingAs($admin, 'staff')
+        ->get("/rechnungen/{$invoice->public_id}")
+        ->assertOk();
 });

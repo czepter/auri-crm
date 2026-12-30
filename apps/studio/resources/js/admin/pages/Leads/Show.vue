@@ -128,7 +128,9 @@ onUnmounted(() => removeEventListener("keydown", onKey));
  * eigenes Formular und schickt ihre eigene Teilmenge. Wer die Kontakte
  * speichert, hat den Anfragetext nicht in der Hand.
  */
-const textEditing = ref(false);
+const textEditing = ref(
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("bearbeiten") === "1",
+);
 const kontakteEditing = ref(false);
 const canChoosePrimary = computed(
     () => props.header.canManageShoots && !props.people.some((person) => person.role === "primary" && !person.erased),
@@ -485,7 +487,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
 
 <template>
     <AdminLayout active="anfragen">
-        <ProjectShell ref="shell" :header="header" :active="tab" :people="false">
+        <ProjectShell ref="shell" :header="header" :active="tab" :people="false" :hide-book="Boolean(props.booking)">
             <template #left>
                 <LeadQueue :groups="queue" @update:rows="reachable = $event" />
             </template>

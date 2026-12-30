@@ -59,6 +59,10 @@ class SendFirstPaymentReminder
                     throw ValidationException::withMessages(['reminder' => __('payments.cancelledNotRemindable')]);
                 }
 
+                if ($lockedInvoice->sent_at === null) {
+                    throw ValidationException::withMessages(['reminder' => __('payments.unsentNotRemindable')]);
+                }
+
                 $installments = PaymentInstallment::query()
                     ->where('invoice_id', $lockedInvoice->id)
                     ->orderBy('due_on')

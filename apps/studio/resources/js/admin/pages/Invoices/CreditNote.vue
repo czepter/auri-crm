@@ -7,6 +7,7 @@ import DocumentPaper from '@/admin/components/document/DocumentPaper.vue'
 import InvoicePreviewPane from '@/admin/components/payments/InvoicePreviewPane.vue'
 import LetterField from '@/admin/components/quote/LetterField.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/ui/alert-dialog'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { ChoiceGroup } from '@/ui/choice-group'
@@ -25,6 +26,7 @@ const taken = ref(props.invoice.items.map((_, index) => props.draft?.taken?.[ind
 const amount = computed(() => props.invoice.items.reduce((sum, item, index) => sum + (taken.value[index] ? item.gross : 0), 0))
 const over = computed(() => amount.value > props.creditable)
 const previewing = ref(false)
+const confirmingSkipStripe = ref(false)
 const form = useForm({
   issued_on: props.draft?.issued_on ?? isoDate(new Date()),
   reason: props.draft?.reason ?? '',
@@ -37,12 +39,21 @@ const payload = computed(() => ({ amount: amount.value, issued_on: form.issued_o
 
 const errors = computed(() => form.errors as Record<string, string | undefined>)
 
-function submit() {
+function doSubmit() {
+  confirmingSkipStripe.value = false
   form.transform((data) => ({
     ...data,
     ...payload.value,
     ...(props.refundToken ? { refund_token: props.refundToken } : {}),
   })).post(`/rechnungen/${row.value.id}/gutschrift`)
+}
+
+function submit() {
+  if (props.invoice.hasStripePayment && form.without_stripe_refund) {
+    confirmingSkipStripe.value = true
+    return
+  }
+  doSubmit()
 }
 
 function saveDraft() {
@@ -135,8 +146,25 @@ function saveDraft() {
             <Checkbox v-model="form.without_stripe_refund" />
             {{ $t('creditNoteBuilder.withoutStripeRefund') }}
           </label>
+
+          <Alert v-if="invoice.hasStripePayment && form.without_stripe_refund" variant="warning">
+            <AlertDescription>{{ $t('creditNoteBuilder.withoutStripeRefundWarning') }}</AlertDescription>
+          </Alert>
         </form>
       </DocumentPaper>
     </FormShell>
+
+    <AlertDialog v-model:open="confirmingSkipStripe">
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{{ $t('creditNoteBuilder.withoutStripeRefundConfirmTitle') }}</AlertDialogTitle>
+          <AlertDialogDescription>{{ $t('creditNoteBuilder.withoutStripeRefundWarning') }}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogAction @click="doSubmit">{{ $t('creditNoteBuilder.withoutStripeRefundConfirmAction') }}</AlertDialogAction>
+          <AlertDialogCancel>{{ $t('common.cancel') }}</AlertDialogCancel>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   </AdminLayout>
 </template>

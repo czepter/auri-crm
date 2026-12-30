@@ -133,6 +133,20 @@ const formErrors = computed(() => form.errors as Record<string, string | undefin
 const deliveryError = computed(() => formErrors.value.mail || formErrors.value.recipient || null)
 const staleError = computed(() => formErrors.value.reply || null)
 const isPartialError = computed(() => Boolean(props.replyPartialPending || formErrors.value.reply_partial))
+const partialReplyModified = computed(() =>
+  Boolean(
+    props.partialReply &&
+      (form.subject !== props.partialReply.subject || form.body !== props.partialReply.body),
+  ),
+)
+
+function restorePartialReply() {
+  if (!props.partialReply) return
+  activeTemplateId.value = null
+  form.subject = props.partialReply.subject
+  form.body = props.partialReply.body
+  form.clearErrors()
+}
 
 function syncOnline() {
   online.value = navigator.onLine
@@ -219,7 +233,8 @@ const summaryLine = computed(() => [props.lead.typeLabel, props.primaryVenue].fi
 </script>
 
 <template>
-  <div class="grid grid-cols-[minmax(260px,360px)_minmax(0,1fr)] items-start gap-6 max-[1024px]:grid-cols-1">
+  <div class="@container">
+    <div class="grid grid-cols-1 items-start gap-6 @[780px]:grid-cols-[minmax(260px,360px)_minmax(0,1fr)]">
     <section class="flex min-w-0 flex-col gap-6" :aria-label="$t('lead.inquiryDetails')">
       <div
         data-slot="date-check"
@@ -438,10 +453,25 @@ const summaryLine = computed(() => [props.lead.typeLabel, props.primaryVenue].fi
           </div>
         </Alert>
 
+        <Alert v-if="props.partialReply && !staleError && !deliveryError" variant="warning" class="mb-4">
+          <AlertTitle>{{ $t('lead.replyPartialTitle') }}</AlertTitle>
+          <AlertDescription>{{ $t('lead.replyPartialOpenBody') }}</AlertDescription>
+          <div v-if="partialReplyModified" class="mt-2">
+            <Button variant="secondary" size="sm" type="button" @click="restorePartialReply">
+              {{ $t('lead.replyRestoreOriginal') }}
+            </Button>
+          </div>
+        </Alert>
+
         <Alert v-if="staleError" variant="danger" role="alert" class="mb-4">
           <AlertTitle>{{ isPartialError ? $t('lead.replyPartialTitle') : $t('lead.replyStaleTitle') }}</AlertTitle>
           <AlertDescription>{{ staleError }}</AlertDescription>
-          <div v-if="!isPartialError" class="mt-2">
+          <div v-if="isPartialError && props.partialReply && partialReplyModified" class="mt-2">
+            <Button variant="secondary" size="sm" type="button" @click="restorePartialReply">
+              {{ $t('lead.replyRestoreOriginal') }}
+            </Button>
+          </div>
+          <div v-else-if="!isPartialError" class="mt-2">
             <Button variant="secondary" size="sm" type="button" @click="reloadState">
               {{ $t('lead.replyReload') }}
             </Button>
@@ -519,5 +549,6 @@ const summaryLine = computed(() => [props.lead.typeLabel, props.primaryVenue].fi
         </form>
       </template>
     </section>
+    </div>
   </div>
 </template>

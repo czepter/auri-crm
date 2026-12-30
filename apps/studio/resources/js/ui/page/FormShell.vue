@@ -33,14 +33,26 @@ const slots = useSlots()
                 <div class="flex items-start gap-6 px-6 pt-6 pb-8 max-[640px]:flex-col max-[640px]:gap-4 max-[640px]:px-4">
                     <slot name="nav" />
 
-                    <div class="w-full min-w-0" :class="wide && !slots.aside ? 'max-w-[1160px] flex-1' : slots.preview ? 'max-w-[560px] flex-1' : 'max-w-[720px] flex-none min-[1100px]:w-[720px]'">
-                        <slot />
+                    <div
+                        v-if="slots.aside && !slots.preview"
+                        class="flex w-full min-w-0 flex-1 items-start gap-6 max-[1400px]:flex-col"
+                    >
+                        <div class="w-full min-w-0 max-w-[720px] flex-1">
+                            <slot />
+                        </div>
+
+                        <aside class="sticky top-6 w-[320px] flex-none max-[1400px]:static max-[1400px]:w-full max-[1400px]:max-w-[720px]">
+                            <slot name="aside" />
+                        </aside>
                     </div>
 
-                    <slot name="preview" />
-                    <aside v-if="slots.aside && !slots.preview" class="sticky top-6 w-[320px] flex-none max-[900px]:w-full">
-                        <slot name="aside" />
-                    </aside>
+                    <template v-else>
+                        <div class="w-full min-w-0" :class="wide ? 'max-w-[1160px] flex-1' : slots.preview ? 'max-w-[560px] flex-1' : 'max-w-[720px] flex-1'">
+                            <slot />
+                        </div>
+
+                        <slot name="preview" />
+                    </template>
                 </div>
             </div>
         </div>

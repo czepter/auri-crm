@@ -136,6 +136,7 @@ const baseProps = () => ({
   week: [] as { date: string; what: string; projectId: string }[],
   mailTemplates: templates,
   replyToken: 'tok-abc-123',
+  partialReply: null as { token: string; subject: string; body: string } | null,
   replyBlocker: null as string | null,
   latestMessageId: null as string | null,
   canManageMessages: true,
@@ -495,5 +496,42 @@ describe('InquiryReplyWorkspace', () => {
     expect(postCalls).toHaveLength(0)
     expect(offlineRoot.textContent).toContain('nicht aufgelöstes Feld')
     expect(ta.value).toBe('Hallo {{ contact.name }}')
+  })
+
+  it('T-F1: shows open partial-delivery notice on mount and offers a restore action when text is edited away', async () => {
+    const root = mountWorkspace({
+      replyToken: 'tok-fresh-ui',
+      partialReply: {
+        token: 'tok-open-partial',
+        subject: 'Mein individueller Betreff',
+        body: 'Mein individueller Text an c1.',
+      },
+    })
+    await nextTick()
+
+    expect(root.textContent).toContain('Teilweise gesendet')
+
+    const bodyInput = root.querySelector<HTMLTextAreaElement>('textarea[name="body"]')!
+    expect(bodyInput.value).toBe('Mein individueller Text an c1.')
+
+    bodyInput.value = 'Versehentlich geänderter Text'
+    bodyInput.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    const restoreBtn = findButton(root, 'Originaltext wiederherstellen')
+    expect(restoreBtn).toBeDefined()
+    restoreBtn!.click()
+    await nextTick()
+
+    expect(bodyInput.value).toBe('Mein individueller Text an c1.')
+  })
+
+  it('T-F2: uses container-query layout instead of viewport max-[1024px] so the 639px dashboard drawer stacks cleanly at 1280px', async () => {
+    const root = mountWorkspace()
+    await nextTick()
+
+    const container = root.firstElementChild as HTMLElement
+    expect(container.className).toContain('@container')
+    expect(root.innerHTML).not.toContain('max-[1024px]:grid-cols-1')
   })
 })

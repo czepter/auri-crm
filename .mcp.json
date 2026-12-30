@@ -2,7 +2,7 @@
   "mcpServers": {
     "shadcn-vue": {
       "command": "pnpm",
-      "args": ["--filter", "@studio/app", "exec", "shadcn-vue", "mcp"]
+      "args": ["dlx", "shadcn-vue@latest", "mcp"]
     }
   }
 }
