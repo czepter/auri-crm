@@ -3182,3 +3182,100 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
         ->and($reMsgs)->toHaveCount(1)
         ->and($reMsgs->sole()->delivery_state)->toBe('sent');
 });
+
+it('Fund 3: resolves >24h API and MCP inquiry reply replays across all case threads when a newer unsent-only thread exists', function () {
+    [$case, , $contact] = openInquiry(email: 'f3-multi-client@example.test');
+
+    $sentCount = 0;
+    $crashOnce = true;
+    $mock = $this->mock(NotificationService::class);
+    $mock->shouldReceive('send')->zeroOrMoreTimes();
+    $mock->shouldReceive('sendNow')->andReturnUsing(function () use (&$sentCount, &$crashOnce) {
+        if ($crashOnce) {
+            $crashOnce = false;
+            Fiber::suspend();
+        }
+        $sentCount++;
+    });
+
+    // T0 (id < T1.id): general thread started by contact, attached after T1 crashes.
+    $t0 = app(StartThread::class)(null, $contact, 'Älterer sichtbarer Thread', 'Hallo!');
+
+    (new Fiber(fn () => app(ReplyToInquiry::class)(
+        $case,
+        $this->staff,
+        'UNVERSENDETER T1',
+        'Absturz',
+        'f3-crash-t1',
+    )))->start();
+
+    $t1 = $case->latestThread()->firstOrFail();
+    app(AttachThreadToCase::class)($t0, $case);
+    expect($t1->id)->toBeGreaterThan($t0->id)
+        ->and($t1->isUnsentOnly())->toBeTrue();
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$this->staff->createToken('f3-multi', [Capability::ManageMessages->value, Capability::ManageLeads->value])->plainTextToken;
+
+    // 1. API initial send lands on T0.
+    $apiFirst = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f3-multi-api-key')
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", [
+            'subject' => 'API Antwort T0',
+            'body' => 'Hallo aus API auf T0.',
+        ])
+        ->assertCreated();
+
+    $apiMsgId = $apiFirst->json('message.id');
+    expect($apiFirst->json('threadId'))->toBe($t0->public_id)
+        ->and($sentCount)->toBe(1);
+
+    // 2. >24h later (idempotency_keys expired): identical API replay must return 201 (not 404) with T0 message.
+    $this->travel(25)->hours();
+    DB::table('idempotency_keys')->delete();
+
+    $apiReplay = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f3-multi-api-key')
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", [
+            'subject' => 'API Antwort T0',
+            'body' => 'Hallo aus API auf T0.',
+        ])
+        ->assertCreated();
+
+    expect($apiReplay->json('threadId'))->toBe($t0->public_id)
+        ->and($apiReplay->json('message.id'))->toBe($apiMsgId)
+        ->and($sentCount)->toBe(1);
+
+    // 3. >24h later: same Idempotency-Key with different body must keep exact 422 message.
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'f3-multi-api-key')
+        ->postJson("/api/cases/{$case->public_id}/lead/reply", [
+            'subject' => 'API Antwort T0',
+            'body' => 'Abweichender Text!',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath('message', 'This Idempotency-Key was already used with a different request.');
+
+    expect($sentCount)->toBe(1);
+
+    // 4. MCP reply_inquiry initial send + >24h identical replay must succeed (not 404) and not double-send.
+    request()->headers->set('Authorization', $bearer);
+    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'reply_inquiry'));
+    $mcpArgs = [
+        'case' => $case->public_id,
+        'subject' => 'MCP Antwort T0',
+        'body' => 'Hallo aus MCP auf T0.',
+    ];
+
+    $mcpFirst = app()->call([$tool, 'handle'], ['request' => new McpRequest($mcpArgs)]);
+    expect($mcpFirst->isError())->toBeFalse()
+        ->and($sentCount)->toBe(2);
+
+    $this->travel(25)->hours();
+    DB::table('idempotency_keys')->delete();
+
+    $mcpReplay = app()->call([$tool, 'handle'], ['request' => new McpRequest($mcpArgs)]);
+    expect($mcpReplay->isError())->toBeFalse()
+        ->and($sentCount)->toBe(2)
+        ->and((string) $mcpReplay->content())->toContain($t0->public_id);
+});
