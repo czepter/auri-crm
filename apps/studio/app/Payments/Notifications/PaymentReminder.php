@@ -139,8 +139,9 @@ class PaymentReminder
         }
 
         $expected = number_format($this->installment->remaining() / 100, 2, ',', '.');
+        $pattern = '/(?<![\d.])'.preg_quote($expected, '/').'(?!\d)/';
 
-        if (str_contains($body, $expected)) {
+        if (preg_match($pattern, $body) === 1) {
             return ['subject' => $subject, 'body' => $body];
         }
 

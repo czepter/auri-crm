@@ -216,7 +216,7 @@ final class InvoiceFigures
             return (int) $installment->amount;
         }
 
-        if ($invoice->installments->count() === 1) {
+        if ($invoice->installments->count() === 1 || $invoice->isImported()) {
             return min((int) $installment->amount, $totalCredited);
         }
 
@@ -232,8 +232,9 @@ final class InvoiceFigures
 
     /**
      * Credit notes belonging to one installment for portal/plan presentation.
-     * Exclusive notes appear only on their own installment; unallocated notes
-     * on multi-installment invoices appear once on the first installment.
+     * Always reports the full document amount. Notes exclusive to one
+     * installment appear only there; multi-installment and unallocated notes
+     * appear on every installment they cover.
      *
      * @return list<array{id: string, number: string, amount: int, issuedOn: string, hasDocument: bool}>
      */
@@ -251,35 +252,30 @@ final class InvoiceFigures
             return [];
         }
 
-        $format = fn (CreditNote $note, int $amount): array => [
+        $format = fn (CreditNote $note): array => [
             'id' => $note->public_id,
             'number' => $note->number,
-            'amount' => $amount,
+            'amount' => (int) $note->amount,
             'issuedOn' => $note->issued_at->format('Y-m-d'),
             'hasDocument' => ! $note->isImported() || $note->pdf_path !== null,
         ];
 
-        if ($invoice->installments->count() === 1) {
+        if ($invoice->installments->count() === 1 || $invoice->isImported()) {
             return $invoice->creditNotes
-                ->map(fn (CreditNote $note) => $format($note, (int) $note->amount))
+                ->map($format)
                 ->values()
                 ->all();
         }
 
         $breakdown = null;
-        $isFirst = $invoice->installments->first()?->is($installment) ?? false;
         $entries = [];
 
         foreach ($invoice->creditNotes as $note) {
             $ownShare = self::attributedCreditForNote($invoice, $installment, $note, $breakdown);
 
             if ($ownShare > 0) {
-                $entries[] = $format($note, $ownShare);
+                $entries[] = $format($note);
 
-                continue;
-            }
-
-            if (! $isFirst) {
                 continue;
             }
 
@@ -289,7 +285,7 @@ final class InvoiceFigures
             );
 
             if (! $allocatedElsewhere) {
-                $entries[] = $format($note, (int) $note->amount);
+                $entries[] = $format($note);
             }
         }
 

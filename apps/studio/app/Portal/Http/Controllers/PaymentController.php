@@ -130,7 +130,7 @@ class PaymentController extends Controller
         // The figures the client's PDF was rendered from; status, credit notes and the button stay live.
         $frozen = $row->pdf_path === null ? null : MergeDataSnapshot::stored($row->pdf_path);
         $document = InvoiceDocument::forInvoice($row, $frozen === null ? $mergeData->forInvoice($row) : InvoiceMergeData::forScreen($frozen, $row));
-        $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true));
+        $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true) && ! $one->isCancelled() && $one->remaining() > 0);
 
         return Inertia::render('Payments/Invoice', [
             'contact' => ['name' => $contact->name],

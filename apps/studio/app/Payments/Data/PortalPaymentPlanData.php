@@ -3,7 +3,6 @@
 namespace App\Payments\Data;
 
 use App\Crm\Models\ClientCase;
-use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoicePaymentRule;
@@ -71,9 +70,6 @@ class PortalPaymentPlanData extends PaymentPlanData
             installments: $rows->map(function (PaymentInstallment $row) {
                 $data = PortalInstallmentData::fromModel($row, self::labelForInstallment($row), includeStudioSignals: false);
                 $data->portalState = $row->portalState();
-                if ($data->portalState === 'paid' && $row->status !== PaymentInstallmentStatus::Paid) {
-                    $data->statusLabel = __('payments.credited');
-                }
                 $data->stripeProcessing = InvoicePaymentRule::hasPendingStripePayment($row);
                 $data->stripePayable = InvoicePaymentRule::allowsStripeCheckout($row);
 

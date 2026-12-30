@@ -12,7 +12,6 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 
 /**
  * M-07's Liquiditätsplanung: what is coming in, by month, out of rows that
@@ -46,9 +45,7 @@ class CashFlowForecast
 
         return [
             'overdue' => self::overdue($start, $type),
-            'projects' => self::projectsBehind($type, fn ($query) => $query
-                ->whereIn('payment_installments.status', PaymentInstallmentStatus::open())
-                ->payable('<=', $end->toDateString())),
+            'projects' => self::openProjectsBehind($type, $end),
             'quotes' => self::openQuotes($type)
                 ->where('status', QuoteStatus::Sent)
                 ->whereNotNull('valid_until')
@@ -56,6 +53,20 @@ class CashFlowForecast
                 ->count(),
             'months' => self::months($start, $type),
         ];
+    }
+
+    private static function openProjectsBehind(?ProjectType $type, CarbonInterface $end): int
+    {
+        return self::installments($type)
+            ->whereNotNull('payment_plan_id')
+            ->whereIn('status', PaymentInstallmentStatus::open())
+            ->payable('<=', $end->toDateString())
+            ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+            ->get()
+            ->filter(fn (PaymentInstallment $row) => $row->remaining() > 0 && $row->plan !== null)
+            ->pluck('plan.case_id')
+            ->unique()
+            ->count();
     }
 
     /**
@@ -86,7 +97,9 @@ class CashFlowForecast
         return (int) self::installments($type)
             ->whereIn('status', PaymentInstallmentStatus::open())
             ->payable('<', $start->toDateString())
-            ->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))'));
+            ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+            ->get()
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
     }
 
     /**
@@ -127,7 +140,9 @@ class CashFlowForecast
                     ->whereIn('status', PaymentInstallmentStatus::open())
                     ->payable('>=', $monthStart->toDateString())
                     ->payable('<=', $monthEnd->toDateString())
-                    ->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))')),
+                    ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+                    ->get()
+                    ->sum(fn (PaymentInstallment $row) => $row->remaining()),
 
                 // Received keys on the settlement date, not the due date —
                 // an installment due in March and paid in April is April's
@@ -136,7 +151,8 @@ class CashFlowForecast
                 'received' => (int) self::installments($type)
                     ->where('status', PaymentInstallmentStatus::Paid)
                     ->whereBetween('paid_on', [$monthStart, $monthEnd])
-                    ->sum('amount'),
+                    ->get(['amount', 'paid_amount', 'status'])
+                    ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount()),
 
                 // Still only a possibility: sent, unanswered, and not yet
                 // expired. Deliberately unweighted, and kept in its own
@@ -180,7 +196,8 @@ class CashFlowForecast
                 'received' => (int) self::installments($type)
                     ->where('status', PaymentInstallmentStatus::Paid)
                     ->whereBetween('paid_on', [$monthStart, $monthStart->copy()->endOfMonth()])
-                    ->sum('amount'),
+                    ->get(['amount', 'paid_amount', 'status'])
+                    ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount()),
             ];
         }
 

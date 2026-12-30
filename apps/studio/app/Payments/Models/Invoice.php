@@ -155,16 +155,20 @@ class Invoice extends Model
 
     public function isPaid(): bool
     {
-        return $this->installments->isNotEmpty()
-            && $this->installments->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid || $row->isSettledByCredit());
+        $live = $this->installments->reject->isCancelled();
+
+        return $live->isNotEmpty()
+            && $live->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid || $row->isSettledByCredit());
     }
 
     /** The day the last money arrived; null unless paid in full with every date known. */
     public function settledOn(): ?CarbonInterface
     {
+        $live = $this->installments->reject->isCancelled();
+
         return $this->isPaid()
-            && $this->installments->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid && $row->paid_on !== null)
-            ? $this->installments->max('paid_on')
+            && $live->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid && $row->paid_on !== null)
+            ? $live->max('paid_on')
             : null;
     }
 
