@@ -45,7 +45,7 @@ class ReadBookingPreview
 
         $dates = $this->declines->bookedDatesOf($case);
 
-        $bookedConflicts = collect($this->availability->forDates($dates, $case))
+        $bookedConflicts = collect($this->availability->forDates($dates, $case, auth('staff')->user()))
             ->flatten(1)
             ->filter(fn (DateConflictData $conflict) => $conflict->booked || $conflict->source !== 'shoot')
             ->values()

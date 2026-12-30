@@ -456,7 +456,16 @@ const shown = computed(() =>
                   </TableCell>
                 </TableRow>
                 <TableRow v-for="note in invoice.creditNotes" :key="note.id">
-                  <TableCell tone="muted" class="pl-8">{{ note.reason }}</TableCell>
+                  <TableCell tone="muted" class="pl-8">
+                    <span v-if="note.reason" class="block">{{ note.reason }}</span>
+                    <span v-if="note.stripeRefundSkippedAt" class="block text-small text-destructive">
+                      {{
+                        note.stripeRefundSkippedByName
+                          ? $t('invoiceDetail.stripeRefundSkippedBy', { name: note.stripeRefundSkippedByName, date: dayWithWeekday(note.stripeRefundSkippedAt) })
+                          : $t('invoiceDetail.stripeRefundSkippedAt', { date: dayWithWeekday(note.stripeRefundSkippedAt) })
+                      }}
+                    </span>
+                  </TableCell>
                   <TableCell class="whitespace-nowrap">
                     <a v-if="note.hasDocument" class="block max-w-40 truncate" :title="note.number" :href="noteUrl(invoice, note)" target="_blank">{{ note.number }}</a>
                     <span v-else class="block max-w-40 truncate" :title="note.number">{{ note.number }}</span>

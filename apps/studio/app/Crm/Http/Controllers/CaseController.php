@@ -520,7 +520,7 @@ class CaseController extends Controller
         $this->authorize('managePaymentPlan', $case);
 
         $invoices = $case->invoices()
-            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views'])
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views'])
             ->get();
         $legacySent = ReadInvoiceReminders::legacySentMap($invoices);
 
@@ -699,7 +699,7 @@ class CaseController extends Controller
 
         $dates = $shoots->pluck('date')->filter()->map(fn ($date) => $date->format('Y-m-d'))
             ->unique()->values()->all();
-        $conflictsByDate = $this->availability->forDates($dates);
+        $conflictsByDate = $this->availability->forDates($dates, viewer: auth('staff')->user());
 
         return $shoots->map(function (Shoot $shoot) use ($conflictsByDate) {
             $date = $shoot->date?->format('Y-m-d');

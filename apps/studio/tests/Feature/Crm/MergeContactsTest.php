@@ -16,14 +16,18 @@ use App\Engagement\Notifications\StaffReplyPosted;
 use App\Enums\StaffRole;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
+use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryListItem;
 use App\Gallery\Models\GalleryPrereleaseSignup;
 use App\Gallery\Models\GalleryVersion;
+use App\Media\Models\DownloadEvent;
+use App\Media\Models\ZipBuild;
 use App\Models\AuditLog;
 use App\Models\RecentView;
 use App\Models\User;
 use App\Portal\Models\ClientAccess;
+use App\Privacy\Actions\EraseContactDsgvo;
 use App\Privacy\Actions\ExportContactDsgvoData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -505,4 +509,43 @@ it('N-4b: preserves closed gaps held by both survivor and duplicate when both al
     expect($participant->isActive())->toBeTrue()
         ->and($visibleBodies)->toContain('Startnachricht', 'Nach Wiederaufnahme')
         ->and($visibleBodies)->not->toContain('Geheim während beide weg waren');
+});
+
+it('N-02: rewrites download_events.requester_identifier on merge so DSGVO export and erasure cover merged downloads and IP', function () {
+    $staff = User::factory()->withMfa()->create(['role' => StaffRole::Admin]);
+    $survivor = Contact::factory()->create(['email' => 'keep@example.test']);
+    $duplicate = Contact::factory()->create(['email' => 'dup@example.test']);
+    $partner = Contact::factory()->create(['email' => 'partner@example.test']);
+
+    $case = ClientCase::factory()->create();
+    $case->attachContact($survivor, CaseContactRole::Primary);
+    $case->attachContact($partner, CaseContactRole::Partner);
+
+    $gallery = Gallery::factory()->for($case, 'case')->create();
+    $version = GalleryVersion::factory()->for($gallery)->create();
+    $build = ZipBuild::factory()->for($version)->create();
+
+    $dupGuest = GalleryGuest::create([
+        'gallery_id' => $gallery->id,
+        'email' => 'dup@example.test',
+        'identifier' => GalleryGuest::identifierFor($gallery, 'dup@example.test'),
+        'name' => 'Duplikat Gast',
+    ]);
+
+    $event = DownloadEvent::factory()->for($version)->for($build)->create([
+        'requester_identifier' => $dupGuest->identifier,
+        'ip' => '198.51.100.77',
+    ]);
+
+    app(MergeContacts::class)($survivor, $duplicate, ['email' => 'survivor'], $staff);
+
+    $exported = app(ExportContactDsgvoData::class)($survivor->fresh());
+    expect(collect($exported['download_events'])->pluck('id')->all())->toContain($event->public_id)
+        ->and(collect($exported['download_events'])->firstWhere('id', $event->public_id)['ip'])->toBe('198.51.100.77');
+
+    app(EraseContactDsgvo::class)($survivor->fresh(), $staff);
+
+    $erasedEvent = $event->fresh();
+    expect($erasedEvent->requester_identifier)->toBe('[gelöscht]')
+        ->and($erasedEvent->ip)->toBeNull();
 });

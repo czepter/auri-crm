@@ -5,7 +5,6 @@ namespace App\Integration\Http\Controllers;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureApiTokenScope;
-use App\Models\User;
 use App\Notifications\NotificationService;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Data\CreditNoteRowData;
@@ -58,7 +57,7 @@ class CreditNoteController extends Controller
             $invoice,
             $validated['amount'],
             $validated['reason'],
-            $principal instanceof User ? $principal : null,
+            EnsureApiTokenScope::userOf($principal),
             $validated['issued_on'] ?? null,
             InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
@@ -98,7 +97,7 @@ class CreditNoteController extends Controller
 
         $draft = CreditNoteDraft::updateOrCreate(
             ['invoice_id' => $invoice->id],
-            ['payload' => $validated, 'created_by' => $request->user('api') instanceof User ? $request->user('api')->id : null],
+            ['payload' => $validated, 'created_by' => EnsureApiTokenScope::userOf($request->user('api'))?->id],
         );
 
         return response()->json(['data' => InlineHtmlSanitizer::letterPayload($draft->payload)]);

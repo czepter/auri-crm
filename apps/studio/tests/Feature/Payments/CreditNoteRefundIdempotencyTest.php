@@ -4,6 +4,7 @@ use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Mcp\ApiTool;
 use App\Integration\Mcp\CrmServer;
+use App\Integration\Models\ApiToken;
 use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Payments\Actions\CreateInstallmentCheckoutSession;
@@ -1368,4 +1369,38 @@ it('F-06-Greta: enforces explicit opt-in, permission, and visible actor/timestam
     $skippedRow = collect($row->creditNotes)->firstWhere('id', $skipResp->json('data.id'));
     expect($skippedRow['stripeRefundSkippedAt'])->not->toBeNull()
         ->and($skippedRow['stripeRefundSkippedByName'])->toBe($admin->name);
+});
+
+it('N-01: records stripe_refund_skipped_by when without_stripe_refund is called via user-bound ApiToken (API and MCP)', function () {
+    $admin = staffMember(StaffRole::Admin);
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_n01',
+    ]);
+    StudioSettings::forgetCurrent();
+
+    $invoice = stripeCreditInvoice('pi_n01_1', 'cs_test_n01_1');
+
+    useSurface(Surface::API);
+    Auth::forgetGuards();
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([]));
+
+    $token = ApiToken::factory()
+        ->withScopes(Capability::ManageContracts)
+        ->create(['user_id' => $admin->id]);
+
+    $resp = $this->withHeader('Authorization', 'Bearer '.bearerToken($token))
+        ->withHeader('Idempotency-Key', 'n01-api-token-skip-1')
+        ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
+            'amount' => 5_000,
+            'reason' => 'Extern erstattet via ApiToken',
+            'without_stripe_refund' => true,
+        ])
+        ->assertCreated();
+
+    $note = CreditNote::query()->where('public_id', $resp->json('data.id'))->sole();
+    expect($note->stripe_refund_skipped_by)->toBe($admin->id)
+        ->and($resp->json('data.stripeRefundSkippedAt'))->not->toBeNull()
+        ->and($resp->json('data.stripeRefundSkippedByName'))->toBe($admin->name);
 });

@@ -159,7 +159,7 @@ class MergeContacts
 
             $duplicate->delete();
             $survivor->forceFill($attributes)->save();
-            $this->moveSignups($held, $survivor->email);
+            $this->moveSignups($held, $survivor->email, $survivor);
 
             AuditLogger::record(
                 event: 'contact.merged',
@@ -197,7 +197,7 @@ class MergeContacts
      *
      * @param  list<?string>  $held
      */
-    private function moveSignups(array $held, ?string $surviving): void
+    private function moveSignups(array $held, ?string $surviving, Contact $survivor): void
     {
         if ($surviving === null) {
             return;
@@ -207,6 +207,12 @@ class MergeContacts
         $normalize = fn (string $email) => mb_strtolower(trim($email));
         $target = $normalize($surviving);
         $signups = fn () => DB::table('gallery_prerelease_signups')->where('tenant_id', $tenantId);
+        $caseGalleries = DB::table('galleries')
+            ->join('case_contacts', 'case_contacts.case_id', '=', 'galleries.case_id')
+            ->where('galleries.tenant_id', $tenantId)
+            ->where('case_contacts.contact_id', $survivor->id)
+            ->distinct()
+            ->get(['galleries.id', 'galleries.public_id']);
 
         foreach (collect($held)->filter()->map($normalize)->unique()->reject($target) as $address) {
             $signups()->where('email', $address)
@@ -225,9 +231,12 @@ class MergeContacts
                 ->whereRaw('lower(trim(email)) = ?', [$address])
                 ->get(['id', 'gallery_id', 'identifier', 'name', 'confirmed_at']);
 
+            $rewrittenGalleries = [];
+
             foreach ($oldGuests as $oldGuest) {
                 $galleryPublicId = (string) DB::table('galleries')->where('id', $oldGuest->gallery_id)->value('public_id');
                 $newIdentifier = hash_hmac('sha256', $target, $galleryPublicId);
+                $rewrittenGalleries[$oldGuest->gallery_id] = true;
 
                 DB::table('asset_comments')
                     ->where('tenant_id', $tenantId)
@@ -248,6 +257,11 @@ class MergeContacts
                     ->where('tenant_id', $tenantId)
                     ->where('guest_identifier', $oldGuest->identifier)
                     ->update(['guest_identifier' => $newIdentifier]);
+
+                DB::table('download_events')
+                    ->where('tenant_id', $tenantId)
+                    ->where('requester_identifier', $oldGuest->identifier)
+                    ->update(['requester_identifier' => $newIdentifier]);
 
                 $existingTarget = DB::table('gallery_guests')
                     ->where('tenant_id', $tenantId)
@@ -291,6 +305,20 @@ class MergeContacts
                         ->where('id', $oldGuest->id)
                         ->update(['email' => $target, 'identifier' => $newIdentifier]);
                 }
+            }
+
+            foreach ($caseGalleries as $gallery) {
+                if (isset($rewrittenGalleries[$gallery->id])) {
+                    continue;
+                }
+
+                $oldIdentifier = hash_hmac('sha256', $address, (string) $gallery->public_id);
+                $newIdentifier = hash_hmac('sha256', $target, (string) $gallery->public_id);
+
+                DB::table('download_events')
+                    ->where('tenant_id', $tenantId)
+                    ->where('requester_identifier', $oldIdentifier)
+                    ->update(['requester_identifier' => $newIdentifier]);
             }
         }
     }

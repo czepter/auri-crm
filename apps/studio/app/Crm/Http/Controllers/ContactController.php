@@ -165,7 +165,7 @@ class ContactController extends Controller
     {
         $invoices = Invoice::query()
             ->where('contact_id', $contact->id)
-            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views'])
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views'])
             ->orderBy('issued_at')
             ->get()
             ->filter(fn (Invoice $invoice) => in_array($invoice->status(), ['open', 'partial', 'overdue'], true) && $this->mayBill($invoice, $viewer))
@@ -183,7 +183,7 @@ class ContactController extends Controller
         $invoices = Invoice::query()
             ->imported()
             ->where('contact_id', $contact->id)
-            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views'])
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views'])
             ->orderByDesc('issued_at')
             ->get()
             ->filter(fn (Invoice $invoice) => $this->mayBill($invoice, $viewer))

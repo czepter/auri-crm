@@ -14,11 +14,11 @@
       "axios": "^1.22.0",
       "brace-expansion@^2.0.0": "^2.1.7",
       "cross-spawn": "^7.1.2",
-      "decode-uri-component": "^0.5.1",
       "domutils": "^4.1.2",
       "hono": "^4.13.26",
       "minimatch@^11.0.0": "^11.0.25",
-      "parse5": "^8.1.1"
+      "parse5": "^8.1.1",
+      "stylus": "^0.64.0"
     }
   }
 }

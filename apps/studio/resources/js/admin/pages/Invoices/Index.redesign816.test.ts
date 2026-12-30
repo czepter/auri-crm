@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import de from '@/locales/de.json'
 import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
 import InvoiceReminderDrawer from '@/admin/components/payments/InvoiceReminderDrawer.vue'
+import Index from './Index.vue'
 
 type PostOptions = {
   preserveScroll?: boolean
@@ -16,10 +17,17 @@ const post = vi.hoisted(() => vi.fn())
 
 vi.mock('vue-sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn() },
+  Toaster: { render: () => null },
 }))
 
 vi.mock('@inertiajs/vue3', async () => {
   const inertia = await import('../../../../../.storybook/inertia')
+  inertia.setPage({
+    auth: { user: { name: 'Christian Bergmann' }, can: ['manage_contracts'] },
+    nav: {},
+    brand: 'Atelier Nordlicht',
+    recent: [],
+  }, '/rechnungen?filter=credits')
   return {
     ...inertia,
     useForm: <T extends Record<string, unknown>>(initialData: T) => {
@@ -367,6 +375,100 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
     expect(dialog.textContent).toContain('Verworfen')
 
     vi.unstubAllGlobals()
+    app.unmount()
+  })
+
+  it('N-05: renders Nicht über Stripe erstattet in /rechnungen?filter=credits credit note sub-row', async () => {
+    const invoice: App.Payments.Data.InvoiceRowData = {
+      id: 'inv-skip',
+      number: 'RE-2026-77',
+      issuedOn: '2026-12-01',
+      projectId: 'p-1',
+      projectName: 'Hochzeit Weber',
+      contact: 'Elena Weber',
+      amount: 100_000,
+      paidAmount: 100_000,
+      openAmount: 0,
+      overdueAmount: 0,
+      credited: 25_000,
+      dueOn: '2026-12-15',
+      status: 'paid',
+      statusLabel: 'Bezahlt',
+      overdueDays: null,
+      settledOn: '2026-12-02',
+      cancelledOn: null,
+      sentOn: '2026-12-01',
+      viewedOn: null,
+      views: [],
+      hasDocument: true,
+      imported: false,
+      fileName: null,
+      openInstallments: [],
+      creditNotes: [
+        {
+          id: 'cn-skip-1',
+          number: 'GS-2026-01',
+          amount: 25_000,
+          issuedOn: '2026-12-10',
+          reason: 'Extern erstattet',
+          hasDocument: true,
+          imported: false,
+          fileName: null,
+          stripeRefundSkippedAt: '2026-12-10T10:00:00+01:00',
+          stripeRefundSkippedByName: 'Christian Bergmann',
+        },
+      ],
+      hasUndatedTick: false,
+      hasPaidInstallment: true,
+      firstReminderSentAt: null,
+      secondReminderSentAt: null,
+      lastRemindedAt: null,
+      reminderPausedAt: null,
+      reminderEscalatedAt: null,
+      nextReminderOn: null,
+      escalateOn: null,
+      reminderInstallmentId: null,
+      hasPendingStripePayment: false,
+      mailRecipientName: 'Elena Weber',
+      mailRecipientEmail: 'elena@example.test',
+      mailBlocker: null,
+      legacyReminded: false,
+      automationInstallmentId: null,
+      automationPausedAt: null,
+      secondReminderDraftPending: false,
+    }
+
+    window.history.replaceState({}, '', '/rechnungen?filter=credits')
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(Index, {
+        invoices: [invoice],
+        drafts: [],
+        creditNoteDrafts: [],
+        exportYears: [],
+        canUpload: false,
+        canCreate: false,
+        canManageContracts: true,
+      }),
+    })
+    app.config.globalProperties.$page = {
+      url: '/rechnungen?filter=credits',
+      props: {
+        brand: 'Atelier Nordlicht',
+        brandLogo: null,
+        nav: {},
+        flash: {},
+        auth: { user: { name: 'Christian Bergmann' }, can: ['manage_contracts'] },
+      },
+    } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+    await settle()
+
+    expect(root.textContent).toContain('Nicht über Stripe erstattet')
+    expect(root.textContent).toContain('Christian Bergmann')
+
     app.unmount()
   })
 })

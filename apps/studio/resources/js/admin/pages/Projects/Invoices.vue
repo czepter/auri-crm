@@ -57,7 +57,15 @@ const { t } = useI18n()
                 </TableCell>
                 <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(note.issuedOn) }}</TableCell>
                 <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(-note.amount) }}</TableCell>
-                <TableCell />
+                <TableCell>
+                  <span v-if="note.stripeRefundSkippedAt" class="block text-small text-destructive">
+                    {{
+                      note.stripeRefundSkippedByName
+                        ? $t('invoiceDetail.stripeRefundSkippedBy', { name: note.stripeRefundSkippedByName, date: dayWithWeekday(note.stripeRefundSkippedAt) })
+                        : $t('invoiceDetail.stripeRefundSkippedAt', { date: dayWithWeekday(note.stripeRefundSkippedAt) })
+                    }}
+                  </span>
+                </TableCell>
               </TableRow>
             </template>
           </tbody>

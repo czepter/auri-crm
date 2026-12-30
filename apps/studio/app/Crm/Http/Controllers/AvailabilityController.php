@@ -20,7 +20,7 @@ class AvailabilityController extends Controller
         ]);
 
         return response()->json([
-            'conflicts' => $availability->forDate($validated['datum'] ?? null),
+            'conflicts' => $availability->forDate($validated['datum'] ?? null, viewer: $request->user('staff')),
         ]);
     }
 }
