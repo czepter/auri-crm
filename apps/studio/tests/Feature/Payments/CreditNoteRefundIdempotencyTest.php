@@ -651,3 +651,98 @@ it('A1: reconciles every pending attempt on the invoice under lock (release unre
     expect($postCalls4)->toBeEmpty()
         ->and(CreditNoteRefundAttempt::query()->where('request_token', 'tok-a1-down-pending')->value('status'))->toBe('pending');
 });
+
+it('A3: detects replays under lock before max-amount validation (including 100% refunds) and sends CreditNoteSent only once', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    // 1. Studio 100% credit note replay with same refund_token + send=true must succeed without 422 or duplicate mail.
+    $invFull = stripeCreditInvoice('pi_a3_full', 'cs_a3_full');
+    $fakeFull = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_a3_full', 'object' => 'refund', 'amount' => 75_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeFull);
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invFull->public_id}/gutschrift", [
+            'amount' => 75_000,
+            'reason' => 'Vollgutschrift',
+            'refund_token' => 'tok-a3-full',
+            'send' => true,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invFull->public_id}/gutschrift", [
+            'amount' => 75_000,
+            'reason' => 'Vollgutschrift',
+            'refund_token' => 'tok-a3-full',
+            'send' => true,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect($fakeFull->requests)->toHaveCount(1)
+        ->and(CreditNote::query()->where('invoice_id', $invFull->id)->count())->toBe(1);
+    Notification::assertSentToTimes($invFull->contact, CreditNoteSent::class, 1);
+
+    // 2. Studio <=50% credit note replay with send=true must not send CreditNoteSent a second time.
+    $invHalf = stripeCreditInvoice('pi_a3_half', 'cs_a3_half');
+    $fakeHalf = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_a3_half', 'object' => 'refund', 'amount' => 20_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeHalf);
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invHalf->public_id}/gutschrift", [
+            'amount' => 20_000,
+            'reason' => 'Teilgutschrift',
+            'refund_token' => 'tok-a3-half',
+            'send' => true,
+        ])
+        ->assertSessionHasNoErrors();
+
+    $this->actingAs($admin, 'staff')
+        ->post("/rechnungen/{$invHalf->public_id}/gutschrift", [
+            'amount' => 20_000,
+            'reason' => 'Teilgutschrift',
+            'refund_token' => 'tok-a3-half',
+            'send' => true,
+        ])
+        ->assertSessionHasNoErrors();
+
+    Notification::assertSentToTimes($invHalf->contact, CreditNoteSent::class, 1);
+
+    // 3. API 100% credit note replay >24h later (after EnsureIdempotentWrite window) succeeds without 422, duplicate refund, or duplicate mail.
+    $invApi = stripeCreditInvoice('pi_a3_api', 'cs_a3_api');
+    $fakeApi = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_a3_api', 'object' => 'refund', 'amount' => 75_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fakeApi);
+
+    useSurface(Surface::API);
+    $bearer = 'Bearer '.$admin->createToken('a3-api', [Capability::ManageContracts->value])->plainTextToken;
+
+    $firstApi = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'api-a3-full')
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'amount' => 75_000,
+            'reason' => 'API Vollgutschrift',
+            'send' => true,
+        ])
+        ->assertCreated();
+
+    $this->travel(25)->hours();
+
+    $replayApi = $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'api-a3-full')
+        ->postJson("/api/invoices/{$invApi->public_id}/credit-notes", [
+            'amount' => 75_000,
+            'reason' => 'API Vollgutschrift',
+            'send' => true,
+        ])
+        ->assertCreated();
+
+    expect($replayApi->json('data.id'))->toBe($firstApi->json('data.id'))
+        ->and($fakeApi->requests)->toHaveCount(1);
+    Notification::assertSentToTimes($invApi->contact, CreditNoteSent::class, 1);
+});
