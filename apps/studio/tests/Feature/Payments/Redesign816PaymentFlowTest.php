@@ -33,6 +33,7 @@ use App\Payments\Jobs\ProcessStripeWebhookEvent;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Models\StripeCheckoutSession;
 use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Notifications\Studio\StripePaymentConflict;
@@ -941,6 +942,118 @@ it('F4 (Variante A): escalates a discarded 2nd-reminder draft to Anrufen 14 days
         ->and($dunningDay14->firstWhere('projectId', $projectE->public_id))->toBeNull()
         ->and($dunningDay14->firstWhere('projectId', $projectF->public_id))->toBeNull()
         ->and($dunningDay14->firstWhere('projectId', $projectG->public_id))->toBeNull();
+
+    Notification::assertNothingSent();
+});
+
+it('A2: blocks Anrufen escalation for open, paid-without-webhook, or uncheckable Stripe sessions and honors the 25h release rule without mailing clients', function () {
+    Notification::fake();
+    $admin = staffMember(StaffRole::Admin);
+
+    $makeDiscardedRate = function (string $sessionId, int $firstReminderDaysAgo, int $sessionHoursAgo) use ($admin): PaymentInstallment {
+        [, , , [$rate]] = setup816Invoice([30_000]);
+        ApiRequestor::setHttpClient(new FakeStripeHttpClient([stripeSession816($sessionId, 'open', 'unpaid', 30_000)]));
+        app(CreateInstallmentCheckoutSession::class)($rate->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
+        StripeCheckoutSession::query()->where('session_id', $sessionId)->update(['created_at' => now()->subHours($sessionHoursAgo)]);
+        $rate->update(['first_reminder_sent_at' => now()->subDays($firstReminderDaysAgo), 'last_reminded_at' => now()->subDays($firstReminderDaysAgo)]);
+
+        app(DraftPaymentReminders::class)();
+        $draft = AutomationRun::query()->whereMorphedTo('anchorable', $rate)->sole();
+        $draft->update(['status' => AutomationRunStatus::Skipped]);
+
+        return $rate->fresh();
+    };
+
+    // 1. Open Stripe session (<25h): must NOT escalate on discard or daily run.
+    $openRate = $makeDiscardedRate('cs_test_a2_open', 15, 2);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        stripeSession816('cs_test_a2_open', 'open', 'unpaid', 30_000),
+    ]));
+    app(DraftPaymentReminders::class)();
+    expect($openRate->fresh()->reminder_escalated_at)->toBeNull();
+
+    // 2. Paid at Stripe without webhook (complete/paid, even >25h old): must NOT escalate!
+    $openRate->update(['reminder_automation_paused_at' => now()]);
+    $paidNoWh = $makeDiscardedRate('cs_test_a2_paid', 15, 72);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        stripeSession816('cs_test_a2_paid', 'complete', 'paid', 30_000),
+    ]));
+    app(DraftPaymentReminders::class)();
+    expect($paidNoWh->fresh()->reminder_escalated_at)->toBeNull();
+    $paidNoWh->update(['reminder_automation_paused_at' => now()]);
+
+    // 3. Expired session at Stripe -> escalates cleanly to "Anrufen".
+    $expiredRate = $makeDiscardedRate('cs_test_a2_expired', 15, 48);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        stripeSession816('cs_test_a2_expired', 'expired', 'unpaid', 30_000),
+    ]));
+    app(DraftPaymentReminders::class)();
+    expect($expiredRate->fresh()->reminder_escalated_at)->not->toBeNull();
+
+    // 4. Uncheckable <=25h (revoked key 401, Stripe 500, Stripe disabled) -> stays BLOCKED.
+    $revokedFresh = $makeDiscardedRate('cs_test_a2_401_fresh', 15, 5);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 401, 'body' => ['error' => ['type' => 'authentication_error', 'message' => 'Invalid API key']]],
+    ]));
+    app(DraftPaymentReminders::class)();
+    expect($revokedFresh->fresh()->reminder_escalated_at)->toBeNull();
+
+    // 5. Revoked key 401 with session >25h -> 25h release applies -> escalates!
+    StripeCheckoutSession::query()->where('session_id', 'cs_test_a2_401_fresh')->update(['created_at' => now()->subHours(26)]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 401, 'body' => ['error' => ['type' => 'authentication_error', 'message' => 'Invalid API key']]],
+    ]));
+    app(DraftPaymentReminders::class)();
+    expect($revokedFresh->fresh()->reminder_escalated_at)->not->toBeNull();
+
+    // 6. Stripe enabled + 500/network error (even >25h) -> stays BLOCKED.
+    $netErrRate = $makeDiscardedRate('cs_test_a2_500', 15, 30);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 500, 'body' => ['error' => ['type' => 'api_error', 'message' => 'Stripe 500']]],
+    ]));
+    app(DraftPaymentReminders::class)();
+    expect($netErrRate->fresh()->reminder_escalated_at)->toBeNull();
+    $netErrRate->update(['reminder_automation_paused_at' => now()]);
+
+    // 7. Stripe disabled (no key): <=25h blocked, >25h released -> escalates.
+    $disabledFresh = $makeDiscardedRate('cs_test_a2_disabled', 15, 4);
+    StudioSettings::query()->first()->update(['payments_stripe_enabled' => false, 'payments_stripe_test_secret_key' => null]);
+    StudioSettings::forgetCurrent();
+    app(DraftPaymentReminders::class)();
+    expect($disabledFresh->fresh()->reminder_escalated_at)->toBeNull();
+
+    StripeCheckoutSession::query()->where('session_id', 'cs_test_a2_disabled')->update(['created_at' => now()->subHours(26)]);
+    app(DraftPaymentReminders::class)();
+    expect($disabledFresh->fresh()->reminder_escalated_at)->not->toBeNull();
+
+    // 8. Live session (cs_live_) paid without webhook while studio is in test mode (stored live key used) -> stays BLOCKED.
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_816',
+        'payments_stripe_live_secret_key' => 'sk_live_816_stored',
+    ]);
+    StudioSettings::forgetCurrent();
+
+    [, , , [$liveRate]] = setup816Invoice([30_000]);
+    StripeCheckoutSession::query()->create([
+        'session_id' => 'cs_live_a2_paid',
+        'payment_installment_id' => $liveRate->id,
+        'amount' => 30_000,
+        'created_at' => now()->subDays(5),
+    ]);
+    $liveRate->update([
+        'first_reminder_sent_at' => now()->subDays(15),
+        'second_reminder_sent_at' => now()->subDays(8),
+    ]);
+    $liveFake = new FakeStripeHttpClient([
+        stripeSession816('cs_live_a2_paid', 'complete', 'paid', 30_000),
+    ]);
+    ApiRequestor::setHttpClient($liveFake);
+    app(DraftPaymentReminders::class)();
+
+    expect($liveRate->fresh()->reminder_escalated_at)->toBeNull()
+        ->and($liveFake->requests[0]['headers'])->toContain('Authorization: Bearer sk_live_816_stored');
 
     Notification::assertNothingSent();
 });
