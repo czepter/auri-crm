@@ -166,4 +166,56 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     await new Promise((r) => setTimeout(r, 30))
     app.unmount()
   })
+
+  it('M-01: posts selected item_ids, disables already-credited positions, and warns on unallocated legacy credit notes', async () => {
+    const base = meta.args!.invoice!
+    const itemsWithIds = [
+      { ...base.items[0], id: 101 },
+      { ...base.items[1], id: 102 },
+    ]
+    const root = document.createElement('div')
+    document.body.append(root)
+
+    const app = createApp({
+      render: () => h(CreditNote, {
+        invoice: { ...base, hasStripePayment: false, items: itemsWithIds as never },
+        creditable: 39_000,
+        creditedItemIds: [101],
+        unallocatedCreditAmount: 10_000,
+        draft: null,
+        studioName: 'Atelier Nordlicht',
+        refundToken: 'tok-cn-m01-ui',
+      } as never),
+    })
+    app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
+    await settle()
+
+    // Legacy unallocated warning alert shown (100,00 €)
+    expect(root.textContent).toContain('100,00')
+    expect(root.textContent).toContain('Positionszuordnung')
+
+    // First item (101) is disabled & unchecked; only item 102 is selected
+    const checkboxes = root.querySelectorAll<HTMLButtonElement>('table button[role="checkbox"]')
+    expect(checkboxes).toHaveLength(2)
+    expect(checkboxes[0].disabled).toBe(true)
+    expect(checkboxes[1].disabled).toBe(false)
+
+    const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
+    reason.value = 'Nur Album'
+    reason.dispatchEvent(new Event('input'))
+    await settle()
+
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await settle()
+
+    expect(postSpy).toHaveBeenCalledTimes(1)
+    expect(postSpy.mock.calls[0][1]).toMatchObject({
+      item_ids: [102],
+      amount: 39_000,
+    })
+
+    await new Promise((r) => setTimeout(r, 30))
+    app.unmount()
+  })
 })
