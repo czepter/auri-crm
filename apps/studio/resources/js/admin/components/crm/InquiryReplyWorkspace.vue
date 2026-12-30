@@ -124,6 +124,7 @@ const sendDisabled = computed(
 const formErrors = computed(() => form.errors as Record<string, string | undefined>)
 const deliveryError = computed(() => formErrors.value.mail || formErrors.value.recipient || null)
 const staleError = computed(() => formErrors.value.reply || null)
+const isPartialError = computed(() => Boolean(props.replyPartialPending || formErrors.value.reply_partial))
 
 function syncOnline() {
   online.value = navigator.onLine
@@ -421,9 +422,9 @@ const summaryLine = computed(() => [props.lead.typeLabel, props.primaryVenue].fi
         </Alert>
 
         <Alert v-if="staleError" variant="danger" role="alert" class="mb-4">
-          <AlertTitle>{{ replyPartialPending ? $t('lead.replyPartialTitle') : $t('lead.replyStaleTitle') }}</AlertTitle>
+          <AlertTitle>{{ isPartialError ? $t('lead.replyPartialTitle') : $t('lead.replyStaleTitle') }}</AlertTitle>
           <AlertDescription>{{ staleError }}</AlertDescription>
-          <div v-if="!replyPartialPending" class="mt-2">
+          <div v-if="!isPartialError" class="mt-2">
             <Button variant="secondary" size="sm" type="button" @click="reloadState">
               {{ $t('lead.replyReload') }}
             </Button>

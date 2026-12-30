@@ -105,7 +105,6 @@ class LeadCaseController extends Controller
         $oldToken = request()->old('send_token');
         $errors = request()->session()->get('errors');
         $isPartialChangeError = $errors?->first('reply') === __('crm.replyPartialChanged');
-        $keepAfterUpdate = request()->session()->get("lead_reply_retry_keep.{$case->public_id}");
 
         $latestVisibleId = $conversation?->messages
             ?->reject(fn (Message $message) => $message->delivery_state === 'sending')
@@ -136,12 +135,6 @@ class LeadCaseController extends Controller
 
             if ($incomplete !== null && ($latestVisibleId === null || $latestVisibleId <= $incomplete->id)) {
                 $retryToken = $oldToken;
-            }
-        } elseif (is_string($keepAfterUpdate) && $keepAfterUpdate !== '') {
-            $incomplete = $findIncomplete($keepAfterUpdate);
-
-            if ($incomplete !== null && ($latestVisibleId === null || $latestVisibleId <= $incomplete->id)) {
-                $retryToken = $keepAfterUpdate;
             }
         }
 
@@ -306,14 +299,17 @@ class LeadCaseController extends Controller
                 $validated['decline_reason'] ?? null,
             );
         } catch (InquiryReplyDeliveryException $e) {
-            if (is_string($validated['send_token'] ?? null) && $validated['send_token'] !== '') {
-                $request->session()->put("lead_reply_retry.{$case->public_id}", $validated['send_token']);
+            throw ValidationException::withMessages(['mail' => $e->getMessage()]);
+        } catch (ValidationException $e) {
+            if (($e->errors()['reply'][0] ?? null) === __('crm.replyPartialChanged')) {
+                throw ValidationException::withMessages([
+                    'reply' => __('crm.replyPartialChanged'),
+                    'reply_partial' => '1',
+                ]);
             }
 
-            throw ValidationException::withMessages(['mail' => $e->getMessage()]);
+            throw $e;
         }
-
-        $request->session()->forget("lead_reply_retry.{$case->public_id}");
 
         if (($validated['then'] ?? null) === 'create_quote' && auth('staff')->user()->can('manageQuotes', $case)) {
             return redirect("/angebote/neu?projekt={$case->public_id}");
@@ -445,12 +441,6 @@ class LeadCaseController extends Controller
                     ]);
             }
         });
-
-        $pendingRetryToken = $request->session()->get("lead_reply_retry.{$case->public_id}");
-
-        if (is_string($pendingRetryToken) && $pendingRetryToken !== '') {
-            $request->session()->flash("lead_reply_retry_keep.{$case->public_id}", $pendingRetryToken);
-        }
 
         return back();
     }

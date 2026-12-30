@@ -2447,8 +2447,6 @@ it('D-2 / B-3 / D-4: handles partial-retry banner flag, contact email PATCH with
         ->viewData('page')['props'];
     $latestAfterPatch = collect($pAfterPatch['conversation']['messages'])->last()['id'];
 
-    expect($pAfterPatch['replyToken'])->toBe($tok1);
-
     $this->actingAs($this->staff, 'staff')
         ->from("/anfragen/{$case1->public_id}")
         ->post("/anfragen/{$case1->public_id}/antworten", [
@@ -3131,4 +3129,56 @@ it('Fund 2: derives open partial delivery from persisted state across every redi
     expect($drawSent)->toBe([$drawC1->id, $drawC2->id])
         ->and($drawMsgs)->toHaveCount(1)
         ->and($drawMsgs->sole()->delivery_state)->toBe('sent');
+
+    // 6. Reopening Dashboard-Drawer (fresh replyToken from replyPreview) after partial failure resumes M1 without double-sending.
+    [$caseReopen, , $reC1] = openInquiry(email: 'f2-reopen-c1@example.test');
+    $reC2 = Contact::factory()->create(['name' => 'Paul', 'email' => 'f2-reopen-c2@example.test']);
+    $caseReopen->attachContact($reC2, CaseContactRole::Partner);
+
+    $reSent = [];
+    $failReC2Once = true;
+    $this->mock(NotificationService::class)
+        ->shouldReceive('sendNow')
+        ->andReturnUsing(function (Contact $contact) use (&$reSent, &$failReC2Once, $reC2) {
+            if ($contact->id === $reC2->id && $failReC2Once) {
+                $failReC2Once = false;
+                throw new RuntimeException('SMTP refused reC2');
+            }
+            $reSent[] = $contact->id;
+        });
+
+    $rePreview1 = $this->actingAs($this->staff, 'staff')
+        ->getJson("/anfragen/{$caseReopen->public_id}/antwort-vorschau")
+        ->assertOk()
+        ->json();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from('/')
+        ->post("/anfragen/{$caseReopen->public_id}/antworten", [
+            'subject' => 'Drawer Reopen',
+            'body' => 'Hallo nach erneutem Öffnen.',
+            'send_token' => $rePreview1['replyToken'],
+            'expected_latest_message_id' => $rePreview1['latestMessageId'],
+        ])
+        ->assertSessionHasErrors('mail');
+
+    $rePreview2 = $this->actingAs($this->staff, 'staff')
+        ->getJson("/anfragen/{$caseReopen->public_id}/antwort-vorschau")
+        ->assertOk()
+        ->json();
+
+    $this->actingAs($this->staff, 'staff')
+        ->from('/')
+        ->post("/anfragen/{$caseReopen->public_id}/antworten", [
+            'subject' => 'Drawer Reopen',
+            'body' => 'Hallo nach erneutem Öffnen.',
+            'send_token' => $rePreview2['replyToken'],
+            'expected_latest_message_id' => $rePreview2['latestMessageId'],
+        ])
+        ->assertSessionHasNoErrors();
+
+    $reMsgs = Message::query()->whereHas('thread', fn ($q) => $q->where('case_id', $caseReopen->id))->get();
+    expect($reSent)->toBe([$reC1->id, $reC2->id])
+        ->and($reMsgs)->toHaveCount(1)
+        ->and($reMsgs->sole()->delivery_state)->toBe('sent');
 });
