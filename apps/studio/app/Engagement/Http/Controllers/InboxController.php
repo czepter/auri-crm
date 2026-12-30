@@ -251,6 +251,7 @@ class InboxController extends Controller
     public function reply(Request $request, Thread $thread, PostMessage $post): RedirectResponse
     {
         $this->authorizeThread($thread);
+        abort_if($thread->isUnsentOnly(), 404);
 
         $validated = $request->validate([
             'body' => ['required', 'string', 'max:20000'],

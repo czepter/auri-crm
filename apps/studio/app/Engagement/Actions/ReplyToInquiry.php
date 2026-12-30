@@ -202,7 +202,7 @@ class ReplyToInquiry
                             'delivery_state' => 'sending',
                         ])->save();
 
-                        if ($thread->messages()->count() === 1) {
+                        if ($thread->isUnsentOnly()) {
                             $thread->forceFill(['subject' => $subject])->save();
                         }
                     }

@@ -25,11 +25,11 @@ class ThreadController extends Controller
 
         // Nothing to reply to yet — the client has not started a
         // conversation, and staff cannot start one on their behalf.
-        abort_if($case->latestThread()->doesntExist(), 404);
+        abort_if($case->threads()->visible()->doesntExist(), 404);
 
         $validated = $this->validated($request);
 
-        $thread = $case->activeThread()->first() ?? $case->openThreadForActiveContacts();
+        $thread = $case->visibleActiveThread() ?? $case->openThreadForActiveContacts();
 
         if ($thread === null) {
             throw ValidationException::withMessages(['body' => 'Keine aktiven Empfänger.']);
