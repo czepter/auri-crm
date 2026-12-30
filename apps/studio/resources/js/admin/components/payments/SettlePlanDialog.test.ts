@@ -191,6 +191,33 @@ describe('SettlePlanDialog & CaseRail credited status handling', () => {
     app.unmount()
   })
 
+  it('Fund 5 / Greta A: announces waiving (not voiding) the open share on an uninvoiced partial rate', async () => {
+    const uninvoicedPartial = installment({
+      id: 'ra-partial-uninvoiced',
+      label: 'Anzahlung',
+      amount: 50_000,
+      paidAmount: 20_000,
+      remaining: 30_000,
+      status: 'partial',
+      statusLabel: 'Teilzahlung',
+      invoiceId: null,
+      invoiceNumber: null,
+      invoicedOn: null,
+      hasInvoiceDocument: false,
+      invoiceStatus: null,
+      invoiceStatusLabel: null,
+      settleCreditable: 0,
+    })
+
+    const { app, dialog } = await openSettleDialog([uninvoicedPartial])
+
+    expect(dialog.querySelectorAll('[role="combobox"]')).toHaveLength(0)
+    expect(dialog.textContent).toContain('300,00')
+    expect(dialog.textContent).toContain('gestrichen')
+    expect(dialog.textContent).not.toContain('wird storniert')
+    app.unmount()
+  })
+
   it('F2: offers keep/credit only when settleCreditable > 0, prefills settleCreditable, and labels unpaid credited rates as credited', async () => {
     const partialCredited = installment({
       id: 'ra-partial',

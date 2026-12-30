@@ -12,6 +12,7 @@ use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\RenderInvoicePdf;
@@ -23,6 +24,7 @@ use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
@@ -773,4 +775,422 @@ it('ST-09 (Malte #5): API and MCP without refund_amount on partially paid rate d
     } finally {
         ApiRequestor::setHttpClient(null);
     }
+});
+
+it('ST-10 (Fund 1): enforces amount === openPartialUnpaid + refund_amount even when openPartialUnpaid is 0 and blocks shrinking refund_amount on active orders', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_st10',
+    ]);
+
+    // A) Cancelled fully-paid order (500 €, openPartialUnpaid = 0): amount=50000 with refund_amount=12000 MUST fail 422
+    [, , , $invCancelled] = cancelledOrderRateSetup($admin, 50_000, mixedVat: false, cancelShoot: true, partialPaid: 50_000, stripe: true);
+    $fake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_st10_ok', 'object' => 'refund', 'amount' => 12_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake);
+
+    try {
+        useSurface(Surface::API);
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', 'st10-cancelled-mismatch')
+            ->postJson("/api/invoices/{$invCancelled->public_id}/credit-notes", [
+                'amount' => 50_000,
+                'refund_amount' => 12_000,
+                'reason' => 'Versuch Einbehalt wegzustornieren',
+            ])
+            ->assertUnprocessable();
+
+        expect(CreditNote::query()->where('invoice_id', $invCancelled->id)->count())->toBe(0)
+            ->and($fake->requests)->toHaveCount(0)
+            ->and($invCancelled->fresh(['installments', 'creditNotes'])->refundableAmount())->toBe(50_000);
+
+        // Matching amount === refund_amount (120 €) succeeds and leaves 380 € Einbehalt taxable & refundable
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', 'st10-cancelled-exact')
+            ->postJson("/api/invoices/{$invCancelled->public_id}/credit-notes", [
+                'amount' => 12_000,
+                'refund_amount' => 12_000,
+                'reason' => 'Teil-Erstattung 120 €',
+            ])
+            ->assertCreated();
+
+        $invCancelledFresh = $invCancelled->fresh(['installments', 'creditNotes']);
+        expect($fake->requests)->toHaveCount(1)
+            ->and($invCancelledFresh->creditedAmount())->toBe(12_000)
+            ->and($invCancelledFresh->refundedAmount())->toBe(12_000)
+            ->and($invCancelledFresh->amount() - $invCancelledFresh->creditedAmount())->toBe(38_000)
+            ->and($invCancelledFresh->refundableAmount())->toBe(38_000);
+    } finally {
+        ApiRequestor::setHttpClient(null);
+    }
+
+    // B) Active (non-cancelled) Stripe-paid order (500 €): refund_amount=0 MUST fail 422 (cannot bypass Stripe or skip marker)
+    [, , , $invActive] = cancelledOrderRateSetup($admin, 50_000, mixedVat: false, cancelShoot: false, partialPaid: 50_000, stripe: true);
+    $fakeActive = new FakeStripeHttpClient([]);
+    ApiRequestor::setHttpClient($fakeActive);
+
+    try {
+        useSurface(Surface::API);
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', 'st10-active-bypass')
+            ->postJson("/api/invoices/{$invActive->public_id}/credit-notes", [
+                'amount' => 50_000,
+                'refund_amount' => 0,
+                'reason' => 'Bypass Versuch',
+            ])
+            ->assertUnprocessable();
+
+        expect(CreditNote::query()->where('invoice_id', $invActive->id)->count())->toBe(0)
+            ->and($fakeActive->requests)->toHaveCount(0);
+
+        // Explicit without_stripe_refund: true still works and sets stripe_refund_skipped_at
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', 'st10-active-skip-ok')
+            ->postJson("/api/invoices/{$invActive->public_id}/credit-notes", [
+                'amount' => 50_000,
+                'reason' => 'Extern erstattet',
+                'without_stripe_refund' => true,
+            ])
+            ->assertCreated();
+
+        $noteActive = $invActive->fresh(['creditNotes'])->creditNotes->sole();
+        expect($fakeActive->requests)->toHaveCount(0)
+            ->and($noteActive->stripe_refund_skipped_at)->not->toBeNull()
+            ->and($noteActive->effectiveRefundAmount())->toBe(50_000);
+    } finally {
+        ApiRequestor::setHttpClient(null);
+    }
+});
+
+it('ST-11 (Fund 2): refuses direct cancellation credit on multi-rate combi invoice with 422 pointing to plan settlement, while SettlePaymentPlan and post-settlement Einbehalt refund work cleanly', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $plain = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create(['user_id' => $admin->id]));
+
+    foreach (['single' => false, 'mixed' => true] as $label => $mixedVat) {
+        $contact = Contact::factory()->create([
+            'name' => "Kombi Kunde {$label}",
+            'email' => "kombi.{$label}.".uniqid().'@example.test',
+        ]);
+        $project = ClientCase::factory()->create(['portal_visible' => true]);
+        $project->attachContact($contact, CaseContactRole::Primary);
+
+        $shoot = Shoot::factory()->for($project, 'case')->create([
+            'is_primary' => true,
+            'cancelled_at' => now(),
+        ]);
+        $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => "AN-ST11-{$label}-".uniqid(),
+            'status' => QuoteStatus::Draft,
+            'vat_mode' => 'standard',
+            'vat_rate' => 1900,
+        ]);
+
+        if ($mixedVat) {
+            $quote->items()->createMany([
+                ['title' => 'Fotografie 19 %', 'quantity' => 1, 'unit_price' => 42_017, 'vat_rate' => 1900, 'sort_order' => 0],
+                ['title' => 'Album 7 %', 'quantity' => 1, 'unit_price' => 28_037, 'vat_rate' => 700, 'sort_order' => 1],
+            ]);
+        } else {
+            $quote->items()->create([
+                'title' => 'Fotografie',
+                'quantity' => 1,
+                'unit_price' => 67_227,
+                'vat_rate' => 1900,
+                'sort_order' => 0,
+            ]);
+        }
+
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        // Combi invoice: Rate 1 = 500 € (200 € paid, 300 € open partial) + Rate 2 = 300 € (300 € fully paid)
+        $plan = app(CreatePaymentPlan::class)($project, 80_000, [
+            today()->subDays(20)->toDateString(),
+            today()->subDays(10)->toDateString(),
+        ]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => 50_000]);
+        $rates[1]->update(['amount' => 30_000]);
+        $inv = app(IssueInvoice::class)([$rates[0], $rates[1]], $admin)->fresh(['installments', 'items', 'creditNotes']);
+        $origFigures = InvoiceFigures::forInvoice($inv);
+
+        app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(15)->toDateString(), "K1-{$label}", $admin, amount: 20_000);
+        app(MarkInstallmentPaid::class)($rates[1]->fresh(), SettledVia::Transfer, today()->subDays(12)->toDateString(), "K2-{$label}", $admin);
+
+        // 1) Direct UI form shows blocked message; preview, POST, REST API and MCP all fail with 422 before settlement
+        useSurface(Surface::ADMIN);
+        $this->actingAs($admin, 'staff')
+            ->get("/rechnungen/{$inv->public_id}/gutschrift/neu")
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('ownCreditBlockedMessage', fn ($msg) => is_string($msg) && str_contains($msg, 'Zahlungsplan')));
+
+        $this->actingAs($admin, 'staff')
+            ->postJson("/rechnungen/{$inv->public_id}/gutschrift/vorschau", [
+                'amount' => 42_000,
+                'refund_amount' => 12_000,
+                'reason' => 'Direkt-Vorschau Kombi',
+            ])
+            ->assertUnprocessable();
+
+        $this->actingAs($admin, 'staff')
+            ->post("/rechnungen/{$inv->public_id}/gutschrift", [
+                'amount' => 42_000,
+                'refund_amount' => 12_000,
+                'reason' => 'Direkt-POST Kombi',
+            ])
+            ->assertSessionHasErrors();
+
+        useSurface(Surface::API);
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', "st11-api-{$label}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'amount' => 42_000,
+                'refund_amount' => 12_000,
+                'reason' => 'Direkt-API Kombi',
+            ])
+            ->assertUnprocessable();
+
+        $mcpErr = $this->withHeader('Authorization', "Bearer {$plain}")
+            ->postJson('/mcp', [
+                'jsonrpc' => '2.0',
+                'id' => "st11-mcp-{$label}",
+                'method' => 'tools/call',
+                'params' => [
+                    'name' => 'issue_credit_note',
+                    'arguments' => [
+                        'invoice' => $inv->public_id,
+                        'amount' => 42_000,
+                        'refund_amount' => 12_000,
+                        'reason' => 'Direkt-MCP Kombi',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->json('result');
+
+        expect($mcpErr['isError'] ?? false)->toBeTrue()
+            ->and(CreditNote::query()->where('invoice_id', $inv->id)->count())->toBe(0);
+
+        // 2) SettlePaymentPlan handles Rate 1 (120 € refund / 80 € Einbehalt) + Rate 2 (keep 300 €) with 0 € open and zero double-storno
+        app(SettlePaymentPlan::class)($plan->fresh(), [
+            $rates[0]->public_id => ['action' => 'credit', 'amount' => 12_000],
+            $rates[1]->public_id => ['action' => 'keep'],
+        ], $admin);
+
+        $invSettled = $inv->fresh(['installments', 'creditNotes', 'items']);
+        expect($plan->fresh()->isSettled())->toBeTrue()
+            ->and($invSettled->openAmount())->toBe(0)
+            ->and(PortalPaymentPlanData::forCase($project->fresh())->openTotal)->toBe(0)
+            ->and($invSettled->creditedAmount())->toBe(42_000)
+            ->and($invSettled->refundedAmount())->toBe(12_000)
+            ->and($invSettled->refundableAmount())->toBe(38_000);
+
+        // 3) Post-settlement Einbehalt refund (80 € then 300 €) works cleanly with exact VAT conservation
+        useSurface(Surface::API);
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', "st11-post-1-{$label}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'amount' => 8_000,
+                'reason' => 'Einbehalt Rate 1 erstattet',
+            ])
+            ->assertCreated();
+
+        $this->withHeader('Authorization', "Bearer {$plain}")
+            ->withHeader('Idempotency-Key', "st11-post-2-{$label}")
+            ->postJson("/api/invoices/{$inv->public_id}/credit-notes", [
+                'amount' => 30_000,
+                'reason' => 'Einbehalt Rate 2 erstattet',
+            ])
+            ->assertCreated();
+
+        $invFinal = $inv->fresh(['installments', 'creditNotes', 'items']);
+        expect($invFinal->openAmount())->toBe(0)
+            ->and($invFinal->creditedAmount())->toBe(80_000)
+            ->and($invFinal->refundedAmount())->toBe(50_000)
+            ->and($invFinal->refundableAmount())->toBe(0);
+
+        foreach ($origFigures->rates as $origLine) {
+            $sumNet = (int) $invFinal->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['net'] ?? 0);
+            $sumVat = (int) $invFinal->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['vat'] ?? 0);
+            expect($sumNet)->toBe($origLine['net'])
+                ->and($sumVat)->toBe($origLine['vat']);
+        }
+    }
+});
+
+it('ST-12 (Fund 3): rejects mismatched or missing refund_amount on pending reconcile and completed token replay with 422 without overwriting executed Stripe refund', function () {
+    Cache::store('redis')->flush();
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_st12',
+    ]);
+
+    // A) Pending attempt (300 € / 300 €) already refunded at Stripe -> retry with refundAmount=100 € MUST fail 422 while booking truthful 300 € CreditNote
+    [, , $rateA, $invA] = cancelledOrderRateSetup($admin, 30_000, mixedVat: false, cancelShoot: true, partialPaid: 30_000, stripe: true);
+    $settlementA = StripeCheckoutSettlement::query()->where('payment_installment_id', $rateA->id)->sole();
+    $stepKey = hash('sha256', "tok-st12-a|{$settlementA->id}|0");
+
+    CreditNoteRefundAttempt::create([
+        'invoice_id' => $invA->id,
+        'request_token' => 'tok-st12-a',
+        'amount' => 30_000,
+        'refund_amount' => 30_000,
+        'status' => 'pending',
+        'steps' => [[
+            'settlement_id' => $settlementA->id,
+            'payment_intent_id' => $settlementA->payment_intent_id,
+            'session_id' => $settlementA->session_id,
+            'amount' => 30_000,
+            'step_key' => $stepKey,
+            'status' => 'pending',
+            'stripe_refund_id' => null,
+        ]],
+    ]);
+
+    $fakeA = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['object' => 'list', 'has_more' => false, 'data' => [
+            ['id' => 're_st12_300', 'object' => 'refund', 'amount' => 30_000, 'status' => 'succeeded', 'metadata' => ['auri_refund_key' => $stepKey]],
+        ]]],
+    ]);
+    ApiRequestor::setHttpClient($fakeA);
+
+    try {
+        $threwValidation = false;
+
+        try {
+            app(IssueCreditNote::class)(
+                $invA->fresh(),
+                30_000,
+                'Abweichender Retry',
+                $admin,
+                idempotencyKey: 'tok-st12-a',
+                refundAmount: 10_000,
+            );
+        } catch (ValidationException) {
+            $threwValidation = true;
+        }
+
+        expect($threwValidation)->toBeTrue();
+
+        $reconciledNote = CreditNote::query()->where('invoice_id', $invA->id)->sole();
+        expect((int) $reconciledNote->amount)->toBe(30_000)
+            ->and((int) $reconciledNote->refund_amount)->toBe(30_000)
+            ->and((int) $settlementA->fresh()->refunded_amount)->toBe(30_000);
+    } finally {
+        ApiRequestor::setHttpClient(null);
+    }
+
+    // B) Completed replay (420 € / 120 €): replaying same token with missing (null) or wrong (100 €) refundAmount MUST fail 422, exact 120 € replays idempotently
+    [, , , $invB] = cancelledOrderRateSetup($admin, 50_000, mixedVat: false, cancelShoot: true, partialPaid: 20_000, stripe: false);
+    $firstNote = app(IssueCreditNote::class)(
+        $invB->fresh(),
+        42_000,
+        'Storno 420/120',
+        $admin,
+        idempotencyKey: 'tok-st12-b',
+        refundAmount: 12_000,
+    );
+
+    expect(fn () => app(IssueCreditNote::class)(
+        $invB->fresh(),
+        42_000,
+        'Replay ohne refundAmount',
+        $admin,
+        idempotencyKey: 'tok-st12-b',
+        refundAmount: null,
+    ))->toThrow(ValidationException::class);
+
+    expect(fn () => app(IssueCreditNote::class)(
+        $invB->fresh(),
+        42_000,
+        'Replay falsches refundAmount',
+        $admin,
+        idempotencyKey: 'tok-st12-b',
+        refundAmount: 10_000,
+    ))->toThrow(ValidationException::class);
+
+    $exactReplay = app(IssueCreditNote::class)(
+        $invB->fresh(),
+        42_000,
+        'Replay exakt',
+        $admin,
+        idempotencyKey: 'tok-st12-b',
+        refundAmount: 12_000,
+    );
+    expect($exactReplay->id)->toBe($firstNote->id)
+        ->and(CreditNote::query()->where('invoice_id', $invB->id)->count())->toBe(1);
+});
+
+it('ST-13 (Fund 5 / Greta A): settles an uninvoiced partial rate by waiving its unpaid share with 0 open in Studio, Portal, and CashFlowForecast and no credit note', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $contact = Contact::factory()->create([
+        'name' => 'Ohne Rechnung Kunde',
+        'email' => 'uninvoiced.'.uniqid().'@example.test',
+    ]);
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $project->attachContact($contact, CaseContactRole::Primary);
+
+    $shoot = Shoot::factory()->for($project, 'case')->create([
+        'is_primary' => true,
+        'cancelled_at' => now(),
+    ]);
+    $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+    Quote::factory()->for($project, 'case')->create([
+        'number' => 'AN-ST13-'.uniqid(),
+        'status' => QuoteStatus::Accepted,
+        'accepted_at' => now(),
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+
+    $plan = app(CreatePaymentPlan::class)($project, 50_000, [today()->subDays(10)->toDateString()]);
+    $rate = $plan->installments()->sole();
+
+    // Partial payment (200 € of 500 €) WITHOUT issuing an invoice
+    app(MarkInstallmentPaid::class)(
+        $rate->fresh(),
+        SettledVia::Transfer,
+        today()->subDays(5)->toDateString(),
+        'UEB-UNINV-1',
+        $admin,
+        amount: 20_000,
+    );
+
+    expect($rate->fresh()->invoice_id)->toBeNull()
+        ->and($rate->fresh()->status)->toBe(PaymentInstallmentStatus::Partial)
+        ->and($rate->fresh()->remaining())->toBe(30_000);
+
+    app(SettlePaymentPlan::class)($plan->fresh(), [], $admin);
+
+    $freshPlan = $plan->fresh(['installments']);
+    $freshRate = $rate->fresh();
+    $studioPlan = PaymentPlanData::fromModel($freshPlan);
+    $portalPlan = PortalPaymentPlanData::forCase($project->fresh());
+    $forecast = CashFlowForecast::build();
+
+    expect($freshPlan->isSettled())->toBeTrue()
+        ->and((int) $freshPlan->total)->toBe(20_000)
+        ->and((int) $freshRate->amount)->toBe(20_000)
+        ->and((int) $freshRate->paid_amount)->toBe(20_000)
+        ->and($freshRate->status)->toBe(PaymentInstallmentStatus::Paid)
+        ->and($freshRate->remaining())->toBe(0)
+        ->and($freshRate->isLate())->toBeFalse()
+        ->and(CreditNote::count())->toBe(0)
+        ->and($studioPlan->openTotal)->toBe(0)
+        ->and($studioPlan->total)->toBe(20_000)
+        ->and($portalPlan->openTotal)->toBe(0)
+        ->and($portalPlan->paidTotal)->toBe(20_000)
+        ->and($forecast['overdue'])->toBe(0)
+        ->and(collect($forecast['months'])->sum('due'))->toBe(0);
 });
