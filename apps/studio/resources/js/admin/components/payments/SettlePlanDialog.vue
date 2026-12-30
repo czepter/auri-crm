@@ -30,17 +30,21 @@ const open = ref(false)
 
 const rows = computed(() => props.plan.installments.filter((row) => row.status !== 'cancelled'))
 
-const canChoose = (row: Row) => row.status === 'paid' || row.paidAmount > 0
+const canChoose = (row: Row) => row.settleCreditable > 0
 
 const choices = reactive<Record<string, { action: 'keep' | 'credit'; amount: string }>>(
   Object.fromEntries(
     props.plan.installments
       .filter((row) => row.status !== 'cancelled' && canChoose(row))
-      .map((row) => [row.id, { action: 'keep' as const, amount: centsToEuros(row.paidAmount > 0 ? row.paidAmount : row.amount) }]),
+      .map((row) => [row.id, { action: 'keep' as const, amount: centsToEuros(row.settleCreditable) }]),
   ),
 )
 
 function outcome(row: Row): string {
+  if (row.paidAmount > 0) {
+    return 'settleKeep'
+  }
+
   return row.invoiceNumber ? 'settleVoid' : 'settleDelete'
 }
 
@@ -86,31 +90,34 @@ function submit() {
 
       <DialogBody>
         <form id="settle-plan-form" class="grid gap-2" @submit.prevent="submit">
-          <div v-for="row in rows" :key="row.id" class="flex items-center gap-2 text-small">
-            <span class="flex-1">{{ row.label }}</span>
-            <span class="w-[100px] flex-none text-right font-semibold tabular-nums">{{ formatEuros(row.amount) }}</span>
+          <div v-for="row in rows" :key="row.id" class="grid gap-1 text-small">
+            <div class="flex items-center gap-2">
+              <span class="flex-1">{{ row.label }}</span>
+              <span class="w-[100px] flex-none text-right font-semibold tabular-nums">{{ formatEuros(row.amount) }}</span>
 
-            <template v-if="canChoose(row)">
-              <Select
-                :model-value="choices[row.id].action"
-                @update:model-value="(value) => (choices[row.id].action = value === 'credit' ? 'credit' : 'keep')"
-              >
-                <SelectTrigger class="w-[130px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="keep">{{ $t('payments.settleKeep') }}</SelectItem>
-                  <SelectItem value="credit">{{ $t('payments.settleCredit') }}</SelectItem>
-                </SelectContent>
-              </Select>
+              <template v-if="canChoose(row)">
+                <Select
+                  :model-value="choices[row.id].action"
+                  @update:model-value="(value) => (choices[row.id].action = value === 'credit' ? 'credit' : 'keep')"
+                >
+                  <SelectTrigger class="w-[130px]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="keep">{{ $t('payments.settleKeep') }}</SelectItem>
+                    <SelectItem value="credit">{{ $t('payments.settleCredit') }}</SelectItem>
+                  </SelectContent>
+                </Select>
 
-              <InputGroup v-if="choices[row.id].action === 'credit'" class="w-[120px]">
-                <InputGroupInput v-model="choices[row.id].amount" class="tabular-nums" type="text" inputmode="decimal" required />
-                <InputGroupAddon align="inline-end">€</InputGroupAddon>
-              </InputGroup>
-            </template>
+                <InputGroup v-if="choices[row.id].action === 'credit'" class="w-[120px]">
+                  <InputGroupInput v-model="choices[row.id].amount" class="tabular-nums" type="text" inputmode="decimal" required />
+                  <InputGroupAddon align="inline-end">€</InputGroupAddon>
+                </InputGroup>
+              </template>
 
-            <span v-else class="w-[130px] flex-none text-small text-ink-2">{{ row.status === 'credited' ? row.statusLabel : $t(`payments.${outcome(row)}`) }}</span>
+              <span v-else class="w-[130px] flex-none text-small text-ink-2">{{ row.status === 'credited' && row.paidAmount === 0 ? row.statusLabel : $t(`payments.${outcome(row)}`) }}</span>
+            </div>
+            <p v-if="row.status === 'partial'" class="m-0 text-small text-ink-2">{{ $t('payments.settlePartialNoCredit') }}</p>
           </div>
 
           <p v-if="Object.keys(form.errors).length" role="alert" class="text-small text-destructive">{{ Object.values(form.errors)[0] }}</p>

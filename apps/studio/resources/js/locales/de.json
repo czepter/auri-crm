@@ -1940,6 +1940,7 @@
     "settleCredit": "Gutschrift",
     "settleDelete": "Löschen",
     "settleVoid": "Storno",
+    "settlePartialNoCredit": "Gutschrift und Erstattung für offene Teilzahlung in Auri nicht möglich.",
     "invoice": "Rechnung",
     "invoiceDate": "Rechnungsdatum",
     "invoiceAmount": "Betrag",

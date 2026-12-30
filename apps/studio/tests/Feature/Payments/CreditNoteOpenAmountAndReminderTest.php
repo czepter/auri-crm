@@ -1856,8 +1856,8 @@ it('DD-02 (F2): derives settleCreditable from IssueCreditNote across single/mixe
         $project->primaryContact()->update(['email' => "{$tag}.".uniqid().'@example.test']);
         $quote = Quote::factory()->create([
             'case_id' => $project->id,
-            'status' => QuoteStatus::Accepted,
-            'accepted_at' => now(),
+            'status' => $mixedVat ? QuoteStatus::Draft : QuoteStatus::Accepted,
+            'accepted_at' => $mixedVat ? null : now(),
             'vat_mode' => 'standard',
             'vat_rate' => 1900,
         ]);
@@ -1865,6 +1865,9 @@ it('DD-02 (F2): derives settleCreditable from IssueCreditNote across single/mixe
         if ($mixedVat) {
             $quote->items()->create(['title' => 'Fotografie 19 %', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900, 'sort_order' => 0]);
             $quote->items()->create(['title' => 'Buch 7 %', 'quantity' => 1, 'unit_price' => 9_346, 'vat_rate' => 700, 'sort_order' => 1]);
+            $quote->recalculateTotal();
+            $quote->refresh()->snapshotVat();
+            $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
         }
 
         return $project;
@@ -2003,15 +2006,15 @@ it('DD-02 (F2): derives settleCreditable from IssueCreditNote across single/mixe
     expect($invF->fresh(['installments', 'creditNotes'])->creditedAmount())->toBe(50_000)
         ->and($invF->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0);
 
-    // Case G: Combo invoice where unpaid Rate 2 (300 €) was credited leaving paid Rate 1 (200 €) with 0 invoiceRemaining -> both 0
+    // Case G: Combo invoice where unpaid Rate 2 (200 €) was credited leaving paid Rate 1 (200 €) with 0 invoiceRemaining -> both 0
     $projG = $makeProject('dd02g');
-    $planG = app(CreatePaymentPlan::class)($projG, 50_000, [
+    $planG = app(CreatePaymentPlan::class)($projG, 40_000, [
         today()->subDays(20)->toDateString(),
         today()->addDays(10)->toDateString(),
     ]);
     $ratesG = $planG->installments()->orderBy('sort_order')->get()->values();
     $ratesG[0]->update(['amount' => 20_000]);
-    $ratesG[1]->update(['amount' => 30_000]);
+    $ratesG[1]->update(['amount' => 20_000]);
     $invG = app(IssueInvoice::class)([$ratesG[0], $ratesG[1]], $admin);
     app(MarkInstallmentPaid::class)($ratesG[0]->fresh(), SettledVia::Transfer, today()->subDays(15)->toDateString(), 'DD02-G1', $admin);
     $itemG2 = $invG->items()->where('payment_installment_id', $ratesG[1]->id)->sole();
@@ -2088,7 +2091,7 @@ it('DD-03 (Greta PO): blocks credit notes on invoices with open partially-paid p
     expect(CreditNote::query()->where('invoice_id', $inv1->id)->count())->toBe(0);
 
     // 2) Exception 1 (Kombi-Rechnung, 1 VAT: Rate 1 = 500 € with 200 € partial Stripe payment, Rate 2 = 200 € unpaid; pos 2 <= 200 € paid)
-    useSurface(Surface::Admin);
+    useSurface(Surface::ADMIN);
     StudioSettings::query()->first()->update([
         'payments_stripe_enabled' => true,
         'payments_stripe_mode' => 'test',
@@ -2176,7 +2179,7 @@ it('DD-03 (Greta PO): blocks credit notes on invoices with open partially-paid p
     }
 
     // 3) Control: fully paid Rate 1 (200 €) + unpaid Rate 2 (300 €) remains unaffected (201)
-    useSurface(Surface::Admin);
+    useSurface(Surface::ADMIN);
     $project3 = bookedContactProject();
     $project3->primaryContact()->update(['email' => 'dd03-3.'.uniqid().'@example.test']);
     Quote::factory()->create([

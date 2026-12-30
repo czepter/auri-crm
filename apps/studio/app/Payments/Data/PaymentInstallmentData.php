@@ -2,6 +2,7 @@
 
 namespace App\Payments\Data;
 
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\UndoInstallmentPayment;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
@@ -79,6 +80,7 @@ class PaymentInstallmentData extends Data
         public ?array $doubleBilling = null,
         public bool $covered = false,
         public bool $undoable = false,
+        public int $settleCreditable = 0,
     ) {}
 
     /**
@@ -120,6 +122,7 @@ class PaymentInstallmentData extends Data
             doubleBilling: $includeStudioSignals ? QuoteLines::doubleBillingForInstallment($installment) : null,
             covered: $includeStudioSignals && $installment->isCoveredByFreeInvoices(),
             undoable: $includeStudioSignals && UndoInstallmentPayment::allowed($installment),
+            settleCreditable: $includeStudioSignals ? app(IssueCreditNote::class)->maxSettlementCreditable($installment) : 0,
         );
     }
 }

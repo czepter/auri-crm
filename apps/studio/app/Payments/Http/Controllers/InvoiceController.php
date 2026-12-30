@@ -906,6 +906,8 @@ class InvoiceController extends Controller
 
         if ($hasImportedCreditNote) {
             $ownCreditBlockedMessage = IssueCreditNote::importedPaperBlocksOwnMessage($invoice);
+        } elseif (IssueCreditNote::hasOpenPartialPlanRate($invoice, $invoice->installments)) {
+            $ownCreditBlockedMessage = __('payments.creditNotePartialPlanRateBlocked');
         } elseif ($hasMixedVat && $invoice->creditNotes->isNotEmpty()
             && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
             $ownCreditBlockedMessage = IssueCreditNote::remainderTaxUnclearMessage($invoice);

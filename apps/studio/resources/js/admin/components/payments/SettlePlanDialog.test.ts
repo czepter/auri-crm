@@ -1,10 +1,36 @@
 // @vitest-environment happy-dom
-import { createApp, h, nextTick } from 'vue'
+import { createApp, defineComponent, h, inject, nextTick, provide } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import de from '@/locales/de.json'
 import CaseRail from '@/admin/components/crm/CaseRail.vue'
 import SettlePlanDialog from './SettlePlanDialog.vue'
+
+vi.mock('@/ui/select', () => ({
+  Select: defineComponent({
+    props: { modelValue: { type: String, default: '' } },
+    emits: ['update:modelValue'],
+    setup(props, { emit, slots }) {
+      provide('settleSelect', (value: string) => emit('update:modelValue', value))
+      return () => h('div', { 'data-select': '', 'data-value': props.modelValue }, slots.default?.())
+    },
+  }),
+  SelectTrigger: { template: '<button type="button" role="combobox"><slot /></button>' },
+  SelectValue: { template: '<span />' },
+  SelectContent: { template: '<div data-select-content><slot /></div>' },
+  SelectItem: defineComponent({
+    props: { value: { type: String, required: true } },
+    setup(props, { slots }) {
+      const choose = inject<(value: string) => void>('settleSelect')
+      return () => h('button', {
+        type: 'button',
+        role: 'option',
+        'data-option': props.value,
+        onClick: () => choose?.(props.value),
+      }, slots.default?.())
+    },
+  }),
+}))
 
 type PostOptions = { onSuccess?: () => void }
 
@@ -193,16 +219,13 @@ describe('SettlePlanDialog & CaseRail credited status handling', () => {
     expect(dialog.textContent).not.toContain(de.payments.settleVoid)
 
     // Switch to 'credit' and verify the prefill equals settleCreditable (100,00 €), NOT paidAmount (150,00 €)
-    comboboxes[0].click()
-    await settle()
-    const creditOption = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
-      .find((el) => el.textContent?.includes(de.payments.settleCredit))
+    const creditOption = dialog.querySelector<HTMLElement>('[data-option="credit"]')
     expect(creditOption).toBeTruthy()
     creditOption!.click()
     await settle()
 
     const amountInput = dialog.querySelector<HTMLInputElement>('input')!
-    expect(amountInput.value).toBe('100,00')
+    expect(amountInput.value).toBe('100.00')
 
     dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await settle()

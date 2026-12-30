@@ -220,6 +220,12 @@ class SettlePaymentPlan
                 continue;
             }
 
+            if ($installment->status === PaymentInstallmentStatus::Partial && ! $installment->isSettledByCredit()) {
+                throw ValidationException::withMessages([
+                    'plan' => __('payments.settlePartialCreditRefused'),
+                ]);
+            }
+
             $invoiceId = $installment->invoice->id;
             $confirmed = (int) ($decision['amount'] ?? $installment->paid_amount);
             $resolved = $this->resolveCreditPlan($plan, $installment, $confirmed);

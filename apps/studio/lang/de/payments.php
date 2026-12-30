@@ -119,6 +119,7 @@ return [
     'creditNoteRemainderTaxUnclearImported' => 'Die Steuerzeilen der bisherigen Gutschriften sind nicht vollständig belegbar. Bitte Gutschrift extern ausstellen und importieren.',
     'creditNoteImportedPaperBlocksOwn' => 'Zu dieser Rechnung existiert eine importierte Papier-Gutschrift ohne Steuerzeilen. Eine weitere Gutschrift ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
     'creditNoteImportedPaperBlocksOwnImported' => 'Zu dieser Rechnung existiert eine importierte Papier-Gutschrift ohne Steuerzeilen. Weitere Gutschrift extern ausstellen und importieren.',
+    'creditNotePartialPlanRateBlocked' => 'Gutschrift und Erstattung für eine offene Teilzahlungs-Rate sind in Auri nicht möglich.',
 
     // #418: die Gründe, die auf Storno und Gutschrift landen, wenn der Plan
     // als Ganzes abgewickelt wird.
@@ -131,6 +132,7 @@ return [
     'settleAlreadyExceedsAmount' => 'Bereits :refunded € erstattet; bestätigter Betrag liegt darunter.',
     'settleSumMismatch' => 'Erstattete Summe stimmt nicht mit dem bestätigten Betrag überein.',
     'settlePendingRefund' => 'Offener Erstattungsversuch über :amount €. Bitte zuerst mit Gutschrift abschließen.',
+    'settlePartialCreditRefused' => 'Gutschrift und Erstattung für eine offene Teilzahlungs-Rate sind in Auri nicht möglich.',
 
     // Hochgeladene Rechnungen und Dateien.
     'importQuickTitle' => 'Rechnung :number',

@@ -8,6 +8,7 @@ use App\Documents\Models\DocumentTemplate;
 use App\Models\User;
 use App\Numbering\Actions\AllocateDocumentNumber;
 use App\Numbering\Enums\DocumentType;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteRefundAttempt;
@@ -286,6 +287,10 @@ class IssueCreditNote
 
         $installments = $invoice->installments()->with(['stripeCheckoutSettlements', 'plan.case'])->orderBy('id')->get();
         $hasFrozenVat = $invoice->vat_mode !== null || (is_array($invoice->tax_lines) && $invoice->tax_lines !== []);
+
+        if (self::hasOpenPartialPlanRate($invoice, $installments, $refundInstallment)) {
+            throw ValidationException::withMessages(['amount' => __('payments.creditNotePartialPlanRateBlocked')]);
+        }
 
         if (! $hasFrozenVat && $installments->contains(fn (PaymentInstallment $row) => $row->hasUnclearQuote())) {
             throw ValidationException::withMessages(['amount' => __('payments.unclearQuoteNotIssuable')]);
@@ -608,6 +613,131 @@ class IssueCreditNote
     }
 
     /**
+     * An open partially-paid plan installment cannot safely be credited in Auri:
+     * neither scalar credits nor sibling position credits keep the open remainder
+     * and Stripe refund state consistent.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    public static function hasOpenPartialPlanRate(
+        Invoice $invoice,
+        Collection $installments,
+        ?PaymentInstallment $refundInstallment = null,
+    ): bool {
+        $invoice->loadMissing(['creditNotes', 'items']);
+        $invoice->setRelation('installments', $installments);
+        $installments->each->setRelation('invoice', $invoice);
+
+        if ($refundInstallment !== null) {
+            $lockedTarget = $installments->firstWhere('id', $refundInstallment->id) ?? $refundInstallment;
+
+            return $lockedTarget->payment_plan_id !== null
+                && ! $lockedTarget->isCancelled()
+                && $lockedTarget->status === PaymentInstallmentStatus::Partial
+                && $lockedTarget->remaining() > 0;
+        }
+
+        return $installments->contains(
+            fn (PaymentInstallment $row) => $row->payment_plan_id !== null
+                && ! $row->isCancelled()
+                && $row->status === PaymentInstallmentStatus::Partial
+                && $row->remaining() > 0
+        );
+    }
+
+    /**
+     * Maximum amount (cents) SettlePaymentPlan and IssueCreditNote accept for
+     * refunding $installment, derived from preflight() so the dialog never
+     * offers or prefills an amount the backend rejects.
+     */
+    public function maxSettlementCreditable(PaymentInstallment $installment): int
+    {
+        if ($installment->isCancelled() || (int) $installment->paid_amount <= 0) {
+            return 0;
+        }
+
+        if ($installment->status !== PaymentInstallmentStatus::Paid && ! $installment->isSettledByCredit()) {
+            return 0;
+        }
+
+        $invoice = $installment->invoice;
+
+        if ($invoice === null || $invoice->isCancelled()) {
+            return 0;
+        }
+
+        $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan.case']);
+
+        if ($invoice->paidAmount() <= 0 || $invoice->creditNotes->contains('refund_allocation_unclear', true)) {
+            return 0;
+        }
+
+        $key = $installment->plan !== null
+            ? "settle:{$installment->plan->public_id}:{$installment->public_id}"
+            : "settle:preview:{$installment->public_id}";
+
+        $settlementNotes = $invoice->creditNotes
+            ->filter(fn (CreditNote $note) => $note->settlement_key === $key || ($note->settlement_key !== null && str_starts_with($note->settlement_key, $key.':part:')));
+        $alreadySettled = (int) $settlementNotes->sum('amount');
+        $partKey = $alreadySettled === 0 ? $key : "{$key}:part:".($settlementNotes->count() + 1);
+
+        $pendingAttempts = CreditNoteRefundAttempt::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->get();
+
+        $ownPending = $pendingAttempts->firstWhere('request_token', $partKey);
+
+        if ($ownPending !== null) {
+            return $alreadySettled + (int) $ownPending->amount;
+        }
+
+        $alreadyCredited = (int) $invoice->creditNotes->sum('amount');
+        $reservedOnInvoice = (int) $pendingAttempts->sum('amount');
+        $invoiceRemaining = max(0, $invoice->paidAmount() - $alreadyCredited - $reservedOnInvoice);
+        $rateRemaining = max(0, (int) $installment->paid_amount - $alreadySettled);
+
+        $rateItem = $invoice->items->firstWhere('payment_installment_id', $installment->id);
+        $rateItemIds = $rateItem !== null ? [(int) $rateItem->id] : null;
+        $itemCap = $rateItemIds !== null
+            ? InvoiceFigures::forItems($invoice, $rateItemIds)->gross
+            : (int) $installment->amount;
+
+        if ($alreadySettled > 0 && $rateItemIds !== null) {
+            $alreadyOnItem = (int) $invoice->creditNotes
+                ->filter(fn (CreditNote $note) => $note->credited_item_ids === $rateItemIds)
+                ->sum('amount');
+            $itemCap = max(0, $itemCap - $alreadyOnItem);
+        }
+
+        $delta = min($rateRemaining, $itemCap, $invoiceRemaining);
+
+        if ($delta <= 0) {
+            return $alreadySettled;
+        }
+
+        $invoiceFigures = InvoiceFigures::forInvoice($invoice);
+        $hasUnallocated = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
+        $completesInvoice = ($alreadyCredited + $delta) === $invoiceFigures->gross;
+        $itemIds = (count($invoiceFigures->rates) > 1 && $hasUnallocated && $completesInvoice) ? null : $rateItemIds;
+
+        try {
+            $this->preflight(
+                $invoice,
+                $delta,
+                refundInstallment: $installment,
+                itemIds: $itemIds,
+                settlementKey: $partKey,
+                checkStripe: false,
+            );
+
+            return $alreadySettled + $delta;
+        } catch (ValidationException) {
+            return $alreadySettled;
+        }
+    }
+
+    /**
      * A settled payment plan's partial credit leaves an intentional retention
      * (Einbehalt / Ausfallhonorar) that must never be credited later via scalar remainder.
      *
@@ -805,6 +935,10 @@ class IssueCreditNote
 
             $installments = $locked->installments()->with(['stripeCheckoutSettlements', 'plan.case'])->orderBy('id')->lockForUpdate()->get();
             $hasFrozenVat = $locked->vat_mode !== null || (is_array($locked->tax_lines) && $locked->tax_lines !== []);
+
+            if (self::hasOpenPartialPlanRate($locked, $installments, $refundInstallment)) {
+                throw ValidationException::withMessages(['amount' => __('payments.creditNotePartialPlanRateBlocked')]);
+            }
 
             if (! $hasFrozenVat && $installments->contains(fn (PaymentInstallment $row) => $row->hasUnclearQuote())) {
                 throw ValidationException::withMessages(['amount' => __('payments.unclearQuoteNotIssuable')]);
