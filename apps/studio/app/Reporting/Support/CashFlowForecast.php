@@ -149,7 +149,7 @@ class CashFlowForecast
                 // money, and showing it in March would describe a bank
                 // balance that never existed.
                 'received' => (int) self::installments($type)
-                    ->where('status', PaymentInstallmentStatus::Paid)
+                    ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
                     ->whereBetween('paid_on', [$monthStart, $monthEnd])
                     ->get(['amount', 'paid_amount', 'status'])
                     ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount()),
@@ -194,7 +194,7 @@ class CashFlowForecast
             $months[] = [
                 'month' => $monthStart->format('Y-m'),
                 'received' => (int) self::installments($type)
-                    ->where('status', PaymentInstallmentStatus::Paid)
+                    ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
                     ->whereBetween('paid_on', [$monthStart, $monthStart->copy()->endOfMonth()])
                     ->get(['amount', 'paid_amount', 'status'])
                     ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount()),
@@ -203,7 +203,10 @@ class CashFlowForecast
 
         return [
             'projects' => self::projectsBehind($type, fn ($query) => $query
-                ->where('payment_installments.status', PaymentInstallmentStatus::Paid)
+                ->whereIn('payment_installments.status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
+                ->where(fn ($paid) => $paid
+                    ->where('payment_installments.status', PaymentInstallmentStatus::Paid)
+                    ->orWhere('payment_installments.paid_amount', '>', 0))
                 ->whereBetween('payment_installments.paid_on', [$start, $end])),
             'months' => $months,
         ];

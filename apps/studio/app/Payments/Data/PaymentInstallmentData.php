@@ -3,7 +3,6 @@
 namespace App\Payments\Data;
 
 use App\Payments\Actions\UndoInstallmentPayment;
-use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteDeviation;
@@ -96,7 +95,7 @@ class PaymentInstallmentData extends Data
             amount: $installment->amount,
             dueOn: $installment->due_on->format('Y-m-d'),
             payableOn: $installment->payableOn()->format('Y-m-d'),
-            status: $settledByCredit ? PaymentInstallmentStatus::Paid->value : $installment->status->value,
+            status: $settledByCredit ? 'credited' : $installment->status->value,
             statusLabel: $settledByCredit ? __('payments.credited') : $installment->status->label(),
             sortOrder: $installment->sort_order,
             label: $label,

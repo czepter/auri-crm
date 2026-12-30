@@ -207,7 +207,7 @@ function create() {
   router.post(`/auftraege/${props.projectId}/angebote`, {}, { preserveScroll: true })
 }
 
-const RATE_CHIP: Record<string, ChipTone> = { scheduled: 'neutral', invoiced: 'warn', partial: 'warn', paid: 'success', cancelled: 'neutral' }
+const RATE_CHIP: Record<string, ChipTone> = { scheduled: 'neutral', invoiced: 'warn', partial: 'warn', paid: 'success', credited: 'success', cancelled: 'neutral' }
 
 const canCreateManualPlan = computed(() =>
   !props.paymentPlan

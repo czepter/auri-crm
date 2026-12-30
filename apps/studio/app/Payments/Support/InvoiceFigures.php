@@ -3,6 +3,7 @@
 namespace App\Payments\Support;
 
 use App\Models\StudioSettings;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
@@ -216,8 +217,12 @@ final class InvoiceFigures
             return (int) $installment->amount;
         }
 
-        if ($invoice->installments->count() === 1 || $invoice->isImported()) {
+        if ($invoice->installments->count() === 1) {
             return min((int) $installment->amount, $totalCredited);
+        }
+
+        if ($invoice->isImported()) {
+            return self::importedAttributedCreditForInstallment($invoice, $installment, $totalCredited);
         }
 
         $breakdown = null;
@@ -242,7 +247,7 @@ final class InvoiceFigures
     {
         $invoice = $installment->invoice;
 
-        if ($invoice === null) {
+        if ($invoice === null || $installment->isCancelled()) {
             return [];
         }
 
@@ -281,6 +286,7 @@ final class InvoiceFigures
 
             $allocatedElsewhere = $invoice->installments->contains(
                 fn (PaymentInstallment $other) => ! $other->is($installment)
+                    && ! $other->isCancelled()
                     && self::attributedCreditForNote($invoice, $other, $note, $breakdown) > 0
             );
 
@@ -290,6 +296,50 @@ final class InvoiceFigures
         }
 
         return $entries;
+    }
+
+    /**
+     * Imported invoices split payments across multiple synthetic installments
+     * while credit notes sit on the invoice as a whole. Paid rows with an
+     * unpaid gap consume their credit share first (they were settled with
+     * credit), then open rows receive the rest in sort_order so remaining()
+     * sums to exact openAmount() under any payment/undo/credit sequence.
+     */
+    private static function importedAttributedCreditForInstallment(
+        Invoice $invoice,
+        PaymentInstallment $target,
+        int $totalCredited,
+    ): int {
+        if ($target->isCancelled() || $totalCredited <= 0) {
+            return 0;
+        }
+
+        $live = $invoice->installments
+            ->reject(fn (PaymentInstallment $row) => $row->isCancelled())
+            ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+            ->values();
+
+        $ordered = $live->filter(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid)
+            ->concat($live->reject(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid));
+
+        $creditLeft = $totalCredited;
+
+        foreach ($ordered as $row) {
+            $unpaid = max(0, (int) $row->amount - $row->effectivePaidAmount());
+            $slice = min($unpaid, $creditLeft);
+
+            if ($row->is($target)) {
+                return $slice;
+            }
+
+            $creditLeft -= $slice;
+
+            if ($creditLeft <= 0) {
+                return 0;
+            }
+        }
+
+        return 0;
     }
 
     /**

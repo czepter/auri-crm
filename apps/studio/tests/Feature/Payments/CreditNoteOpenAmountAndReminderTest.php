@@ -1326,7 +1326,7 @@ it('BB-01 (Fund 1): never double-deducts imported credit notes across 0, 1, and 
         ->and($imp2->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0)
         ->and($imp2->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
 
-    // Case D: Credit BEFORE Payment -> Payment -> Undo Payment on 1-partial imported invoice
+    // Case D: Credit -> Partial payment -> Final payment on 1-partial imported invoice (undo blocked once credit exists)
     $impD = app(ImportInvoice::class)([
         'number' => 'IMP-BB01-D',
         'issued_on' => today()->subDays(45)->toDateString(),
@@ -1344,18 +1344,52 @@ it('BB-01 (Fund 1): never double-deducts imported credit notes across 0, 1, and 
         'amount' => 15_000,
         'reason' => 'Vorab-Gutschrift',
     ], null, $admin);
-    expect($impD->fresh(['installments', 'creditNotes'])->openAmount())->toBe(25_000);
+    expect($impD->fresh(['installments', 'creditNotes'])->openAmount())->toBe(25_000)
+        ->and($impD->fresh(['installments', 'creditNotes'])->status())->toBe('overdue')
+        ->and(CashFlowForecast::build()['overdue'])->toBe(25_000)
+        ->and(UndoInstallmentPayment::allowed($impD->installments()->orderBy('sort_order')->first()->fresh(['invoice.creditNotes'])))->toBeFalse();
 
-    app(RecordInvoicePayment::class)($impD->fresh(), SettledVia::Transfer, today()->toDateString(), 'BB01-D-PAY', $admin, amount: 25_000);
+    app(RecordInvoicePayment::class)($impD->fresh(), SettledVia::Transfer, today()->toDateString(), 'BB01-D-PART', $admin, amount: 10_000);
+    expect($impD->fresh(['installments', 'creditNotes'])->openAmount())->toBe(15_000)
+        ->and($impD->fresh(['installments', 'creditNotes'])->status())->toBe('overdue')
+        ->and(CashFlowForecast::build()['overdue'])->toBe(15_000);
+
+    app(RecordInvoicePayment::class)($impD->fresh(), SettledVia::Transfer, today()->toDateString(), 'BB01-D-FINAL', $admin, amount: 15_000);
     expect($impD->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0)
         ->and($impD->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
 
-    // Undo the 250 € payment on Row 2 -> 250 € open again (100 € paid + 150 € credit), NOT double-deducted
-    $rowD2 = $impD->installments()->orderBy('sort_order')->get()->values()[1];
-    app(UndoInstallmentPayment::class)($rowD2, $admin);
-    expect($impD->fresh(['installments', 'creditNotes'])->openAmount())->toBe(25_000)
-        ->and($impD->fresh(['installments', 'creditNotes'])->status())->toBe('partial')
+    // Case E: Import with 2 partials (150 € + 150 € + 200 € open) -> undo ONLY Row 2 (before credit) -> 100 € credit -> 250 € open -> book 250 €
+    $impE = app(ImportInvoice::class)([
+        'number' => 'IMP-BB01-E',
+        'issued_on' => today()->subDays(45)->toDateString(),
+        'due_on' => now()->subMonths(2)->startOfMonth()->toDateString(),
+        'total' => 50_000,
+        'payments' => [
+            ['amount' => 15_000, 'paid_on' => today()->subDays(40)->toDateString(), 'method' => 'transfer'],
+            ['amount' => 15_000, 'paid_on' => today()->subDays(35)->toDateString(), 'method' => 'transfer'],
+        ],
+        'tax_lines' => [['rate' => 1900, 'net' => 42_017, 'vat' => 7_983]],
+    ], $contact, $project, null, $admin);
+
+    $impERows = $impE->installments()->orderBy('sort_order')->get()->values();
+    app(UndoInstallmentPayment::class)($impERows[1], $admin);
+
+    app(ImportCreditNote::class)($impE->fresh(), [
+        'number' => 'GS-BB01-E',
+        'issued_on' => today()->subDays(5)->toDateString(),
+        'amount' => 10_000,
+        'reason' => 'Teilnachlass',
+    ], null, $admin);
+
+    expect($impE->fresh(['installments', 'creditNotes'])->paidAmount())->toBe(15_000)
+        ->and($impE->fresh(['installments', 'creditNotes'])->openAmount())->toBe(25_000)
+        ->and($impE->fresh(['installments', 'creditNotes'])->status())->toBe('overdue')
         ->and(CashFlowForecast::build()['overdue'])->toBe(25_000);
+
+    app(RecordInvoicePayment::class)($impE->fresh(), SettledVia::Transfer, today()->toDateString(), 'BB01-E-FINISH', $admin, amount: 25_000);
+    expect($impE->fresh(['installments', 'creditNotes'])->paidAmount())->toBe(40_000)
+        ->and($impE->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0)
+        ->and($impE->fresh(['installments', 'creditNotes'])->isPaid())->toBeTrue();
 });
 
 it('BB-02 (Fund 2): exposes status credited instead of paid for unpaid credit-settled plan rates so Studio never flags undated tick', function () {
@@ -1433,7 +1467,7 @@ it('BB-03 (Fund 3): CashFlowForecast counts Partial payments in received and pas
         ->and(collect($past['months'])->firstWhere('month', $currentMonth)['received'])->toBe(10_000)
         ->and($past['projects'])->toBe(1);
 
-    // Order B: separate project — Credit FIRST (100 €) -> Payment (100 €) -> same received & past.projects
+    // Order B: separate project — Partial payment (100 €) without credit -> counted in received & past.projects, then undone
     $projectB = bookedContactProject();
     $projectB->primaryContact()->update(['email' => 'bb03b.'.uniqid().'@example.test']);
     Quote::factory()->create([
@@ -1450,23 +1484,45 @@ it('BB-03 (Fund 3): CashFlowForecast counts Partial payments in received and pas
     $invoiceB = app(IssueInvoice::class)($rateB, $admin);
     $invoiceB->forceFill(['issued_at' => now()->startOfMonth(), 'due_on' => now()->startOfMonth()->addDays(10)->toDateString()])->save();
 
-    app(IssueCreditNote::class)($invoiceB->fresh(), 10_000, 'Vorab-Nachlass', $admin);
     app(MarkInstallmentPaid::class)($rateB->fresh(), SettledVia::Transfer, now()->startOfMonth()->addDay()->toDateString(), 'BB03-2', $admin, amount: 10_000);
 
     $forecastBoth = CashFlowForecast::build();
     $pastBoth = CashFlowForecast::past();
-    expect($forecastBoth['months'][0]['received'])->toBe(20_000)
+    expect($forecastBoth['months'][0]['due'])->toBe(10_000)
+        ->and($forecastBoth['months'][0]['received'])->toBe(20_000)
         ->and(collect($pastBoth['months'])->firstWhere('month', $currentMonth)['received'])->toBe(20_000)
         ->and($pastBoth['projects'])->toBe(2);
 
-    // Order C: undo payment on Order A -> received drops back to 100 €, past.projects drops to 1, due rises to 100 €
-    app(UndoInstallmentPayment::class)($rate->fresh(), $admin);
+    // Undo Order B payment -> received drops back to 100 €, past.projects drops to 1, due rises to 200 €
+    app(UndoInstallmentPayment::class)($rateB->fresh(), $admin);
     $forecastAfterUndo = CashFlowForecast::build();
     $pastAfterUndo = CashFlowForecast::past();
-    expect($forecastAfterUndo['months'][0]['due'])->toBe(10_000)
+    expect($forecastAfterUndo['months'][0]['due'])->toBe(20_000)
         ->and($forecastAfterUndo['months'][0]['received'])->toBe(10_000)
         ->and(collect($pastAfterUndo['months'])->firstWhere('month', $currentMonth)['received'])->toBe(10_000)
         ->and($pastAfterUndo['projects'])->toBe(1);
+
+    // Order C: Credit FIRST (100 €) -> Payment (100 €) on imported invoice -> received adds real 100 € (not full 200 €)
+    $impC = app(ImportInvoice::class)([
+        'number' => 'IMP-BB03-C',
+        'issued_on' => now()->startOfMonth()->toDateString(),
+        'due_on' => now()->startOfMonth()->addDays(10)->toDateString(),
+        'total' => 20_000,
+        'tax_lines' => [['rate' => 1900, 'net' => 16_807, 'vat' => 3_193]],
+    ], $contact, $project, null, $admin);
+    app(ImportCreditNote::class)($impC->fresh(), [
+        'number' => 'GS-BB03-C',
+        'issued_on' => now()->startOfMonth()->addDay()->toDateString(),
+        'amount' => 10_000,
+        'reason' => 'Vorab-Nachlass',
+    ], null, $admin);
+    app(RecordInvoicePayment::class)($impC->fresh(), SettledVia::Transfer, now()->startOfMonth()->addDays(2)->toDateString(), 'BB03-3', $admin, amount: 10_000);
+
+    $forecastC = CashFlowForecast::build();
+    $pastC = CashFlowForecast::past();
+    expect($forecastC['months'][0]['due'])->toBe(20_000)
+        ->and($forecastC['months'][0]['received'])->toBe(20_000)
+        ->and(collect($pastC['months'])->firstWhere('month', $currentMonth)['received'])->toBe(20_000);
 });
 
 it('BB-04 (Fund 4): omits unallocated credit notes from cancelled installments in Portal and PaymentPlanData', function () {

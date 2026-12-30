@@ -136,6 +136,7 @@ const RATE_CHIP: Record<string, ChipTone> = {
   invoiced: 'warn',
   partial: 'warn',
   paid: 'success',
+  credited: 'success',
   cancelled: 'neutral',
 }
 
