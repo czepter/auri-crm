@@ -40,6 +40,7 @@ use App\Payments\Support\InvoiceMergeData;
 use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Support\VatLines;
 use App\Reporting\Support\CashFlowForecast;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Staff\Screens\ReadStartOfDay;
@@ -3492,7 +3493,7 @@ it('ST-33a (R6-BUG-1a & R6-BUG-1b): keeps rate-proportional VAT on follow-up cre
     app(IssueCreditNote::class)($invA->fresh(), 9_800, 'Teil-Erstattung', $admin, refundAmount: 9_800);
     $free2NoteA = app(IssueCreditNote::class)($invA->fresh(), 8_000, 'Frei 2 0 EUR', $admin, itemIds: [(int) $freeItemsA[1]->id], refundAmount: 0);
 
-    $expected19 = \App\Quotes\Support\VatLines::fromGross(8_000, 1900);
+    $expected19 = VatLines::fromGross(8_000, 1900);
     expect($free2NoteA->tax_lines)->toHaveCount(1)
         ->and($free2NoteA->tax_lines[0]['rate'])->toBe(1900)
         ->and(abs($free2NoteA->tax_lines[0]['vat'] - $expected19['vat']))->toBeLessThanOrEqual(1);
@@ -3727,9 +3728,22 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
                 ->and($instCreditSum)->toBe((int) $note->amount)
                 ->and($instRefundSum)->toBe($note->effectiveRefundAmount());
 
-            // Sum(net + vat) === note->amount
+            // Per-note invariant: refund <= credit on every installment
+            foreach ($ledger['noteInstallmentRefunds'][$key] ?? [] as $instId => $r) {
+                expect($r)->toBeLessThanOrEqual($ledger['noteInstallmentCredits'][$key][$instId] ?? 0);
+            }
+
+            // Sum(net + vat) === note->amount and each rate line within +-1 cent of rate VAT
             if (is_array($note->tax_lines) && $note->tax_lines !== []) {
-                $taxSum = array_sum(array_map(fn (array $l) => (int) $l['net'] + (int) $l['vat'], $note->tax_lines));
+                $taxSum = 0;
+
+                foreach ($note->tax_lines as $line) {
+                    $lineGross = (int) $line['net'] + (int) $line['vat'];
+                    $taxSum += $lineGross;
+                    $expected = VatLines::fromGross($lineGross, (int) $line['rate']);
+                    expect(abs((int) $line['vat'] - $expected['vat']))->toBeLessThanOrEqual(1);
+                }
+
                 expect($taxSum)->toBe((int) $note->amount);
             }
 
@@ -3741,15 +3755,29 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
             }
         }
 
-        // Invariant: refund <= credit per installment (cumulatively)
+        // Cumulative invariant: refund <= credit per installment
         foreach ($cumInstRefunds as $instId => $r) {
             expect($r)->toBeLessThanOrEqual($cumInstCredits[$instId] ?? 0);
+        }
+
+        // Per-item remaining tax buckets must stay within +-1 cent of rate-proportional VAT
+        if (is_array($ledger['remainingItemTax'])) {
+            foreach ($ledger['remainingItemTax'] as $buckets) {
+                foreach ($buckets as $rate => $bucket) {
+                    $remGross = (int) $bucket['net'] + (int) $bucket['vat'];
+
+                    if ($remGross > 0) {
+                        $expected = VatLines::fromGross($remGross, (int) $rate);
+                        expect(abs((int) $bucket['vat'] - $expected['vat']))->toBeLessThanOrEqual(1);
+                    }
+                }
+            }
         }
 
         // Invariant: single-rate latest note VAT within +-1 cent of rate-proportional VAT
         if ($latestNote !== null && is_array($latestNote->tax_lines) && count($latestNote->tax_lines) === 1) {
             $line = $latestNote->tax_lines[0];
-            $expected = \App\Quotes\Support\VatLines::fromGross((int) $line['net'] + (int) $line['vat'], (int) $line['rate']);
+            $expected = VatLines::fromGross((int) $line['net'] + (int) $line['vat'], (int) $line['rate']);
             expect(abs((int) $line['vat'] - $expected['vat']))->toBeLessThanOrEqual(1);
         }
 
@@ -3760,13 +3788,15 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
 
     $configs = [
         // 1) Pure 19% combi, partial free payment, odd cents
-        ['quoteMixed' => false, 'rate1Gross' => 10_001, 'free' => [[8_404, 1900], [8_403, 1900]], 'freePaid' => 2_500, 'cashTranches' => [6_001, 6_500]],
+        ['quoteMixed' => false, 'rate1Gross' => 10_001, 'rate1Paid' => 10_001, 'free' => [[8_404, 1900], [8_403, 1900]], 'freePaid' => 2_500, 'cashTranches' => [6_001, 6_500]],
         // 2) Single-VAT quote + mixed-VAT free items (19% + 7%), partial free payment
-        ['quoteMixed' => false, 'rate1Gross' => 10_003, 'free' => [[9_346, 700], [8_404, 1900]], 'freePaid' => 4_001, 'cashTranches' => [9_803, 4_201]],
+        ['quoteMixed' => false, 'rate1Gross' => 10_003, 'rate1Paid' => 10_003, 'free' => [[9_346, 700], [8_404, 1900]], 'freePaid' => 4_001, 'cashTranches' => [9_803, 4_201]],
         // 3) Mixed-VAT quote (19% + 7% inside Rate 1!) + mixed-VAT free items, partial free payment
-        ['quoteMixed' => true, 'rate1Gross' => 10_000, 'free' => [[9_346, 700], [8_403, 1900]], 'freePaid' => 4_000, 'cashTranches' => [9_000, 5_000]],
+        ['quoteMixed' => true, 'rate1Gross' => 10_000, 'rate1Paid' => 10_000, 'free' => [[9_346, 700], [8_403, 1900]], 'freePaid' => 4_000, 'cashTranches' => [9_000, 5_000]],
         // 4) Mixed-VAT quote + 0 € paid on free items, single cash refund + partial free credits
-        ['quoteMixed' => true, 'rate1Gross' => 10_001, 'free' => [[9_345, 700], [8_406, 1900]], 'freePaid' => 0, 'cashTranches' => [6_000, 4_001]],
+        ['quoteMixed' => true, 'rate1Gross' => 10_001, 'rate1Paid' => 10_001, 'free' => [[9_345, 700], [8_406, 1900]], 'freePaid' => 0, 'cashTranches' => [6_000, 4_001]],
+        // 5) Partial-paid Rate 1 (mixed-VAT quote) + partial-paid mixed-VAT free items (SettlePaymentPlan + free credits)
+        ['quoteMixed' => true, 'rate1Gross' => 10_003, 'rate1Paid' => 6_001, 'free' => [[9_346, 700], [8_404, 1900]], 'freePaid' => 3_001, 'cashTranches' => [5_001, 4_001]],
     ];
 
     foreach ($configs as $cIdx => $cfg) {
@@ -3804,7 +3834,7 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
             }
 
             $inv = app(IssueInvoice::class)->positions($contact, $project, $positions, today()->addDays(10)->toDateString(), [], $admin)->fresh(['installments', 'items']);
-            app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), "G{$cIdx}-R1-".uniqid(), $admin);
+            app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), "G{$cIdx}-R1-".uniqid(), $admin, amount: $cfg['rate1Paid']);
             if ($cfg['freePaid'] > 0) {
                 $freeInst = $inv->installments->firstWhere('payment_plan_id', null);
                 app(MarkInstallmentPaid::class)($freeInst->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), "G{$cIdx}-FR-".uniqid(), $admin, amount: $cfg['freePaid']);
@@ -3814,11 +3844,12 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
             $f1 = (int) $freeItems[0]->id;
             $f2 = (int) $freeItems[1]->id;
 
-            $issueCash = function (int $amt, string $tok) use ($inv, $admin, $checkInvariants): void {
-                $note = app(IssueCreditNote::class)($inv->fresh(), $amt, 'Cash '.$tok, $admin, idempotencyKey: $tok, refundAmount: $amt);
+            $issueCash = function (int $amt, string $tok, ?int $explicitRefund = null) use ($inv, $admin, $checkInvariants): void {
+                $ref = $explicitRefund ?? $amt;
+                $note = app(IssueCreditNote::class)($inv->fresh(), $amt, 'Cash '.$tok, $admin, idempotencyKey: $tok, refundAmount: $ref);
                 $checkInvariants($inv, $note);
                 // Idempotent retry MUST return exact same note with unchanged balances
-                $replay = app(IssueCreditNote::class)($inv->fresh(), $amt, 'Cash '.$tok, $admin, idempotencyKey: $tok, refundAmount: $amt);
+                $replay = app(IssueCreditNote::class)($inv->fresh(), $amt, 'Cash '.$tok, $admin, idempotencyKey: $tok, refundAmount: $ref);
                 expect($replay->id)->toBe($note->id);
                 $checkInvariants($inv, $replay);
             };
@@ -3829,7 +3860,35 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
                 expect($replay->id)->toBe($note->id);
             };
 
-            if ($order === 'cash_first') {
+            if ($cfg['rate1Paid'] < $cfg['rate1Gross']) {
+                // Partial-paid rate: settle unpaid rate portion via SettlePaymentPlan first, then finish free + Einbehalt across orders
+                app(SettlePaymentPlan::class)($plan->fresh(), [$rates[0]->public_id => ['action' => 'credit', 'amount' => 2_501]], $admin);
+                $checkInvariants($inv);
+
+                $remCash = $inv->fresh(['installments', 'creditNotes'])->refundableAmount();
+                $tranche1 = (int) floor($remCash / 2);
+                $tranche2 = $remCash - $tranche1;
+
+                if ($order === 'cash_first') {
+                    $issueCash($tranche1, "tok-{$cIdx}-cf-1");
+                    $issueCash($tranche2, "tok-{$cIdx}-cf-2");
+                    $issueFree(3_501, [$f1], "tok-{$cIdx}-cf-3");
+                    $issueFree(null, [$f1], "tok-{$cIdx}-cf-4");
+                    $issueFree(null, [$f2], "tok-{$cIdx}-cf-5");
+                } elseif ($order === 'free_first') {
+                    $issueFree(3_501, [$f1], "tok-{$cIdx}-ff-1");
+                    $issueFree(3_000, [$f1, $f2], "tok-{$cIdx}-ff-2");
+                    $issueFree(null, [$f1, $f2], "tok-{$cIdx}-ff-3");
+                    $issueCash($tranche1, "tok-{$cIdx}-ff-4");
+                    $issueCash($tranche2, "tok-{$cIdx}-ff-5");
+                } else {
+                    $issueCash($tranche1, "tok-{$cIdx}-in-1");
+                    $issueFree(3_501, [$f1], "tok-{$cIdx}-in-2");
+                    $issueCash($tranche2, "tok-{$cIdx}-in-3");
+                    $issueFree(null, [$f1], "tok-{$cIdx}-in-4");
+                    $issueFree(null, [$f2], "tok-{$cIdx}-in-5");
+                }
+            } elseif ($order === 'cash_first') {
                 $issueCash($cfg['cashTranches'][0], "tok-{$cIdx}-cf-1");
                 $issueCash($cfg['cashTranches'][1], "tok-{$cIdx}-cf-2");
                 $issueFree(4_001, [$f1], "tok-{$cIdx}-cf-3");
@@ -3867,6 +3926,69 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
             foreach ($fullFinal->rates as $line) {
                 expect($byRate[(int) $line['rate']] ?? null)->toBe(['net' => (int) $line['net'], 'vat' => (int) $line['vat']]);
             }
+
+            // Invariant: nothing creditable left -> 422 (both unallocated and explicit)
+            expect(fn () => app(IssueCreditNote::class)($inv->fresh(), 1, 'Over', $admin, idempotencyKey: "over-u-{$cIdx}-{$order}"))
+                ->toThrow(ValidationException::class);
+            expect(fn () => app(IssueCreditNote::class)($inv->fresh(), 1, 'Over pos', $admin, idempotencyKey: "over-p-{$cIdx}-{$order}", itemIds: [$f1], refundAmount: 0))
+                ->toThrow(ValidationException::class);
         }
+    }
+
+    // Active-order single-VAT reclaim orders: unallocated cash refund + explicit position credits (must preserve per-note refund<=credit)
+    foreach (['unalloc_then_explicit', 'explicit_then_unalloc'] as $activeOrder) {
+        $contact = Contact::factory()->create(['name' => "Active {$activeOrder}", 'email' => "act.{$activeOrder}.".uniqid().'@example.test']);
+        $project = ClientCase::factory()->create(['portal_visible' => true]);
+        $project->attachContact($contact, CaseContactRole::Primary);
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => 'AN-ACT-'.uniqid(),
+            'status' => QuoteStatus::Draft,
+            'vat_mode' => 'standard',
+            'vat_rate' => 1900,
+        ]);
+        $quote->items()->create(['title' => 'Foto 19%', 'quantity' => 1, 'unit_price' => 16_808, 'vat_rate' => 1900, 'sort_order' => 0]);
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        $plan = app(CreatePaymentPlan::class)($project, 20_002, [today()->subDays(10)->toDateString(), today()->addDays(20)->toDateString()]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => 10_001]);
+        $rates[1]->update(['amount' => 10_001]);
+
+        $inv = app(IssueInvoice::class)->positions($contact, $project, [
+            ['title' => 'Rate 1', 'installment' => $rates[0]],
+            ['title' => 'Frei 1', 'quantity' => 1, 'unit_price' => 8_404, 'vat_rate' => 1900],
+            ['title' => 'Frei 2', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900],
+        ], today()->addDays(10)->toDateString(), [], $admin)->fresh(['installments', 'items']);
+
+        app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'ACT-R1-'.uniqid(), $admin);
+        $freeInst = $inv->installments->firstWhere('payment_plan_id', null);
+        app(MarkInstallmentPaid::class)($freeInst->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'ACT-FR-'.uniqid(), $admin);
+
+        $freeItems = $inv->items->whereNull('payment_installment_id')->sortBy('id')->values();
+        $f1 = (int) $freeItems[0]->id;
+
+        if ($activeOrder === 'unalloc_then_explicit') {
+            $n1 = app(IssueCreditNote::class)($inv->fresh(), 14_001, 'Teil', $admin, idempotencyKey: "act-{$activeOrder}-1");
+            $checkInvariants($inv, $n1);
+            $n2 = app(IssueCreditNote::class)($inv->fresh(), null, 'Frei 1', $admin, idempotencyKey: "act-{$activeOrder}-2", itemIds: [$f1]);
+            $checkInvariants($inv, $n2);
+        } else {
+            $n1 = app(IssueCreditNote::class)($inv->fresh(), null, 'Frei 1', $admin, idempotencyKey: "act-{$activeOrder}-1", itemIds: [$f1]);
+            $checkInvariants($inv, $n1);
+            $n2 = app(IssueCreditNote::class)($inv->fresh(), 14_001, 'Teil', $admin, idempotencyKey: "act-{$activeOrder}-2");
+            $checkInvariants($inv, $n2);
+        }
+
+        // Complete remaining amount, then verify 0 remaining and 422 on over-credit
+        $rem = $inv->fresh(['installments', 'creditNotes'])->refundableAmount();
+        $n3 = app(IssueCreditNote::class)($inv->fresh(), $rem, 'Rest', $admin, idempotencyKey: "act-{$activeOrder}-3");
+        $checkInvariants($inv, $n3);
+        expect($inv->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0)
+            ->and($inv->fresh(['installments', 'creditNotes'])->refundableAmount())->toBe(0);
+        expect(fn () => app(IssueCreditNote::class)($inv->fresh(), 1, 'Over', $admin, idempotencyKey: "act-{$activeOrder}-4"))
+            ->toThrow(ValidationException::class);
     }
 });

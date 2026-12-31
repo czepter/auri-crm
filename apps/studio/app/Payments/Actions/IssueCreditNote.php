@@ -557,6 +557,16 @@ class IssueCreditNote
                     $normalizedItemIds,
                 );
 
+                if ($isSettlementDeltaPart && count($normalizedItemIds) === 1) {
+                    $itemRemaining += InvoiceFigures::reclaimableUnallocatedForItems(
+                        $invoice,
+                        $existingCreditNotes,
+                        $normalizedItemIds,
+                        $pendingAttempts,
+                        $additionalPlannedItemIds,
+                    );
+                }
+
                 if ($amount > $itemRemaining) {
                     throw ValidationException::withMessages([
                         'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $itemRemaining) / 100]),
@@ -1637,6 +1647,15 @@ class IssueCreditNote
                         [],
                         $itemIds,
                     );
+
+                    if ($isSettlementDeltaPart && count($itemIds) === 1) {
+                        $itemRemaining += InvoiceFigures::reclaimableUnallocatedForItems(
+                            $locked,
+                            $existingCreditNotes,
+                            $itemIds,
+                            $otherPendingAttempts,
+                        );
+                    }
 
                     if ($amount > $itemRemaining) {
                         throw ValidationException::withMessages([
