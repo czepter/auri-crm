@@ -545,17 +545,14 @@ class IssueCreditNote
             }
         }
 
-        $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
-
-        if ($normalizedItemIds !== null) {
-            if (($isCancelledOrder && $effectiveRefundAmount === 0) || ($isSettlementDeltaPart && count($normalizedItemIds) === 1)) {
+        if ($normalizedItemIds !== null && $refundInstallment === null) {
+            if ($isCancelledOrder && $effectiveRefundAmount === 0) {
                 $itemRemaining = self::remainingGrossForItemGroup(
                     $invoice,
                     $existingCreditNotes,
                     $pendingAttempts,
                     $additionalPlannedItemIds,
                     $normalizedItemIds,
-                    includeReclaim: $isSettlementDeltaPart && count($normalizedItemIds) === 1,
                 );
 
                 if ($amount > $itemRemaining) {
@@ -577,6 +574,28 @@ class IssueCreditNote
                         'positions' => __('payments.creditNoteItemAlreadyCredited'),
                     ]);
                 }
+            }
+        }
+
+        if ($refundInstallment !== null) {
+            $cap = InvoiceFigures::installmentSettlementCap(
+                $invoice,
+                $refundInstallment,
+                $existingCreditNotes,
+                $pendingAttempts,
+                $additionalPlannedItemIds,
+            );
+
+            if ($effectiveRefundAmount > $cap['maxRefundDelta']) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $cap['maxRefundDelta']) / 100]),
+                ]);
+            }
+
+            if ($amount > $cap['maxCreditDelta']) {
+                throw ValidationException::withMessages([
+                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $cap['maxCreditDelta']) / 100]),
+                ]);
             }
         }
 
@@ -1014,14 +1033,12 @@ class IssueCreditNote
         Collection $pendingAttempts,
         array $additionalPlannedItemIds,
         array $itemIds,
-        bool $includeReclaim = false,
     ): int {
         $balances = InvoiceFigures::remainingItemBalances(
             $invoice,
             $existingCreditNotes,
             $pendingAttempts,
             $additionalPlannedItemIds,
-            $includeReclaim ? $itemIds : [],
         );
 
         $sum = 0;
@@ -1117,33 +1134,11 @@ class IssueCreditNote
         if ($isCancelledOrder
             && $creditNoteItemIds === null
             && $effectiveRefundAmount > 0
-            && $invoiceForCalc->openFreeUnpaidAmount() > 0) {
-            $allFreeIds = $invoiceForCalc->items
-                ->whereNull('payment_installment_id')
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->sort()
-                ->values()
-                ->all();
-            $unpaidFreeIds = self::filterItemsWithRemainingGross(
-                $invoiceForCalc,
-                $allFreeIds,
-                $existingCreditNotes,
-                $pendingAttempts,
-                $additionalPlannedItemIds,
-            );
+            && $amount === $effectiveRefundAmount) {
+            $paidBase = InvoiceFigures::paidBaseFromLedger($invoiceForCalc, $existingCreditNotes);
 
-            if ($unpaidFreeIds !== []) {
-                $paidBase = InvoiceFigures::paidBaseRemainderForCreditNote(
-                    $invoiceForCalc,
-                    $existingCreditNotes,
-                    $invoiceForCalc->openFreeUnpaidAmount(),
-                    $unpaidFreeIds,
-                );
-
-                if ($paidBase !== null && $amount <= $paidBase->gross) {
-                    return $paidBase->share($amount);
-                }
+            if ($paidBase !== null && $amount <= $paidBase->gross) {
+                return $paidBase->share($amount);
             }
         }
 
@@ -1312,32 +1307,17 @@ class IssueCreditNote
             return $alreadySettledRefund + $ownPending->effectiveRefundAmount();
         }
 
-        $alreadyCredited = (int) $invoice->creditNotes->sum('amount');
-        $alreadyRefunded = (int) $invoice->creditNotes->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
-        $reservedCredit = (int) $pendingAttempts->sum('amount');
-        $reservedRefund = (int) $pendingAttempts->sum(fn (CreditNoteRefundAttempt $pending) => $pending->effectiveRefundAmount());
-
         $invoiceFigures = InvoiceFigures::forInvoice($invoice);
-        $grossRemaining = max(0, $invoice->amount() - $alreadyCredited - $reservedCredit);
-        $cashRemaining = max(0, $invoice->paidAmount() - $alreadyRefunded - $reservedRefund);
-        $unpaid = $installment->remaining();
-        $rateRemainingRefund = max(0, (int) $installment->paid_amount - $alreadySettledRefund);
-
         $rateItem = $invoice->items->firstWhere('payment_installment_id', $installment->id);
         $rateItemIds = $rateItem !== null ? [(int) $rateItem->id] : null;
-        $itemCap = $rateItemIds !== null
-            ? InvoiceFigures::forItems($invoice, $rateItemIds)->gross
-            : (int) $installment->amount;
-
-        if ($settlementNotes->isNotEmpty() && $rateItemIds !== null) {
-            $alreadyOnItem = (int) $invoice->creditNotes
-                ->filter(fn (CreditNote $note) => $note->credited_item_ids === $rateItemIds)
-                ->sum('amount');
-            $itemCap = max(0, $itemCap - $alreadyOnItem);
-        }
-
-        $maxCreditForRate = min($grossRemaining, $itemCap);
-        $deltaRefund = min($rateRemainingRefund, $cashRemaining, max(0, $maxCreditForRate - $unpaid));
+        $cap = InvoiceFigures::installmentSettlementCap(
+            $invoice,
+            $installment,
+            $invoice->creditNotes,
+            $pendingAttempts,
+        );
+        $unpaid = $cap['unpaid'];
+        $deltaRefund = $cap['maxRefundDelta'];
 
         if ($deltaRefund <= 0) {
             return $alreadySettledRefund;
@@ -1649,17 +1629,14 @@ class IssueCreditNote
                 }
             }
 
-            $isSettlementDeltaPart = $settlementKey !== null && str_contains($settlementKey, ':part:');
-
-            if ($itemIds !== null) {
-                if (($isCancelledOrder && $effectiveRefundAmount === 0) || ($isSettlementDeltaPart && count($itemIds) === 1)) {
+            if ($itemIds !== null && $refundInstallment === null) {
+                if ($isCancelledOrder && $effectiveRefundAmount === 0) {
                     $itemRemaining = self::remainingGrossForItemGroup(
                         $locked,
                         $existingCreditNotes,
                         $otherPendingAttempts,
                         [],
                         $itemIds,
-                        includeReclaim: $isSettlementDeltaPart && count($itemIds) === 1,
                     );
 
                     if ($amount > $itemRemaining) {
@@ -1680,6 +1657,27 @@ class IssueCreditNote
                             'positions' => __('payments.creditNoteItemAlreadyCredited'),
                         ]);
                     }
+                }
+            }
+
+            if ($refundInstallment !== null) {
+                $cap = InvoiceFigures::installmentSettlementCap(
+                    $locked,
+                    $refundInstallment,
+                    $existingCreditNotes,
+                    $otherPendingAttempts,
+                );
+
+                if ($effectiveRefundAmount > $cap['maxRefundDelta']) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $cap['maxRefundDelta']) / 100]),
+                    ]);
+                }
+
+                if ($amount > $cap['maxCreditDelta']) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $cap['maxCreditDelta']) / 100]),
+                    ]);
                 }
             }
 

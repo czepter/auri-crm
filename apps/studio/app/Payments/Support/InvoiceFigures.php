@@ -458,9 +458,6 @@ final class InvoiceFigures
      * @param  Collection<int, CreditNote>|null  $creditNotes
      * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
      * @param  list<int>  $additionalPlannedItemIds
-     * @param  Collection<int, CreditNote>|null  $creditNotes
-     * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
-     * @param  list<int>  $additionalPlannedItemIds
      * @param  list<int>  $reclaimForItemIds
      * @return array{
      *     remainingItems: array<int, int>,
@@ -469,6 +466,7 @@ final class InvoiceFigures
      *     noteInstallmentCredits: array<string, array<int, int>>,
      *     noteInstallmentRefunds: array<string, array<int, int>>,
      *     remainingInstallmentPaid: array<int, int>,
+     *     remainingInstallmentGross: array<int, int>,
      * }
      */
     public static function allocateCreditLedger(
@@ -1225,6 +1223,7 @@ final class InvoiceFigures
             'noteInstallmentCredits' => $noteInstallmentCredits,
             'noteInstallmentRefunds' => $noteInstallmentRefunds,
             'remainingInstallmentPaid' => $remainingInstPaid,
+            'remainingInstallmentGross' => $remainingInstGross,
         ];
     }
 
@@ -1604,6 +1603,69 @@ final class InvoiceFigures
         }
 
         return self::figuresFromItemTaxBuckets($itemBuckets, $ids, $full);
+    }
+
+    /**
+     * Single server source of truth for the maximum credit and cash refund delta
+     * (cents) that SettlePaymentPlan / IssueCreditNote allow for $installment,
+     * derived directly from allocateCreditLedger().
+     *
+     * On single-VAT invoices, earlier unallocated credit notes may be reclaimed
+     * onto other live items of the same rate; on mixed-VAT invoices, reclaiming
+     * across rates would invalidate remainingItemTax so each rate stays bounded
+     * by its own remaining paid cash and gross from the ledger.
+     *
+     * @param  Collection<int, CreditNote>|null  $existingCreditNotes
+     * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
+     * @param  list<int>  $additionalPlannedItemIds
+     * @return array{maxRefundDelta: int, maxCreditDelta: int, unpaid: int}
+     */
+    public static function installmentSettlementCap(
+        Invoice $invoice,
+        PaymentInstallment $installment,
+        ?Collection $existingCreditNotes = null,
+        ?Collection $pendingAttempts = null,
+        array $additionalPlannedItemIds = [],
+    ): array {
+        $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan.case']);
+        $notes = $existingCreditNotes ?? $invoice->creditNotes;
+        $pending = $pendingAttempts ?? collect();
+
+        $full = self::forInvoice($invoice);
+        $rateItem = $invoice->items->firstWhere('payment_installment_id', $installment->id);
+        $rateItemIds = $rateItem !== null ? [(int) $rateItem->id] : null;
+        $allowReclaim = count($full->rates) <= 1 && $rateItemIds !== null;
+
+        $ledger = self::allocateCreditLedger(
+            $invoice,
+            $notes,
+            $pending,
+            $additionalPlannedItemIds,
+            $allowReclaim ? $rateItemIds : [],
+        );
+
+        $alreadyCredited = (int) $notes->sum('amount');
+        $alreadyRefunded = (int) $notes->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+        $reservedCredit = (int) $pending->sum('amount');
+        $reservedRefund = (int) $pending->sum(fn (CreditNoteRefundAttempt $attempt) => $attempt->effectiveRefundAmount());
+
+        $grossRemaining = max(0, $invoice->amount() - $alreadyCredited - $reservedCredit);
+        $cashRemaining = max(0, $invoice->paidAmount() - $alreadyRefunded - $reservedRefund);
+
+        $remainingGrossOnRate = $rateItemIds !== null
+            ? array_sum(array_map(fn (int $id) => $ledger['remainingItems'][$id] ?? 0, $rateItemIds))
+            : ($ledger['remainingInstallmentGross'][(int) $installment->id] ?? 0);
+        $remainingPaidOnRate = $ledger['remainingInstallmentPaid'][(int) $installment->id] ?? 0;
+
+        $unpaid = $installment->remaining();
+        $maxCreditDelta = min($grossRemaining, max(0, $remainingGrossOnRate));
+        $maxRefundDelta = min($remainingPaidOnRate, $cashRemaining, max(0, $maxCreditDelta - $unpaid));
+
+        return [
+            'maxRefundDelta' => max(0, $maxRefundDelta),
+            'maxCreditDelta' => max(0, $maxCreditDelta),
+            'unpaid' => $unpaid,
+        ];
     }
 
     /**
@@ -2497,98 +2559,87 @@ final class InvoiceFigures
     }
 
     /**
-     * Exact remaining tax base of paid amounts on a cancelled order while
-     * $unpaidFreeGross remains uncredited on $unpaidFreeItemIds: subtracts the
-     * unpaid free items' exact VAT share from the remaining invoice tax buckets
-     * so a scalar cash refund never steals VAT from unpaid free positions.
+     * Exact remaining tax base of paid amounts across all live installments on
+     * $invoice, derived directly from allocateCreditLedger() so unpaid plan
+     * rates (status = Open) and unpaid portions of partially-paid free
+     * installments are never included in a scalar cash refund's VAT split.
      *
      * @param  Collection<int, CreditNote>  $earlier
-     * @param  list<int>  $unpaidFreeItemIds
      */
-    public static function paidBaseRemainderForCreditNote(
-        Invoice $invoice,
-        Collection $earlier,
-        int $unpaidFreeGross,
-        array $unpaidFreeItemIds,
-    ): ?self {
-        if ($unpaidFreeGross <= 0 || $unpaidFreeItemIds === []) {
-            return null;
-        }
-
+    public static function paidBaseFromLedger(Invoice $invoice, Collection $earlier): ?self
+    {
         if ($earlier->contains(fn (CreditNote $note) => $note->isImported())) {
             return null;
         }
 
         $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
+
+        if ($invoice->items->isEmpty()) {
+            return null;
+        }
+
         $full = self::forInvoice($invoice);
-        $earlierTotal = (int) $earlier->sum('amount');
-        $openGross = $full->gross - $earlierTotal;
+        $ledger = self::allocateCreditLedger($invoice, $earlier);
+        $itemBuckets = $ledger['remainingItemTax'];
 
-        if ($openGross <= $unpaidFreeGross) {
+        if ($itemBuckets === null) {
             return null;
         }
 
-        $invoiceRemaining = $earlier->isEmpty()
-            ? $full
-            : self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $openGross, strict: count($full->rates) > 1);
-
-        if ($invoiceRemaining === null) {
-            return null;
-        }
-
-        $itemBuckets = $earlier->isEmpty()
-            ? null
-            : self::allocateCreditLedger($invoice, $earlier)['remainingItemTax'];
-        $freeRemaining = $itemBuckets !== null
-            ? self::figuresFromItemTaxBuckets($itemBuckets, $unpaidFreeItemIds, $full)
-            : self::forItems($invoice, $unpaidFreeItemIds);
-
-        if ($freeRemaining === null || $unpaidFreeGross > $freeRemaining->gross) {
-            return null;
-        }
-
-        $reservedFree = $freeRemaining->share($unpaidFreeGross);
-        $byRate = [];
-
-        foreach ($invoiceRemaining->rates as $line) {
-            $r = (int) $line['rate'];
-            $byRate[$r] = ['rate' => $r, 'net' => (int) $line['net'], 'vat' => (int) $line['vat']];
-        }
-
-        foreach ($reservedFree->rates as $line) {
-            $r = (int) $line['rate'];
-            $byRate[$r] ??= ['rate' => $r, 'net' => 0, 'vat' => 0];
-            $byRate[$r]['net'] -= (int) $line['net'];
-            $byRate[$r]['vat'] -= (int) $line['vat'];
-
-            if ($byRate[$r]['net'] < 0 || $byRate[$r]['vat'] < 0) {
-                return null;
-            }
-        }
-
-        $rates = collect($byRate)
-            ->filter(fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0)
-            ->sortByDesc('net')
+        $installments = $invoice->installments->sortBy('id')->values();
+        $liveInstallmentIds = $installments
+            ->filter(fn (PaymentInstallment $row) => $row->status !== PaymentInstallmentStatus::Cancelled)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
             ->values()
             ->all();
 
-        $net = array_sum(array_column($rates, 'net'));
-        $vat = array_sum(array_column($rates, 'vat'));
-        $expectedPaidGross = $invoiceRemaining->gross - $unpaidFreeGross;
-
-        if (($net + $vat) !== $expectedPaidGross || $rates === []) {
-            return null;
+        if ($liveInstallmentIds === []) {
+            $liveInstallmentIds = $installments->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
         }
 
-        return new self(
-            $expectedPaidGross,
-            $net,
-            $vat,
-            count($rates) === 1 ? $rates[0]['rate'] : $full->rate,
-            $full->smallBusiness ? $full->vatNote : null,
-            $rates,
-            $full->smallBusiness,
-        );
+        $freeInstallmentId = (int) ($installments->firstWhere('payment_plan_id', null)?->id
+            ?? $installments->first()?->id
+            ?? 0);
+        $itemsByInst = [];
+
+        foreach ($invoice->items->sortBy('id') as $item) {
+            $instId = (int) ($item->payment_installment_id ?? $freeInstallmentId);
+            $itemsByInst[$instId][] = (int) $item->id;
+        }
+
+        $paidBase = null;
+
+        foreach ($liveInstallmentIds as $instId) {
+            $remPaid = $ledger['remainingInstallmentPaid'][$instId] ?? 0;
+
+            if ($remPaid <= 0) {
+                continue;
+            }
+
+            $instItems = $itemsByInst[$instId] ?? [];
+
+            if ($instItems === []) {
+                continue;
+            }
+
+            $instFigures = self::figuresFromItemTaxBuckets($itemBuckets, $instItems, $full);
+
+            if ($instFigures === null || $instFigures->gross <= 0) {
+                continue;
+            }
+
+            $takePaid = min($remPaid, $instFigures->gross);
+            $instPaidFigures = $takePaid === $instFigures->gross
+                ? $instFigures
+                : $instFigures->share($takePaid);
+
+            $paidBase = $paidBase === null
+                ? $instPaidFigures
+                : self::addFigures($paidBase, $instPaidFigures);
+        }
+
+        return $paidBase;
     }
 
     /**
