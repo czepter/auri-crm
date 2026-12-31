@@ -1009,3 +1009,145 @@ it('3c-R11 (Invariant): single server allocation ledger conserves exact credit a
         ->and(PortalPaymentPlanData::forCase($project->fresh())->paidTotal)->toBe(0)
         ->and(RevenueReport::forWindow(now()->subMonth(), now()->addDay(), ProjectType::Wedding)['revenue'])->toBe(0);
 });
+
+it('3c-R12a (R4-5): derives rateCreditedAmount and deposits from allocateCreditLedger without phantom deposit', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    // R4-5: rateCreditedAmount() + deposits() on active combi (Rate 1 = 50_000, Anfahrt = 11_900):
+    // position credit on [Anfahrt] (11_900) + unallocated remainder credit (50_000) => rateCreditedAmount MUST be 50_000 (not 40_388), zero phantom deposit!
+    [$project5, $contact5] = bookedProjectWithQuote(84_034, ProjectType::Wedding);
+    $plan5 = app(CreatePaymentPlan::class)($project5, 100_000, [
+        today()->subDays(20)->toDateString(),
+        today()->addDays(20)->toDateString(),
+    ]);
+    $rates5 = $plan5->installments()->orderBy('sort_order')->get()->values();
+    $rates5[0]->update(['amount' => 50_000]);
+    $rates5[1]->update(['amount' => 50_000]);
+
+    $inv5 = app(IssueInvoice::class)->positions(
+        $contact5,
+        $project5,
+        [
+            ['title' => 'Anzahlung', 'installment' => $rates5[0]],
+            ['title' => 'Anfahrt', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rates5[0]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'R45-R1', $admin);
+    $freeInst5 = $inv5->installments->firstWhere('payment_plan_id', null);
+    app(MarkInstallmentPaid::class)($freeInst5->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'R45-FR', $admin);
+
+    $freeItem5 = $inv5->items->firstWhere('payment_installment_id', null);
+    app(IssueCreditNote::class)($inv5->fresh(), null, 'Anfahrt gutgeschrieben', $admin, itemIds: [(int) $freeItem5->id]);
+    app(IssueCreditNote::class)($inv5->fresh(), 50_000, 'Rest unzugeordnet', $admin);
+
+    $fresh5 = $inv5->fresh(['installments', 'items', 'creditNotes']);
+    expect($fresh5->creditedAmount())->toBe(61_900)
+        ->and(InvoiceFigures::rateCreditedAmount($fresh5))->toBe(50_000);
+
+    $final5 = app(IssueInvoice::class)($rates5[1]->fresh(), $admin);
+    expect(InvoiceFigures::deposits($final5->fresh(['installments.plan.case', 'items', 'creditNotes', 'case'])))->toHaveCount(0);
+});
+
+it('3c-R12b (R4-4): derives attributedCreditForItems and QuoteLines::billedGross from allocateCreditLedger remaining balances', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    // R4-4: attributedCreditForItems() + QuoteLines::billedGross() after 6_000 on [free1] + 7_000 on [free1, free2]
+    // Remaining on free1 in allocateCreditLedger = 2_000 (4_000/14_000 of 7_000 = 2_000), so billedGross MUST be 2_000 (not 500)!
+    [$project4, $contact4, $quote4] = bookedProjectWithQuote(8_403, ProjectType::Portrait);
+    $quoteItem4 = $quote4->items->sole();
+
+    $inv4 = app(IssueInvoice::class)->positions(
+        $contact4,
+        $project4,
+        [
+            ['title' => 'Leistung 1', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900, 'quote_item_id' => $quoteItem4->id],
+            ['title' => 'Leistung 2', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+    app(MarkInstallmentPaid::class)($inv4->installments->sole(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'R44-1', $admin);
+
+    $f1 = $inv4->items->firstWhere('quote_item_id', $quoteItem4->id);
+    $f2 = $inv4->items->firstWhere('quote_item_id', null);
+    CreditNote::create([
+        'invoice_id' => $inv4->id,
+        'number' => 'GS-R44-1',
+        'issued_at' => now()->subMinute(),
+        'amount' => 6_000,
+        'refund_amount' => 6_000,
+        'credited_item_ids' => [(int) $f1->id],
+        'reason' => 'Teil free1',
+    ]);
+    CreditNote::create([
+        'invoice_id' => $inv4->id,
+        'number' => 'GS-R44-2',
+        'issued_at' => now(),
+        'amount' => 7_000,
+        'refund_amount' => 7_000,
+        'credited_item_ids' => [(int) $f1->id, (int) $f2->id],
+        'reason' => 'Gruppe [free1, free2]',
+    ]);
+
+    $fresh4 = $inv4->fresh(['items', 'installments', 'creditNotes']);
+    $ledger4 = InvoiceFigures::allocateCreditLedger($fresh4);
+    expect($ledger4['remainingItems'][(int) $f1->id])->toBe(2_000)
+        ->and(InvoiceFigures::attributedCreditForItems($fresh4, collect([$f1]), 10_000))->toBe(8_000)
+        ->and(QuoteLines::billedGross($quote4->fresh('items')))->toBe(2_000);
+});
+
+it('3c-R12c (R4-2): derives creditNotesForInstallment from allocateCreditLedger so plan Einbehalt notes stay off unrelated free positions', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    // R4-2: creditNotesForInstallment() MUST NOT attach a [r1, r2]-bound plan Einbehalt credit note to the unrelated free position
+    [$project2, $contact2] = bookedProjectWithQuote(42_017, ProjectType::Wedding);
+    $shoot2 = Shoot::factory()->for($project2, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $project2->shoots()->where('id', '!=', $shoot2->id)->delete();
+
+    $plan2 = app(CreatePaymentPlan::class)($project2, 100_000, [
+        today()->subDays(20)->toDateString(),
+        today()->addDays(10)->toDateString(),
+        today()->addDays(30)->toDateString(),
+    ]);
+    $rates2 = $plan2->installments()->orderBy('sort_order')->get()->values();
+    $rates2[0]->update(['amount' => 50_000]);
+    $rates2[1]->update(['amount' => 30_000]);
+    $rates2[2]->update(['amount' => 20_000]);
+
+    $inv2 = app(IssueInvoice::class)->positions(
+        $contact2,
+        $project2,
+        [
+            ['title' => 'Anzahlung 19%', 'installment' => $rates2[0], 'vat_rate' => 1900],
+            ['title' => 'Rest 7%', 'installment' => $rates2[1], 'vat_rate' => 700],
+            ['title' => 'Anfahrt 19%', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rates2[0]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'R42-R1', $admin, amount: 20_000);
+    app(MarkInstallmentPaid::class)($rates2[1]->fresh(), SettledVia::Transfer, today()->subDays(10)->toDateString(), 'R42-R2', $admin);
+
+    app(SettlePaymentPlan::class)($plan2->fresh(), [
+        $rates2[0]->public_id => ['action' => 'credit', 'amount' => 12_000],
+        $rates2[1]->public_id => ['action' => 'keep'],
+    ], $admin);
+
+    $einbehaltNote = app(IssueCreditNote::class)($inv2->fresh(), 20_000, 'Teil-Einbehalt', $admin, refundAmount: 20_000);
+    $freeInst2 = $inv2->fresh('installments')->installments->firstWhere('payment_plan_id', null);
+
+    $freeNotes = InvoiceFigures::creditNotesForInstallment($freeInst2->fresh(['invoice.creditNotes', 'invoice.items', 'invoice.installments']));
+    $rate1Notes = InvoiceFigures::creditNotesForInstallment($rates2[0]->fresh(['invoice.creditNotes', 'invoice.items', 'invoice.installments']));
+    $rate2Notes = InvoiceFigures::creditNotesForInstallment($rates2[1]->fresh(['invoice.creditNotes', 'invoice.items', 'invoice.installments']));
+
+    expect($freeNotes)->toBe([])
+        ->and(collect($rate1Notes)->pluck('number')->all())->toContain($einbehaltNote->number)
+        ->and(collect($rate2Notes)->pluck('number')->all())->toContain($einbehaltNote->number);
+});

@@ -3143,3 +3143,117 @@ it('ST-30 (Fund 5): server state endpoint computes live CreditNote builder amoun
             'positions' => [],
         ]);
 });
+
+it('ST-31 (R4-1): preserves cent-exact per-item VAT buckets across all credit orders and odd cent amounts without 1-cent skew', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    $buildCancelledCombi = function (int $rate1Gross, int $free1Net, int $free2Net, int $free1Rate = 1900, int $free2Rate = 700) use ($admin) {
+        $contact = Contact::factory()->create(['name' => 'R41 Kunde', 'email' => 'r41.'.uniqid().'@example.test']);
+        $project = ClientCase::factory()->create(['portal_visible' => true]);
+        $project->attachContact($contact, CaseContactRole::Primary);
+        $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+        $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => 'AN-R41-'.uniqid(),
+            'status' => QuoteStatus::Draft,
+            'vat_mode' => 'standard',
+            'vat_rate' => 1900,
+        ]);
+        $quote->items()->create(['title' => 'Fotografie', 'quantity' => 1, 'unit_price' => 16_808, 'vat_rate' => 1900, 'sort_order' => 0]);
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        $plan = app(CreatePaymentPlan::class)($project, $rate1Gross + 10_000, [
+            today()->subDays(10)->toDateString(),
+            today()->addDays(20)->toDateString(),
+        ]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => $rate1Gross]);
+        $rates[1]->update(['amount' => 10_000]);
+
+        $inv = app(IssueInvoice::class)->positions(
+            $contact,
+            $project,
+            [
+                ['title' => 'Rate 1 19%', 'installment' => $rates[0], 'vat_rate' => 1900],
+                ['title' => 'Frei 1', 'quantity' => 1, 'unit_price' => $free1Net, 'vat_rate' => $free1Rate],
+                ['title' => 'Frei 2', 'quantity' => 1, 'unit_price' => $free2Net, 'vat_rate' => $free2Rate],
+            ],
+            today()->addDays(10)->toDateString(),
+            [],
+            $admin,
+        )->fresh(['installments', 'items']);
+
+        app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'R41-'.uniqid(), $admin);
+
+        $freeItems = $inv->items->whereNull('payment_installment_id')->sortBy('id')->values();
+
+        return [$inv->fresh(['installments', 'items', 'creditNotes']), $freeItems[0], $freeItems[1]];
+    };
+
+    $assertExactTaxConservation = function (Invoice $invoice): void {
+        $fresh = $invoice->fresh(['installments', 'items', 'creditNotes']);
+        $full = InvoiceFigures::forInvoice($fresh);
+        $byRate = [];
+        foreach ($fresh->creditNotes as $note) {
+            foreach ($note->tax_lines as $line) {
+                $r = (int) $line['rate'];
+                $byRate[$r] ??= ['net' => 0, 'vat' => 0];
+                $byRate[$r]['net'] += (int) $line['net'];
+                $byRate[$r]['vat'] += (int) $line['vat'];
+            }
+        }
+        expect($fresh->openAmount())->toBe(0)
+            ->and($fresh->refundableAmount())->toBe(0)
+            ->and($fresh->creditedAmount())->toBe($full->gross);
+        foreach ($full->rates as $line) {
+            expect($byRate[(int) $line['rate']] ?? null)->toBe(['net' => (int) $line['net'], 'vat' => (int) $line['vat']]);
+        }
+    };
+
+    // Exact R4-1 repro + multiple odd-cent / 50-50 tie combinations across 4 different step orders
+    $scenarios = [
+        // Exact R4-1: Rate 1 = 10_001 @ 19%, Frei 1 = 10_001 @ 19% (net 8_404), Frei 2 = 10_000 @ 7% (net 9_346), group 10_000
+        ['rate1' => 10_001, 'free1Net' => 8_404, 'free2Net' => 9_346, 'groupAmount' => 10_000],
+        // Odd cents: Rate 1 = 10_003 @ 19%, Frei 1 = 10_003 @ 19% (net 8_406), Frei 2 = 9_999 @ 7% (net 9_345), group 11_111
+        ['rate1' => 10_003, 'free1Net' => 8_406, 'free2Net' => 9_345, 'groupAmount' => 11_111],
+        // 50/50 tie: Rate 1 = 10_000 @ 19%, Frei 1 = 10_000 @ 19% (net 8_403), Frei 2 = 10_000 @ 7% (net 9_346), group 10_001
+        ['rate1' => 10_000, 'free1Net' => 8_403, 'free2Net' => 9_346, 'groupAmount' => 10_001],
+    ];
+
+    foreach ($scenarios as $cfg) {
+        // Order 1 (R4-1): group -> free1 -> rate1 -> free2
+        [$inv1, $f1a, $f2a] = $buildCancelledCombi($cfg['rate1'], $cfg['free1Net'], $cfg['free2Net']);
+        app(IssueCreditNote::class)($inv1->fresh(), $cfg['groupAmount'], 'Gruppe 0 EUR', $admin, refundAmount: 0);
+        app(IssueCreditNote::class)($inv1->fresh(), null, 'Rest Frei 1', $admin, itemIds: [(int) $f1a->id], refundAmount: 0);
+        app(IssueCreditNote::class)($inv1->fresh(), $cfg['rate1'], 'Erstattung Rate 1', $admin, refundAmount: $cfg['rate1']);
+        app(IssueCreditNote::class)($inv1->fresh(), null, 'Rest Frei 2', $admin, itemIds: [(int) $f2a->id], refundAmount: 0);
+        $assertExactTaxConservation($inv1);
+
+        // Order 2: group -> rate1 -> free1 -> free2
+        [$inv2, $f1b, $f2b] = $buildCancelledCombi($cfg['rate1'], $cfg['free1Net'], $cfg['free2Net']);
+        app(IssueCreditNote::class)($inv2->fresh(), $cfg['groupAmount'], 'Gruppe 0 EUR', $admin, refundAmount: 0);
+        app(IssueCreditNote::class)($inv2->fresh(), $cfg['rate1'], 'Erstattung Rate 1', $admin, refundAmount: $cfg['rate1']);
+        app(IssueCreditNote::class)($inv2->fresh(), null, 'Rest Frei 1', $admin, itemIds: [(int) $f1b->id], refundAmount: 0);
+        app(IssueCreditNote::class)($inv2->fresh(), null, 'Rest Frei 2', $admin, itemIds: [(int) $f2b->id], refundAmount: 0);
+        $assertExactTaxConservation($inv2);
+
+        // Order 3: rate1 -> group -> free1 -> free2
+        [$inv3, $f1c, $f2c] = $buildCancelledCombi($cfg['rate1'], $cfg['free1Net'], $cfg['free2Net']);
+        app(IssueCreditNote::class)($inv3->fresh(), $cfg['rate1'], 'Erstattung Rate 1', $admin, refundAmount: $cfg['rate1']);
+        app(IssueCreditNote::class)($inv3->fresh(), $cfg['groupAmount'], 'Gruppe 0 EUR', $admin, refundAmount: 0);
+        app(IssueCreditNote::class)($inv3->fresh(), null, 'Rest Frei 1', $admin, itemIds: [(int) $f1c->id], refundAmount: 0);
+        app(IssueCreditNote::class)($inv3->fresh(), null, 'Rest Frei 2', $admin, itemIds: [(int) $f2c->id], refundAmount: 0);
+        $assertExactTaxConservation($inv3);
+
+        // Order 4: group -> free2 -> rate1 -> free1
+        [$inv4, $f1d, $f2d] = $buildCancelledCombi($cfg['rate1'], $cfg['free1Net'], $cfg['free2Net']);
+        app(IssueCreditNote::class)($inv4->fresh(), $cfg['groupAmount'], 'Gruppe 0 EUR', $admin, refundAmount: 0);
+        app(IssueCreditNote::class)($inv4->fresh(), null, 'Rest Frei 2', $admin, itemIds: [(int) $f2d->id], refundAmount: 0);
+        app(IssueCreditNote::class)($inv4->fresh(), $cfg['rate1'], 'Erstattung Rate 1', $admin, refundAmount: $cfg['rate1']);
+        app(IssueCreditNote::class)($inv4->fresh(), null, 'Rest Frei 1', $admin, itemIds: [(int) $f1d->id], refundAmount: 0);
+        $assertExactTaxConservation($inv4);
+    }
+});
