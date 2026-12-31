@@ -3257,3 +3257,189 @@ it('ST-31 (R4-1): preserves cent-exact per-item VAT buckets across all credit or
         $assertExactTaxConservation($inv4);
     }
 });
+
+it('ST-32 (R5-1A, R5-1A-reverse, Fund 3 & order sum invariant): single chronological ledger handles partially-paid mixed-VAT free items across every order and amount: null', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+
+    $buildPartialFreeMixedCombi = function () use ($admin) {
+        $contact = Contact::factory()->create(['name' => 'R5 Kunde', 'email' => 'r5.'.uniqid().'@example.test']);
+        $project = ClientCase::factory()->create(['portal_visible' => true]);
+        $project->attachContact($contact, CaseContactRole::Primary);
+        $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+        $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+        $quote = Quote::factory()->for($project, 'case')->create([
+            'number' => 'AN-R5-'.uniqid(),
+            'status' => QuoteStatus::Draft,
+            'vat_mode' => 'standard',
+            'vat_rate' => 1900,
+        ]);
+        $quote->items()->create(['title' => 'Fotografie', 'quantity' => 1, 'unit_price' => 16_807, 'vat_rate' => 1900, 'sort_order' => 0]);
+        $quote->recalculateTotal();
+        $quote->refresh()->snapshotVat();
+        $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+        $plan = app(CreatePaymentPlan::class)($project, 20_000, [
+            today()->subDays(10)->toDateString(),
+            today()->addDays(20)->toDateString(),
+        ]);
+        $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+        $rates[0]->update(['amount' => 10_000]);
+        $rates[1]->update(['amount' => 10_000]);
+
+        $inv = app(IssueInvoice::class)->positions(
+            $contact,
+            $project,
+            [
+                ['title' => 'Rate 1 19%', 'installment' => $rates[0], 'vat_rate' => 1900],
+                ['title' => 'Frei 1 7%', 'quantity' => 1, 'unit_price' => 9_346, 'vat_rate' => 700],
+                ['title' => 'Frei 2 19%', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900],
+            ],
+            today()->addDays(10)->toDateString(),
+            [],
+            $admin,
+        )->fresh(['installments', 'items']);
+
+        app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'R5-R1-'.uniqid(), $admin);
+        $freeInst = $inv->installments->firstWhere('payment_plan_id', null);
+        app(MarkInstallmentPaid::class)($freeInst->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'R5-FR-'.uniqid(), $admin, amount: 4_000);
+
+        $freeItems = $inv->items->whereNull('payment_installment_id')->sortBy('id')->values();
+
+        return [$project->fresh(), $plan->fresh(), $inv->fresh(['installments', 'items', 'creditNotes']), $freeItems[0], $freeItems[1]];
+    };
+
+    $assertLedgerAndTaxInvariant = function (Invoice $invoice, bool $expectClosed = true): void {
+        $fresh = $invoice->fresh(['installments.plan', 'items', 'creditNotes']);
+        $full = InvoiceFigures::forInvoice($fresh);
+        $ledger = InvoiceFigures::allocateCreditLedger($fresh);
+
+        foreach ($fresh->creditNotes as $note) {
+            $key = 'id:'.$note->id;
+            expect(array_sum($ledger['noteItemCredits'][$key] ?? []))->toBe((int) $note->amount)
+                ->and(array_sum($ledger['noteInstallmentCredits'][$key] ?? []))->toBe((int) $note->amount)
+                ->and(array_sum($ledger['noteInstallmentRefunds'][$key] ?? []))->toBe($note->effectiveRefundAmount());
+        }
+
+        expect(array_sum($ledger['remainingItems']))->toBe($full->gross - $fresh->creditedAmount())
+            ->and(array_sum($ledger['remainingInstallmentPaid']))->toBe($fresh->paidAmount() - $fresh->refundedAmount());
+
+        if ($expectClosed) {
+            $byRate = [];
+            foreach ($fresh->creditNotes as $note) {
+                foreach ($note->tax_lines as $line) {
+                    $r = (int) $line['rate'];
+                    $byRate[$r] ??= ['net' => 0, 'vat' => 0];
+                    $byRate[$r]['net'] += (int) $line['net'];
+                    $byRate[$r]['vat'] += (int) $line['vat'];
+                }
+            }
+            expect($fresh->openAmount())->toBe(0)
+                ->and($fresh->refundableAmount())->toBe(0)
+                ->and($fresh->creditedAmount())->toBe($full->gross);
+            foreach ($full->rates as $line) {
+                expect($byRate[(int) $line['rate']] ?? null)->toBe(['net' => (int) $line['net'], 'vat' => (int) $line['vat']]);
+            }
+        }
+    };
+
+    // 1) R5-1A: Cash 14_000 -> 4_001 [Frei 1] -> 3_999 [Frei 1] -> 8_000 [Frei 2]
+    [, , $invA, $f1A, $f2A] = $buildPartialFreeMixedCombi();
+    app(IssueCreditNote::class)($invA->fresh(), 14_000, 'Cash Erstattung', $admin, refundAmount: 14_000);
+    $assertLedgerAndTaxInvariant($invA, false);
+    app(IssueCreditNote::class)($invA->fresh(), 4_001, 'Teil 1 Frei 1', $admin, itemIds: [(int) $f1A->id], refundAmount: 0);
+    $assertLedgerAndTaxInvariant($invA, false);
+    $restF1A = app(IssueCreditNote::class)($invA->fresh(), 3_999, 'Rest Frei 1', $admin, itemIds: [(int) $f1A->id], refundAmount: 0);
+    expect($restF1A->tax_lines)->toBe([['rate' => 700, 'net' => 3_738, 'vat' => 261]]);
+    app(IssueCreditNote::class)($invA->fresh(), 8_000, 'Rest Frei 2', $admin, itemIds: [(int) $f2A->id], refundAmount: 0);
+    $assertLedgerAndTaxInvariant($invA);
+
+    // 2) R5-1A-reverse: 4_001 [Frei 1] -> 3_999 [Frei 1] -> 8_000 [Frei 2] -> Cash 14_000
+    [, , $invRev, $f1R, $f2R] = $buildPartialFreeMixedCombi();
+    app(IssueCreditNote::class)($invRev->fresh(), 4_001, 'Teil 1 Frei 1', $admin, itemIds: [(int) $f1R->id], refundAmount: 0);
+    app(IssueCreditNote::class)($invRev->fresh(), 3_999, 'Rest Frei 1', $admin, itemIds: [(int) $f1R->id], refundAmount: 0);
+    app(IssueCreditNote::class)($invRev->fresh(), 8_000, 'Rest Frei 2', $admin, itemIds: [(int) $f2R->id], refundAmount: 0);
+    app(IssueCreditNote::class)($invRev->fresh(), 14_000, 'Cash Erstattung', $admin, refundAmount: 14_000);
+    $assertLedgerAndTaxInvariant($invRev);
+
+    // 3) Interleaved order: 4_001 [Frei 1] -> Cash 14_000 -> amount: null [Frei 1] -> amount: null [Frei 2]
+    [, , $invMix1, $f1M1, $f2M1] = $buildPartialFreeMixedCombi();
+    app(IssueCreditNote::class)($invMix1->fresh(), 4_001, 'Teil 1 Frei 1', $admin, itemIds: [(int) $f1M1->id], refundAmount: 0);
+    app(IssueCreditNote::class)($invMix1->fresh(), 14_000, 'Cash Erstattung', $admin, refundAmount: 14_000);
+    $assertLedgerAndTaxInvariant($invMix1, false);
+    app(IssueCreditNote::class)($invMix1->fresh(), null, 'Rest Frei 1', $admin, itemIds: [(int) $f1M1->id], refundAmount: 0);
+    app(IssueCreditNote::class)($invMix1->fresh(), null, 'Rest Frei 2', $admin, itemIds: [(int) $f2M1->id], refundAmount: 0);
+    $assertLedgerAndTaxInvariant($invMix1);
+
+    // 4) Interleaved split cash: Cash 7_000 -> 4_001 [Frei 1] -> Cash 7_000 -> amount: null [Frei 1] -> amount: null [Frei 2]
+    [, , $invMix2, $f1M2, $f2M2] = $buildPartialFreeMixedCombi();
+    app(IssueCreditNote::class)($invMix2->fresh(), 7_000, 'Cash Teil 1', $admin, refundAmount: 7_000);
+    app(IssueCreditNote::class)($invMix2->fresh(), 4_001, 'Teil 1 Frei 1', $admin, itemIds: [(int) $f1M2->id], refundAmount: 0);
+    app(IssueCreditNote::class)($invMix2->fresh(), 7_000, 'Cash Teil 2', $admin, refundAmount: 7_000);
+    $assertLedgerAndTaxInvariant($invMix2, false);
+    app(IssueCreditNote::class)($invMix2->fresh(), null, 'Rest Frei 1', $admin, itemIds: [(int) $f1M2->id], refundAmount: 0);
+    app(IssueCreditNote::class)($invMix2->fresh(), null, 'Rest Frei 2', $admin, itemIds: [(int) $f2M2->id], refundAmount: 0);
+    $assertLedgerAndTaxInvariant($invMix2);
+});
+
+it('ST-32b (Fund 3): single-position selection with amount: null after unallocated cash refund derives remaining balance from chronological ledger', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $contact = Contact::factory()->create(['name' => 'R5F3 Kunde', 'email' => 'r5f3.'.uniqid().'@example.test']);
+    $project = ClientCase::factory()->create(['portal_visible' => true]);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+    $quote = Quote::factory()->for($project, 'case')->create([
+        'number' => 'AN-R5F3-'.uniqid(),
+        'status' => QuoteStatus::Draft,
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $quote->items()->create(['title' => 'Fotografie', 'quantity' => 1, 'unit_price' => 16_807, 'vat_rate' => 1900, 'sort_order' => 0]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+
+    $plan = app(CreatePaymentPlan::class)($project, 20_000, [
+        today()->subDays(10)->toDateString(),
+        today()->addDays(20)->toDateString(),
+    ]);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+    $rates[0]->update(['amount' => 10_000]);
+    $rates[1]->update(['amount' => 10_000]);
+
+    $inv = app(IssueInvoice::class)->positions(
+        $contact,
+        $project,
+        [
+            ['title' => 'Rate 1 19%', 'installment' => $rates[0], 'vat_rate' => 1900],
+            ['title' => 'Frei 1 7%', 'quantity' => 1, 'unit_price' => 9_346, 'vat_rate' => 700],
+            ['title' => 'Frei 2 19%', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'R5F3-R1', $admin);
+    $freeInst = $inv->installments->firstWhere('payment_plan_id', null);
+    app(MarkInstallmentPaid::class)($freeInst->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'R5F3-FR', $admin, amount: 4_000);
+
+    $freeItems = $inv->items->whereNull('payment_installment_id')->sortBy('id')->values();
+    $f1 = $freeItems[0];
+    $f2 = $freeItems[1];
+
+    app(IssueCreditNote::class)($inv->fresh(), 14_000, 'Cash Erstattung', $admin, refundAmount: 14_000);
+
+    $remaining = InvoiceFigures::remainingItemBalances($inv->fresh(['items', 'installments', 'creditNotes']), $inv->fresh('creditNotes')->creditNotes);
+    expect($remaining[(int) $f1->id])->toBe(8_000)
+        ->and($remaining[(int) $f2->id])->toBe(8_000);
+
+    $nullF1 = app(IssueCreditNote::class)($inv->fresh(), null, 'Rest Frei 1 auto', $admin, itemIds: [(int) $f1->id], refundAmount: 0);
+    $nullF2 = app(IssueCreditNote::class)($inv->fresh(), null, 'Rest Frei 2 auto', $admin, itemIds: [(int) $f2->id], refundAmount: 0);
+
+    expect($nullF1->amount)->toBe(8_000)
+        ->and($nullF2->amount)->toBe(8_000)
+        ->and($inv->fresh(['installments', 'items', 'creditNotes'])->openAmount())->toBe(0);
+});

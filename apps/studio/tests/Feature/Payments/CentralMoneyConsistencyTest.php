@@ -1151,3 +1151,79 @@ it('3c-R12c (R4-2): derives creditNotesForInstallment from allocateCreditLedger 
         ->and(collect($rate1Notes)->pluck('number')->all())->toContain($einbehaltNote->number)
         ->and(collect($rate2Notes)->pluck('number')->all())->toContain($einbehaltNote->number);
 });
+
+it('3c-R13 (R5-1C): attributedCreditForItems and QuoteLines::billedGross follow chronological tax-line allocation on partially-paid mixed-VAT free items', function () {
+    $admin = User::factory()->create(['role' => StaffRole::Admin]);
+    $contact = Contact::factory()->create(['name' => 'R51C Kunde', 'email' => 'r51c.'.uniqid().'@example.test']);
+    $project = ClientCase::factory()->create(['type' => ProjectType::Wedding, 'portal_visible' => true]);
+    markBooked($project, ['booked_at' => now()->subDays(5)]);
+    $project->attachContact($contact, CaseContactRole::Primary);
+    $shoot = Shoot::factory()->for($project, 'case')->create(['is_primary' => true, 'cancelled_at' => now()]);
+    $project->shoots()->where('id', '!=', $shoot->id)->delete();
+
+    $quote = Quote::factory()->for($project, 'case')->create([
+        'number' => 'AN-R51C-'.uniqid(),
+        'status' => QuoteStatus::Draft,
+        'vat_mode' => 'standard',
+        'vat_rate' => 1900,
+    ]);
+    $albumQuoteItem = $quote->items()->create([
+        'title' => 'Album 7%',
+        'quantity' => 1,
+        'unit_price' => 9_346,
+        'vat_rate' => 700,
+        'sort_order' => 0,
+    ]);
+    $printQuoteItem = $quote->items()->create([
+        'title' => 'Print 19%',
+        'quantity' => 1,
+        'unit_price' => 8_403,
+        'vat_rate' => 1900,
+        'sort_order' => 1,
+    ]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()->subDays(5)])->save();
+
+    $plan = app(CreatePaymentPlan::class)($project, 20_000, [
+        today()->subDays(10)->toDateString(),
+        today()->addDays(20)->toDateString(),
+    ]);
+    $rates = $plan->installments()->orderBy('sort_order')->get()->values();
+    $rates[0]->update(['amount' => 10_000]);
+    $rates[1]->update(['amount' => 10_000]);
+
+    $inv = app(IssueInvoice::class)->positions(
+        $contact,
+        $project,
+        [
+            ['title' => 'Rate 1 19%', 'installment' => $rates[0], 'vat_rate' => 1900],
+            ['title' => 'Album 7%', 'quantity' => 1, 'unit_price' => 9_346, 'vat_rate' => 700, 'quote_item_id' => $albumQuoteItem->id],
+            ['title' => 'Print 19%', 'quantity' => 1, 'unit_price' => 8_403, 'vat_rate' => 1900, 'quote_item_id' => $printQuoteItem->id],
+        ],
+        today()->addDays(10)->toDateString(),
+        [],
+        $admin,
+    )->fresh(['installments', 'items']);
+
+    app(MarkInstallmentPaid::class)($rates[0]->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'R51C-R1', $admin);
+    $freeInst = $inv->installments->firstWhere('payment_plan_id', null);
+    app(MarkInstallmentPaid::class)($freeInst->fresh(), SettledVia::Transfer, today()->subDays(5)->toDateString(), 'R51C-FR', $admin, amount: 4_000);
+
+    $albumItem = $inv->items->firstWhere('quote_item_id', $albumQuoteItem->id);
+    $printItem = $inv->items->firstWhere('quote_item_id', $printQuoteItem->id);
+
+    // Note 1: 14_000 Cash refund -> 12_000 @ 19% (10_000 Rate 1 + 2_000 Print) + 2_000 @ 7% (Album)
+    app(IssueCreditNote::class)($inv->fresh(), 14_000, 'Cash Erstattung', $admin, refundAmount: 14_000);
+    // Note 2: 8_000 explicit 0 € credit on [Album 7%] -> 100% of Album credited (10_000), Print has 2_000 credited (8_000 open)
+    app(IssueCreditNote::class)($inv->fresh(), 8_000, 'Rest Album', $admin, itemIds: [(int) $albumItem->id], refundAmount: 0);
+
+    $fresh = $inv->fresh(['items', 'installments', 'creditNotes']);
+    $ledger = InvoiceFigures::allocateCreditLedger($fresh);
+
+    expect($ledger['remainingItems'][(int) $albumItem->id])->toBe(0)
+        ->and($ledger['remainingItems'][(int) $printItem->id])->toBe(8_000)
+        ->and(InvoiceFigures::attributedCreditForItems($fresh, collect([$albumItem]), 10_000))->toBe(10_000)
+        ->and(InvoiceFigures::attributedCreditForItems($fresh, collect([$printItem]), 10_000))->toBe(2_000)
+        ->and(QuoteLines::billedGross($quote->fresh('items')))->toBe(8_000);
+});
