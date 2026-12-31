@@ -458,6 +458,10 @@ final class InvoiceFigures
      * @param  Collection<int, CreditNote>|null  $creditNotes
      * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
      * @param  list<int>  $additionalPlannedItemIds
+     * @param  Collection<int, CreditNote>|null  $creditNotes
+     * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
+     * @param  list<int>  $additionalPlannedItemIds
+     * @param  list<int>  $reclaimForItemIds
      * @return array{
      *     remainingItems: array<int, int>,
      *     remainingItemTax: array<int, array<int, array{net: int, vat: int}>>|null,
@@ -472,6 +476,7 @@ final class InvoiceFigures
         ?Collection $creditNotes = null,
         ?Collection $pendingAttempts = null,
         array $additionalPlannedItemIds = [],
+        array $reclaimForItemIds = [],
     ): array {
         $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
 
@@ -1191,6 +1196,28 @@ final class InvoiceFigures
             }
         }
 
+        if ($hasItems && $reclaimForItemIds !== [] && $unallocatedKeys !== []) {
+            $reclaimTargetItems = array_values(array_intersect(
+                array_unique(array_map('intval', $reclaimForItemIds)),
+                array_keys($remainingItems),
+            ));
+            $reclaimTargetInsts = array_values(array_unique(array_filter(
+                array_map(fn (int $id) => $itemInstallment[$id] ?? 0, $reclaimTargetItems),
+                fn (int $id) => $id > 0,
+            )));
+            $maxReclaim = 0;
+
+            foreach ($unallocatedKeys as $uKey) {
+                foreach ($reclaimTargetItems as $targetId) {
+                    $maxReclaim += $noteItemCredits[$uKey][$targetId] ?? 0;
+                }
+            }
+
+            if ($reclaimTargetItems !== [] && $maxReclaim > 0) {
+                $reclaimFromEarlierUnallocated($reclaimTargetItems, $reclaimTargetInsts, $maxReclaim);
+            }
+        }
+
         return [
             'remainingItems' => $remainingItems,
             'remainingItemTax' => $taxValid ? $remainingTax : null,
@@ -1525,182 +1552,6 @@ final class InvoiceFigures
     }
 
     /**
-     * Maximum gross (cents) that an explicit settlement part on $targetItemIds
-     * can reclaim from earlier unallocated credit notes onto other live items
-     * without violating per-installment refund <= credit.
-     *
-     * @param  Collection<int, CreditNote>  $existingCreditNotes
-     * @param  list<int>  $targetItemIds
-     * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
-     * @param  list<int>  $additionalPlannedItemIds
-     */
-    public static function reclaimableUnallocatedForItems(
-        Invoice $invoice,
-        Collection $existingCreditNotes,
-        array $targetItemIds,
-        ?Collection $pendingAttempts = null,
-        array $additionalPlannedItemIds = [],
-    ): int {
-        $targetIds = array_values(array_unique(array_map('intval', $targetItemIds)));
-
-        if ($targetIds === [] || $existingCreditNotes->isEmpty()) {
-            return 0;
-        }
-
-        $unallocated = $existingCreditNotes
-            ->filter(fn (CreditNote $note) => $note->credited_item_ids === null && $note->settlement_key === null)
-            ->sortBy('id')
-            ->values();
-
-        if ($unallocated->isEmpty()) {
-            return 0;
-        }
-
-        $invoice->loadMissing(['items', 'installments']);
-        $ledger = self::allocateCreditLedger(
-            $invoice,
-            $existingCreditNotes,
-            $pendingAttempts,
-            $additionalPlannedItemIds,
-        );
-
-        $installments = $invoice->installments->sortBy('id')->values();
-        $liveInstallmentIds = $installments
-            ->filter(fn (PaymentInstallment $row) => $row->status !== PaymentInstallmentStatus::Cancelled)
-            ->pluck('id')
-            ->map(fn ($id) => (int) $id)
-            ->values()
-            ->all();
-
-        if ($liveInstallmentIds === []) {
-            $liveInstallmentIds = $installments->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
-        }
-
-        $freeInstallmentId = (int) ($installments->firstWhere('payment_plan_id', null)?->id
-            ?? $installments->first()?->id
-            ?? 0);
-        $itemInstallment = [];
-        $nonTargetItems = [];
-
-        foreach ($invoice->items->sortBy('id') as $item) {
-            $itemId = (int) $item->id;
-            $instId = (int) ($item->payment_installment_id ?? $freeInstallmentId);
-            $itemInstallment[$itemId] = $instId;
-
-            if (in_array($instId, $liveInstallmentIds, true) && ! in_array($itemId, $targetIds, true)) {
-                $nonTargetItems[] = $itemId;
-            }
-        }
-
-        if ($nonTargetItems === []) {
-            return 0;
-        }
-
-        $simItems = $ledger['remainingItems'];
-        $simPaid = $ledger['remainingInstallmentPaid'];
-        $reclaimable = 0;
-
-        foreach ($unallocated as $note) {
-            $uKey = self::creditNoteLedgerKey($note);
-            $noteCredits = $ledger['noteInstallmentCredits'][$uKey] ?? [];
-            $noteRefunds = $ledger['noteInstallmentRefunds'][$uKey] ?? [];
-
-            foreach ($targetIds as $targetId) {
-                $taken = $ledger['noteItemCredits'][$uKey][$targetId] ?? 0;
-
-                if ($taken <= 0) {
-                    continue;
-                }
-
-                $tInst = $itemInstallment[$targetId] ?? 0;
-
-                foreach ([true, false] as $cashBackedOnly) {
-                    if ($taken <= 0) {
-                        break;
-                    }
-
-                    $tInstUnpaidSlack = $tInst > 0
-                        ? max(0, ($noteCredits[$tInst] ?? 0) - ($noteRefunds[$tInst] ?? 0))
-                        : PHP_INT_MAX;
-
-                    if (! $cashBackedOnly && $tInstUnpaidSlack <= 0) {
-                        continue;
-                    }
-
-                    $itemsByInst = [];
-
-                    foreach ($nonTargetItems as $otherId) {
-                        $rem = $simItems[$otherId] ?? 0;
-
-                        if ($rem > 0) {
-                            $oInst = $itemInstallment[$otherId] ?? 0;
-                            $itemsByInst[$oInst][$otherId] = $rem;
-                        }
-                    }
-
-                    $instCaps = [];
-
-                    foreach ($itemsByInst as $oInst => $itemMap) {
-                        $sum = array_sum($itemMap);
-
-                        if ($oInst === $tInst || $oInst === 0) {
-                            if ($cashBackedOnly) {
-                                $instCaps[$oInst] = $sum;
-                            }
-                        } elseif ($cashBackedOnly) {
-                            $cap = min($sum, $simPaid[$oInst] ?? 0);
-
-                            if ($cap > 0) {
-                                $instCaps[$oInst] = $cap;
-                            }
-                        } else {
-                            $instCaps[$oInst] = $sum;
-                        }
-                    }
-
-                    $pool = array_sum($instCaps);
-
-                    if ($pool <= 0) {
-                        continue;
-                    }
-
-                    $move = min($taken, $cashBackedOnly ? $pool : min($pool, $tInstUnpaidSlack));
-
-                    if ($move <= 0) {
-                        continue;
-                    }
-
-                    if ($tInst > 0) {
-                        $noteCredits[$tInst] = max(0, ($noteCredits[$tInst] ?? 0) - $move);
-                    }
-
-                    foreach (self::allocateInteger($move, $instCaps) as $oInst => $instSlice) {
-                        if ($instSlice <= 0) {
-                            continue;
-                        }
-
-                        foreach (self::allocateInteger($instSlice, $itemsByInst[$oInst]) as $otherId => $slice) {
-                            $simItems[$otherId] = max(0, ($simItems[$otherId] ?? 0) - $slice);
-                        }
-
-                        if ($cashBackedOnly && $tInst > 0 && $oInst > 0 && $oInst !== $tInst) {
-                            $rMove = min($instSlice, $noteRefunds[$tInst] ?? 0, $simPaid[$oInst] ?? 0);
-                            $noteRefunds[$tInst] = max(0, ($noteRefunds[$tInst] ?? 0) - $rMove);
-                            $simPaid[$tInst] = ($simPaid[$tInst] ?? 0) + $rMove;
-                            $simPaid[$oInst] = max(0, ($simPaid[$oInst] ?? 0) - $rMove);
-                        }
-                    }
-
-                    $taken -= $move;
-                    $reclaimable += $move;
-                }
-            }
-        }
-
-        return $reclaimable;
-    }
-
-    /**
      * Remaining uncredited gross (cents) per invoice item ID after sequentially
      * deducting all existing credit notes (chronologically), pending refund
      * attempts, and simulated earlier plan items by their running balances.
@@ -1708,6 +1559,7 @@ final class InvoiceFigures
      * @param  Collection<int, CreditNote>  $existingCreditNotes
      * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
      * @param  list<int>  $additionalPlannedItemIds
+     * @param  list<int>  $reclaimForItemIds
      * @return array<int, int>
      */
     public static function remainingItemBalances(
@@ -1715,13 +1567,43 @@ final class InvoiceFigures
         Collection $existingCreditNotes,
         ?Collection $pendingAttempts = null,
         array $additionalPlannedItemIds = [],
+        array $reclaimForItemIds = [],
     ): array {
         return self::allocateCreditLedger(
             $invoice,
             $existingCreditNotes,
             $pendingAttempts,
             $additionalPlannedItemIds,
+            $reclaimForItemIds,
         )['remainingItems'];
+    }
+
+    /**
+     * Remaining exact {net, vat} figures for $itemIds from allocateCreditLedger().
+     *
+     * @param  Collection<int, CreditNote>  $earlier
+     * @param  list<int>  $itemIds
+     */
+    public static function remainingFiguresForItems(
+        Invoice $invoice,
+        Collection $earlier,
+        array $itemIds,
+    ): ?self {
+        $ids = array_values(array_unique(array_map('intval', $itemIds)));
+
+        if ($ids === []) {
+            return null;
+        }
+
+        $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
+        $full = self::forInvoice($invoice);
+        $itemBuckets = self::allocateCreditLedger($invoice, $earlier)['remainingItemTax'];
+
+        if ($itemBuckets === null) {
+            return null;
+        }
+
+        return self::figuresFromItemTaxBuckets($itemBuckets, $ids, $full);
     }
 
     /**

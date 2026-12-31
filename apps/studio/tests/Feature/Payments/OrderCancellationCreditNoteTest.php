@@ -4094,13 +4094,26 @@ it('ST-35a (R7-2): SettlePaymentPlan after prior unallocated cash refund keeps r
     app(IssueCreditNote::class)($invB->fresh(), 8_000, 'Frei 2', $admin, idempotencyKey: 'r72-b-4', itemIds: [$f2B], refundAmount: 0);
     expect($invB->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0);
 
-    // Partial-paid Rate 1 (6_000 paid / 4_000 unpaid) + mixed-VAT quote + prior unallocated cash refund -> SettlePaymentPlan -> 0-€ free credit
-    [$planC, $rateC, $invC] = $makeScenario(mixedQuote: true, rate1Paid: 6_000);
+    // Mixed-VAT quote (19% + 7% inside Rate 1) + prior unallocated cash refund -> SettlePaymentPlan -> 0-€ free credit -> final cash refund
+    [$planC, $rateC, $invC] = $makeScenario(mixedQuote: true, rate1Paid: 10_000);
+    $origC = InvoiceFigures::forInvoice($invC);
     $freeItemsC = $invC->items->whereNull('payment_installment_id')->sortBy('id')->values();
-    app(IssueCreditNote::class)($invC->fresh(), 5_000, 'Vorab Mix', $admin, idempotencyKey: 'r72-c-1', refundAmount: 5_000);
-    app(SettlePaymentPlan::class)($planC->fresh(), [$rateC->public_id => ['action' => 'credit', 'amount' => 3_000]], $admin);
+    app(IssueCreditNote::class)($invC->fresh(), 7_000, 'Vorab Mix', $admin, idempotencyKey: 'r72-c-1', refundAmount: 7_000);
+    app(SettlePaymentPlan::class)($planC->fresh(), [$rateC->public_id => ['action' => 'credit', 'amount' => 5_000]], $admin);
     app(IssueCreditNote::class)($invC->fresh(), 16_000, 'Frei Mix', $admin, idempotencyKey: 'r72-c-3', itemIds: [(int) $freeItemsC[0]->id, (int) $freeItemsC[1]->id], refundAmount: 0);
-    expect($invC->fresh(['installments', 'creditNotes'])->openAmount())->toBe(0);
+    app(IssueCreditNote::class)($invC->fresh(), 2_000, 'Rest Mix', $admin, idempotencyKey: 'r72-c-4', refundAmount: 2_000);
+
+    $finalC = $invC->fresh(['installments', 'items', 'creditNotes']);
+    expect($finalC->openAmount())->toBe(0)
+        ->and($finalC->refundableAmount())->toBe(0)
+        ->and($finalC->creditedAmount())->toBe($origC->gross);
+
+    foreach ($origC->rates as $origLine) {
+        $sumNet = (int) $finalC->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['net'] ?? 0);
+        $sumVat = (int) $finalC->creditNotes->sum(fn (CreditNote $n) => collect($n->tax_lines)->firstWhere('rate', $origLine['rate'])['vat'] ?? 0);
+        expect($sumNet)->toBe($origLine['net'])
+            ->and($sumVat)->toBe($origLine['vat']);
+    }
 });
 
 it('ST-35b (R7-3): removes duplicate reclaim calculation and matches allocateCreditLedger chronologically on out-of-order notes and multi-item installments', function () {
@@ -4165,7 +4178,9 @@ it('ST-35b (R7-3): removes duplicate reclaim calculation and matches allocateCre
     ]);
     $ledgerWithProbe = InvoiceFigures::allocateCreditLedger($inv->fresh(['installments', 'items']), collect([$n1, $probeNote]));
     $probeKey = 'obj:'.spl_object_id($probeNote);
-    expect(array_sum($ledgerWithProbe['noteItemCredits'][$probeKey] ?? []))->toBe(9_999);
+    $reclaimedBalance = InvoiceFigures::remainingItemBalances($inv->fresh(['installments', 'items']), collect([$n1]), reclaimForItemIds: [$f1])[$f1] ?? 0;
+    expect(array_sum($ledgerWithProbe['noteItemCredits'][$probeKey] ?? []))->toBe(9_999)
+        ->and($reclaimedBalance)->toBe(9_999);
 
     // 2) Out-of-order issued_at vs id on :part:2 retry via SettlePaymentPlan
     $contact2 = Contact::factory()->create(['name' => 'R7-3b', 'email' => 'r73b.'.uniqid().'@example.test']);

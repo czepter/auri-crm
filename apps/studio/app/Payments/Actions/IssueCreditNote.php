@@ -555,17 +555,8 @@ class IssueCreditNote
                     $pendingAttempts,
                     $additionalPlannedItemIds,
                     $normalizedItemIds,
+                    includeReclaim: $isSettlementDeltaPart && count($normalizedItemIds) === 1,
                 );
-
-                if ($isSettlementDeltaPart && count($normalizedItemIds) === 1) {
-                    $itemRemaining += InvoiceFigures::reclaimableUnallocatedForItems(
-                        $invoice,
-                        $existingCreditNotes,
-                        $normalizedItemIds,
-                        $pendingAttempts,
-                        $additionalPlannedItemIds,
-                    );
-                }
 
                 if ($amount > $itemRemaining) {
                     throw ValidationException::withMessages([
@@ -1023,12 +1014,14 @@ class IssueCreditNote
         Collection $pendingAttempts,
         array $additionalPlannedItemIds,
         array $itemIds,
+        bool $includeReclaim = false,
     ): int {
         $balances = InvoiceFigures::remainingItemBalances(
             $invoice,
             $existingCreditNotes,
             $pendingAttempts,
             $additionalPlannedItemIds,
+            $includeReclaim ? $itemIds : [],
         );
 
         $sum = 0;
@@ -1100,8 +1093,28 @@ class IssueCreditNote
         int $amount,
         int $effectiveRefundAmount,
     ): InvoiceFigures {
+        if ($refundInstallment !== null && $creditNoteItemIds === null) {
+            $rateItemIds = $invoiceForCalc->items
+                ->where('payment_installment_id', $refundInstallment->id)
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->values()
+                ->all();
+
+            if ($rateItemIds !== []) {
+                $rateRemaining = InvoiceFigures::remainingFiguresForItems(
+                    $invoiceForCalc,
+                    $existingCreditNotes,
+                    $rateItemIds,
+                );
+
+                if ($rateRemaining !== null && $amount <= $rateRemaining->gross) {
+                    return $rateRemaining->share($amount);
+                }
+            }
+        }
+
         if ($isCancelledOrder
-            && $refundInstallment === null
             && $creditNoteItemIds === null
             && $effectiveRefundAmount > 0
             && $invoiceForCalc->openFreeUnpaidAmount() > 0) {
@@ -1646,16 +1659,8 @@ class IssueCreditNote
                         $otherPendingAttempts,
                         [],
                         $itemIds,
+                        includeReclaim: $isSettlementDeltaPart && count($itemIds) === 1,
                     );
-
-                    if ($isSettlementDeltaPart && count($itemIds) === 1) {
-                        $itemRemaining += InvoiceFigures::reclaimableUnallocatedForItems(
-                            $locked,
-                            $existingCreditNotes,
-                            $itemIds,
-                            $otherPendingAttempts,
-                        );
-                    }
 
                     if ($amount > $itemRemaining) {
                         throw ValidationException::withMessages([
