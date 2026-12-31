@@ -1219,6 +1219,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::put('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'saveCreditNoteDraft'])->name('invoices.credit-note-draft.save');
         Route::delete('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'destroyCreditNoteDraft'])->name('invoices.credit-note-draft.destroy');
         Route::post('/rechnungen/{invoice}/gutschrift/vorschau', [InvoiceController::class, 'creditNotePreview'])->name('invoices.credit-note.preview');
+        Route::post('/rechnungen/{invoice}/gutschrift/berechnen', [InvoiceController::class, 'creditNoteState'])->name('invoices.credit-note.state');
         Route::post('/rechnungen/{invoice}/gutschrift/hochladen', [CreditNoteImportController::class, 'store'])->name('invoices.credit-note.import.store');
         Route::put('/rechnungen/{invoice}/gutschrift/{creditNote}/hochgeladen', [CreditNoteImportController::class, 'update'])->name('invoices.credit-note.import.update');
         Route::delete('/rechnungen/{invoice}/gutschrift/{creditNote}/hochgeladen', [CreditNoteImportController::class, 'destroy'])->name('invoices.credit-note.import.destroy');

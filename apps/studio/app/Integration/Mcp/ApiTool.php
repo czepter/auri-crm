@@ -180,6 +180,17 @@ class ApiTool extends Tool
      */
     private function idempotencyKey(array $arguments, bool $silent): string
     {
+        $requestToken = is_string($arguments['request_token'] ?? null) ? trim($arguments['request_token']) : '';
+
+        if ($this->definition->name === 'issue_credit_note' && $requestToken !== '') {
+            $digest = hash('sha256', $this->canonical([
+                'invoice' => $arguments['invoice'] ?? null,
+                'request_token' => $requestToken,
+            ]));
+
+            return 'mcp:'.$this->definition->name.':'.substr($digest, 0, 32);
+        }
+
         // `silent` decides whether mail and follow-up tasks fire, so it is
         // part of what makes two writes the same write.
         $digest = hash('sha256', $this->canonical($arguments + ['silent' => $silent]));

@@ -950,13 +950,29 @@ it('3c-R11 (Invariant): single server allocation ledger conserves exact credit a
     $planItemIds = $inv->items->whereNotNull('payment_installment_id')->pluck('id')->map(fn ($id) => (int) $id)->sort()->values()->all();
     $freeItems = $inv->items->whereNull('payment_installment_id')->sortBy('id')->values();
 
-    // Add [r1, r2] partial Einbehalt 20_000 + unallocated 18_000 + partial 0 € credit 6_000 on [free1, free2] + rest 5_900 on [free2] + 10_000 refund on [free1]
+    // Add [r1, r2] partial Einbehalt 20_000 + partial 0 € credit 6_000 on [free1, free2] + unallocated 18_000 + remaining on [free1] + remaining on [free2]
     $steps = [
         fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-1', 'issued_at' => now(), 'amount' => 20_000, 'refund_amount' => 20_000, 'credited_item_ids' => $planItemIds, 'reason' => 'Einbehalt 1']),
         fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-2', 'issued_at' => now()->addSecond(), 'amount' => 6_000, 'refund_amount' => 0, 'credited_item_ids' => [(int) $freeItems[0]->id, (int) $freeItems[1]->id], 'reason' => 'Frei 0 EUR 1']),
         fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-3', 'issued_at' => now()->addSeconds(2), 'amount' => 18_000, 'refund_amount' => 18_000, 'credited_item_ids' => null, 'reason' => 'Rest Einbehalt']),
-        fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-4', 'issued_at' => now()->addSeconds(3), 'amount' => 10_000, 'refund_amount' => 10_000, 'credited_item_ids' => [(int) $freeItems[0]->id], 'reason' => 'Frei 1 Erstattung']),
-        fn () => CreditNote::create(['invoice_id' => $inv->id, 'number' => 'GS-INV-5', 'issued_at' => now()->addSeconds(4), 'amount' => 5_900, 'refund_amount' => 0, 'credited_item_ids' => [(int) $freeItems[1]->id], 'reason' => 'Frei 2 Rest']),
+        fn () => CreditNote::create([
+            'invoice_id' => $inv->id,
+            'number' => 'GS-INV-4',
+            'issued_at' => now()->addSeconds(3),
+            'amount' => $rem1 = InvoiceFigures::allocateCreditLedger($inv->fresh(['installments.plan', 'items', 'creditNotes']))['explicitRemainingItems'][(int) $freeItems[0]->id],
+            'refund_amount' => $rem1,
+            'credited_item_ids' => [(int) $freeItems[0]->id],
+            'reason' => 'Frei 1 Rest Erstattung',
+        ]),
+        fn () => CreditNote::create([
+            'invoice_id' => $inv->id,
+            'number' => 'GS-INV-5',
+            'issued_at' => now()->addSeconds(4),
+            'amount' => InvoiceFigures::allocateCreditLedger($inv->fresh(['installments.plan', 'items', 'creditNotes']))['explicitRemainingItems'][(int) $freeItems[1]->id],
+            'refund_amount' => $inv->fresh(['installments', 'creditNotes'])->refundableAmount(),
+            'credited_item_ids' => [(int) $freeItems[1]->id],
+            'reason' => 'Frei 2 Rest',
+        ]),
     ];
 
     foreach ($steps as $apply) {

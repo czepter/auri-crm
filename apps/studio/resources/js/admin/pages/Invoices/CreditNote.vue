@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { useDebounceFn } from '@vueuse/core'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import DocumentPaper from '@/admin/components/document/DocumentPaper.vue'
@@ -19,7 +20,16 @@ import { centsToEuros, eurosToCents, formatEuros } from '@/lib/money'
 import { dayWithWeekday, isoDate, shortDate } from '@/admin/lib/dates'
 
 type Draft = { taken?: boolean[]; positions?: number[]; credit_full_remainder?: boolean; credit_free_only?: boolean; refund_amount?: number | null; issued_on?: string | null; reason?: string | null; intro?: string | null; outro?: string | null; send?: boolean }
-type DraftState = { creditFreeOnly: boolean; refundAmount: number; creditFullRemainder: boolean; amount: number }
+type DraftState = {
+  creditFreeOnly: boolean
+  refundAmount: number
+  creditFullRemainder: boolean
+  positions?: number[] | null
+  amount: number
+  effectiveRefundAmount?: number
+  over?: boolean
+  stripeRefundAmount?: number | null
+}
 
 const props = defineProps<{
   invoice: App.Payments.Data.InvoiceDetailData
@@ -45,18 +55,25 @@ const row = computed(() => props.invoice.row)
 const cancelledMode = computed(() => Boolean(props.isOrderCancelled))
 const unpaidPartial = computed(() => cancelledMode.value ? (props.unpaidPartialAmount ?? 0) : 0)
 const unpaidFree = computed(() => (cancelledMode.value && unpaidPartial.value === 0 ? (props.unpaidFreeAmount ?? 0) : 0))
-const creditFreeOnly = ref(
+const serverState = ref<DraftState>(
   props.draftState
-    ? props.draftState.creditFreeOnly
-    : (unpaidFree.value > 0 ? (props.draft?.credit_free_only ?? true) : false),
+    ? { ...props.draftState }
+    : {
+        creditFreeOnly: unpaidFree.value > 0 ? (props.draft?.credit_free_only ?? true) : false,
+        refundAmount: props.draft?.credit_free_only && (props.draft?.refund_amount ?? 0) === 0
+          ? props.creditable
+          : (props.draft?.refund_amount ?? props.creditable),
+        creditFullRemainder: Boolean(props.remainderOnly || props.draft?.credit_full_remainder),
+        positions: props.pendingPositions ?? props.draft?.positions ?? null,
+        amount: props.creditable,
+        effectiveRefundAmount: props.creditable,
+        over: false,
+        stripeRefundAmount: null,
+      },
 )
+const creditFreeOnly = ref(serverState.value.creditFreeOnly)
 const freeOnlyActive = computed(() => unpaidFree.value > 0 && (props.creditable <= 0 || creditFreeOnly.value))
-const initialRefundCents = props.draftState
-  ? props.draftState.refundAmount
-  : (props.draft?.credit_free_only && (props.draft?.refund_amount ?? 0) === 0
-      ? props.creditable
-      : (props.draft?.refund_amount ?? props.creditable))
-const refundInput = ref(centsToEuros(initialRefundCents))
+const refundInput = ref(centsToEuros(serverState.value.refundAmount))
 const refundCents = computed(() => {
   const parsed = eurosToCents(refundInput.value)
   return parsed === null || Number.isNaN(parsed) ? null : parsed
@@ -65,75 +82,26 @@ const creditedSet = computed(() => new Set(props.creditedPositions ?? []))
 const positionOf = (item: App.Payments.Data.InvoiceDetailData['items'][number], index: number) => item.position ?? index + 1
 const isCredited = (position: number) => creditedSet.value.has(position)
 const selectable = computed(() => !cancelledMode.value && !props.remainderOnly && props.invoice.items.length > 1)
-const hasSelectablePositionWithinCreditable = computed(() =>
-  props.invoice.items.some((item, index) => !creditedSet.value.has(positionOf(item, index)) && item.gross > 0 && item.gross <= props.creditable),
-)
-const creditFullRemainder = ref(
-  props.draftState
-    ? props.draftState.creditFullRemainder
-    : (props.remainderOnly
-        ? true
-        : (props.canCreditFullRemainder ? (props.draft?.credit_full_remainder ?? !hasSelectablePositionWithinCreditable.value) : false)),
-)
+const creditFullRemainder = ref(serverState.value.creditFullRemainder)
+const initialPositions = props.draftState?.positions !== undefined
+  ? props.draftState.positions
+  : (props.pendingPositions !== undefined && props.pendingPositions !== null
+      ? props.pendingPositions
+      : props.draft?.positions)
 const taken = ref(
   props.invoice.items.map((item, index) => {
     const pos = positionOf(item, index)
     if (creditedSet.value.has(pos)) return false
     if (props.invoice.items.length === 1) return true
-    if (props.pendingPositions && props.pendingPositions.length > 0) return props.pendingPositions.includes(pos)
-    if (props.draft?.positions && props.draft.positions.length > 0) return props.draft.positions.includes(pos)
+    if (initialPositions !== undefined && initialPositions !== null) return initialPositions.includes(pos)
     return props.draft?.taken?.[index] ?? true
   }),
 )
-const userEdited = ref(false)
-watch([creditFreeOnly, creditFullRemainder, refundInput, taken], () => {
-  userEdited.value = true
-}, { deep: true })
 const selectedPositions = computed(() =>
   props.invoice.items
     .map((item, index) => ({ pos: positionOf(item, index), index }))
     .filter(({ pos, index }) => !creditedSet.value.has(pos) && (!selectable.value || taken.value[index]))
     .map(({ pos }) => pos),
-)
-const amount = computed(() => {
-  if (props.draftState && !userEdited.value) {
-    return props.draftState.amount
-  }
-  if (freeOnlyActive.value) {
-    return unpaidFree.value
-  }
-  if (cancelledMode.value) {
-    return unpaidPartial.value + Math.max(0, refundCents.value ?? 0)
-  }
-  return creditFullRemainder.value
-    ? props.creditable
-    : props.invoice.items.reduce(
-        (sum, item, index) => sum + (!creditedSet.value.has(positionOf(item, index)) && (!selectable.value || taken.value[index]) ? item.gross : 0),
-        0,
-      )
-})
-const effectiveRefundAmount = computed(() => {
-  if (freeOnlyActive.value) return 0
-  return cancelledMode.value ? Math.max(0, refundCents.value ?? 0) : amount.value
-})
-const over = computed(() => {
-  if (freeOnlyActive.value) return false
-  if (cancelledMode.value) {
-    return refundCents.value !== null && refundCents.value > props.creditable
-  }
-  return !creditFullRemainder.value && amount.value > props.creditable
-})
-const invalidCancelledRefund = computed(() =>
-  cancelledMode.value && !freeOnlyActive.value && (refundCents.value === null || refundCents.value < (unpaidPartial.value > 0 ? 0 : 1)),
-)
-const cannotSubmit = computed(() =>
-  form.processing
-  || Boolean(props.ownCreditBlockedMessage)
-  || invalidCancelledRefund.value
-  || (!cancelledMode.value && Boolean(props.remainderOnly) && !props.canCreditFullRemainder)
-  || (!cancelledMode.value && !creditFullRemainder.value && selectedPositions.value.length === 0)
-  || amount.value <= 0
-  || over.value,
 )
 const previewing = ref(false)
 const confirmingSkipStripe = ref(false)
@@ -145,10 +113,76 @@ const form = useForm({
   send: props.draft?.send ?? true,
   without_stripe_refund: false,
 })
+
+const userEdited = ref(false)
+const calculating = ref(false)
+let stateRequestId = 0
+
+const refreshStateFromServer = useDebounceFn(async () => {
+  const id = ++stateRequestId
+  const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? ''
+  const body: Record<string, unknown> = {
+    credit_free_only: creditFreeOnly.value,
+    credit_full_remainder: cancelledMode.value ? false : creditFullRemainder.value,
+    without_stripe_refund: form.without_stripe_refund,
+    ...(props.refundToken ? { refund_token: props.refundToken } : {}),
+  }
+
+  if (cancelledMode.value) {
+    if (!freeOnlyActive.value && refundCents.value !== null) {
+      body.refund_amount = refundCents.value
+    }
+  } else if (!creditFullRemainder.value) {
+    body.positions = selectedPositions.value
+  }
+
+  try {
+    const response = await fetch(`/rechnungen/${row.value.id}/gutschrift/berechnen`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token, Accept: 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+    if (id !== stateRequestId) return
+    if (response.ok) {
+      serverState.value = await response.json()
+    }
+  } catch {
+    // Keep last verified server state on transient error.
+  } finally {
+    if (id === stateRequestId) calculating.value = false
+  }
+}, 120)
+
+watch([creditFreeOnly, creditFullRemainder, refundInput, taken, () => form.without_stripe_refund], () => {
+  userEdited.value = true
+  calculating.value = true
+  refreshStateFromServer()
+}, { deep: true })
+
+const amount = computed(() => serverState.value.amount)
+const effectiveRefundAmount = computed(() =>
+  serverState.value.effectiveRefundAmount ?? (freeOnlyActive.value ? 0 : serverState.value.amount),
+)
+const over = computed(() => Boolean(serverState.value.over))
+const invalidCancelledRefund = computed(() =>
+  cancelledMode.value && !freeOnlyActive.value && (refundCents.value === null || refundCents.value < (unpaidPartial.value > 0 ? 0 : 1)),
+)
+const cannotSubmit = computed(() =>
+  form.processing
+  || calculating.value
+  || Boolean(props.ownCreditBlockedMessage)
+  || invalidCancelledRefund.value
+  || (!cancelledMode.value && Boolean(props.remainderOnly) && !props.canCreditFullRemainder)
+  || (!cancelledMode.value && !creditFullRemainder.value && selectedPositions.value.length === 0)
+  || amount.value <= 0
+  || over.value,
+)
 const stripeRefundAmount = computed(() =>
-  props.invoice.hasStripePayment && !form.without_stripe_refund && props.stripeRefundable !== undefined && effectiveRefundAmount.value > 0 && props.stripeRefundable < effectiveRefundAmount.value
-    ? props.stripeRefundable
-    : null,
+  form.without_stripe_refund ? null : (serverState.value.stripeRefundAmount ?? null),
+)
+const omitUnverifiedPendingAmount = computed(() =>
+  Boolean(props.pendingPositions?.length) && !userEdited.value && props.draftState?.positions === undefined,
 )
 const payload = computed(() => ({
   ...(freeOnlyActive.value
@@ -159,7 +193,7 @@ const payload = computed(() => ({
     : (cancelledMode.value
         ? { refund_amount: refundCents.value ?? 0 }
         : (creditFullRemainder.value ? {} : { positions: selectedPositions.value }))),
-  amount: amount.value,
+  ...(omitUnverifiedPendingAmount.value ? {} : { amount: amount.value }),
   issued_on: form.issued_on || null,
   reason: form.reason,
   intro: form.intro,

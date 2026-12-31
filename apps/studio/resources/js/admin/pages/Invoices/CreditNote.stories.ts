@@ -90,6 +90,16 @@ const meta = {
     },
     creditable: 68_500,
     draft: null,
+    draftState: {
+      creditFreeOnly: false,
+      refundAmount: 68_500,
+      creditFullRemainder: false,
+      positions: [1, 2],
+      amount: 68_500,
+      effectiveRefundAmount: 68_500,
+      over: false,
+      stripeRefundAmount: null,
+    },
     studioName: '50mm freunde',
   },
 } satisfies Meta<typeof CreditNote>
@@ -100,10 +110,34 @@ type Story = StoryObj<typeof meta>
 export const Leer: Story = {}
 
 /** Schon teilweise gutgeschrieben: mehr als der Rest lässt sich nicht stellen. */
-export const UeberRest: Story = { args: { creditable: 39_000 } }
+export const UeberRest: Story = {
+  args: {
+    creditable: 39_000,
+    draftState: {
+      creditFreeOnly: false,
+      refundAmount: 39_000,
+      creditFullRemainder: false,
+      positions: [1, 2],
+      amount: 68_500,
+      effectiveRefundAmount: 68_500,
+      over: true,
+      stripeRefundAmount: null,
+    },
+  },
+}
 
 export const MitEntwurf: Story = {
   args: {
     draft: { taken: [false, true], issued_on: '2026-11-10', reason: 'Album nicht geliefert', intro: '', outro: '', send: false },
+    draftState: {
+      creditFreeOnly: false,
+      refundAmount: 68_500,
+      creditFullRemainder: false,
+      positions: [2],
+      amount: 39_000,
+      effectiveRefundAmount: 39_000,
+      over: false,
+      stripeRefundAmount: null,
+    },
   },
 }

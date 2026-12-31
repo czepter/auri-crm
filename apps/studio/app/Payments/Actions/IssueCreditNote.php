@@ -137,18 +137,40 @@ class IssueCreditNote
                             return $completedNote;
                         }
                     }
-                } elseif ($existingByToken->status === 'pending' && $existingByToken->invoice_id === $invoice->id && $amount === null) {
-                    $amount = (int) $existingByToken->amount;
+                } elseif ($existingByToken->status === 'pending') {
+                    if ($existingByToken->invoice_id !== $invoice->id
+                        || $existingByToken->refund_installment_id !== $refundInstallment?->id) {
+                        throw ValidationException::withMessages([
+                            'amount' => __('payments.creditNotePendingMismatch', ['amount' => $existingByToken->effectiveRefundAmount() / 100]),
+                        ]);
+                    }
+
+                    if ($normalizedItemIds === null && $amount === null && $refundAmount === null) {
+                        $normalizedItemIds = is_array($existingByToken->credited_item_ids)
+                            ? array_values(array_map('intval', $existingByToken->credited_item_ids))
+                            : null;
+                        $amount = (int) $existingByToken->amount;
+                        $refundAmount = $existingByToken->effectiveRefundAmount();
+                    } elseif (self::sameItemSelection($existingByToken->credited_item_ids, $normalizedItemIds)) {
+                        if ($amount === null) {
+                            $amount = (int) $existingByToken->amount;
+                        }
+
+                        if ($refundAmount === null && $amount === (int) $existingByToken->amount) {
+                            $refundAmount = $existingByToken->effectiveRefundAmount();
+                        }
+                    }
                 }
             }
 
-            if ($normalizedItemIds !== null && ! ($existingByToken !== null && $existingByToken->status === 'pending')) {
+            if ($normalizedItemIds !== null) {
                 $amount = self::resolveItemSelectionAmount(
                     $invoice,
                     $normalizedItemIds,
                     $amount,
                     $settlementKey,
                     $refundAmount,
+                    $requestToken,
                 );
             } elseif ($amount === null && $normalizedItemIds === null && $refundAmount !== null) {
                 $openUnpaid = ($settlementKey !== null || $invoice->isOrderCancelled())
@@ -306,6 +328,7 @@ class IssueCreditNote
         ?int $amount,
         ?string $settlementKey = null,
         ?int $refundAmount = null,
+        ?string $requestToken = null,
     ): int {
         $derivedAmount = InvoiceFigures::forItems($invoice, $normalizedItemIds)->gross;
 
@@ -332,7 +355,20 @@ class IssueCreditNote
             && count(array_intersect($normalizedItemIds, $freeItemIds)) === count($normalizedItemIds);
 
         if ($allSelectedAreFree && $refundAmount === 0 && $invoice->isOrderCancelled()) {
-            $cap = min($derivedAmount, $invoice->openFreeUnpaidAmount());
+            $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan.case']);
+            $otherPending = CreditNoteRefundAttempt::query()
+                ->where('invoice_id', $invoice->id)
+                ->where('status', 'pending')
+                ->when(filled($requestToken), fn ($q) => $q->where('request_token', '!=', trim((string) $requestToken)))
+                ->get();
+            $itemRemaining = self::remainingGrossForItemGroup(
+                $invoice,
+                $invoice->creditNotes,
+                $otherPending,
+                [],
+                $normalizedItemIds,
+            );
+            $cap = min($itemRemaining, $invoice->openFreeUnpaidAmount());
 
             if ($amount === null) {
                 return $cap;
@@ -1948,6 +1984,12 @@ class IssueCreditNote
             $hasPendingSteps = count($succeededSteps) < count($steps);
 
             if ($succeededSteps === []) {
+                if ($sameToken && ! $sameRequest) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.creditNotePendingMismatch', ['amount' => $pending->effectiveRefundAmount() / 100]),
+                    ]);
+                }
+
                 $pending->delete();
 
                 continue;

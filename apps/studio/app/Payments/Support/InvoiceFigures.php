@@ -502,53 +502,478 @@ final class InvoiceFigures
     }
 
     /**
-     * Deducts each entry's amount across its target buckets sequentially,
-     * weighting every step by the *remaining* balances (never original amounts)
-     * via largest-remainder allocation so sums stay cent-exact and >= 0.
-     *
-     * @param  array<int, int>  $initialBalances
-     * @param  list<array{targets: list<int>, amount: int}>  $entries
-     * @return array<int, int>
+     * Stable ledger key for a credit note (persisted or unsaved).
      */
-    private static function allocateSequentialBalances(array $initialBalances, array $entries): array
+    private static function creditNoteLedgerKey(CreditNote $note): string
     {
-        $remaining = [];
+        return $note->exists ? 'id:'.$note->id : 'obj:'.spl_object_id($note);
+    }
 
-        foreach ($initialBalances as $id => $value) {
-            $remaining[(int) $id] = max(0, (int) $value);
+    /**
+     * Single server source of truth allocating every credit note on $invoice
+     * (plus optional pending attempts and simulated planned items) sequentially
+     * across items (credit gross) and installments (credit gross + cash refund),
+     * weighting every step by running remaining balances (explicitly targeted
+     * notes first, then unallocated notes).
+     *
+     * Used by PaymentPlanData/PortalPaymentPlanData (refundedForInstallmentGroup),
+     * RevenueReport & BookingFunnel (creditAmountForLiveInstallments), and
+     * IssueCreditNote (remainingItemBalances).
+     *
+     * @param  Collection<int, CreditNote>|null  $creditNotes
+     * @param  Collection<int, CreditNoteRefundAttempt>|null  $pendingAttempts
+     * @param  list<int>  $additionalPlannedItemIds
+     * @return array{
+     *     remainingItems: array<int, int>,
+     *     explicitRemainingItems: array<int, int>,
+     *     noteItemCredits: array<string, array<int, int>>,
+     *     noteInstallmentCredits: array<string, array<int, int>>,
+     *     noteInstallmentRefunds: array<string, array<int, int>>,
+     *     remainingInstallmentPaid: array<int, int>,
+     * }
+     */
+    public static function allocateCreditLedger(
+        Invoice $invoice,
+        ?Collection $creditNotes = null,
+        ?Collection $pendingAttempts = null,
+        array $additionalPlannedItemIds = [],
+    ): array {
+        $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
+
+        $notes = ($creditNotes ?? $invoice->creditNotes)
+            ->sortBy([['issued_at', 'asc'], ['id', 'asc']])
+            ->values();
+
+        $freeInstallment = $invoice->installments->firstWhere('payment_plan_id', null);
+        $hasItems = $invoice->items->isNotEmpty();
+
+        /** @var array<int, int> $remainingItems */
+        $remainingItems = [];
+        /** @var array<int, int> $itemInstallment */
+        $itemInstallment = [];
+        /** @var array<int, list<int>> $installmentItems */
+        $installmentItems = [];
+        /** @var array<int, int> $remainingInstGross */
+        $remainingInstGross = [];
+        /** @var array<int, int> $remainingInstPaid */
+        $remainingInstPaid = [];
+        /** @var list<int> $allInstallmentIds */
+        $allInstallmentIds = [];
+        /** @var list<int> $liveInstallmentIds */
+        $liveInstallmentIds = [];
+
+        foreach ($invoice->installments as $row) {
+            $instId = (int) $row->id;
+            $allInstallmentIds[] = $instId;
+            $installmentItems[$instId] = [];
+            $remainingInstGross[$instId] = (int) $row->amount;
+            $remainingInstPaid[$instId] = $row->isCancelled() ? 0 : $row->effectivePaidAmount();
+
+            if (! $row->isCancelled()) {
+                $liveInstallmentIds[] = $instId;
+            }
         }
 
-        foreach ($entries as $entry) {
-            $amount = (int) $entry['amount'];
+        $breakdown = $hasItems ? self::itemBreakdown($invoice) : [];
 
-            if ($amount <= 0) {
+        if ($hasItems) {
+            foreach ($invoice->items as $item) {
+                $itemId = (int) $item->id;
+                $gross = max(0, (int) ($breakdown[$itemId]['gross'] ?? 0));
+                $remainingItems[$itemId] = $gross;
+
+                $instId = $item->payment_installment_id !== null
+                    ? (int) $item->payment_installment_id
+                    : ($freeInstallment !== null ? (int) $freeInstallment->id : 0);
+
+                $itemInstallment[$itemId] = $instId;
+
+                if ($instId > 0) {
+                    $installmentItems[$instId] ??= [];
+                    $installmentItems[$instId][] = $itemId;
+                }
+            }
+
+            foreach ($installmentItems as $instId => $itemIds) {
+                if ($itemIds !== []) {
+                    $remainingInstGross[$instId] = array_sum(
+                        array_map(fn (int $id) => $remainingItems[$id] ?? 0, $itemIds),
+                    );
+                }
+            }
+        }
+
+        /** @var array<string, array<int, int>> $noteItemCredits */
+        $noteItemCredits = [];
+        /** @var array<string, array<int, int>> $noteInstallmentCredits */
+        $noteInstallmentCredits = [];
+        /** @var array<string, array<int, int>> $noteInstallmentRefunds */
+        $noteInstallmentRefunds = [];
+
+        $allocateRefundAcross = static function (
+            int $noteRefund,
+            array $preferredWeights,
+            array $fallbackInstIds,
+        ) use (&$remainingInstPaid, $liveInstallmentIds): array {
+            $refunded = [];
+            $left = max(0, $noteRefund);
+
+            $applyStage = static function (array $weights) use (&$left, &$remainingInstPaid, &$refunded): void {
+                if ($left <= 0) {
+                    return;
+                }
+
+                $filtered = [];
+
+                foreach ($weights as $instId => $weight) {
+                    $capped = min((int) $weight, $remainingInstPaid[(int) $instId] ?? 0);
+
+                    if ($capped > 0) {
+                        $filtered[(int) $instId] = $capped;
+                    }
+                }
+
+                $pool = array_sum($filtered);
+
+                if ($pool <= 0) {
+                    return;
+                }
+
+                $take = min($left, $pool);
+
+                foreach (self::allocateInteger($take, $filtered) as $instId => $slice) {
+                    if ($slice <= 0) {
+                        continue;
+                    }
+
+                    $remainingInstPaid[$instId] = max(0, $remainingInstPaid[$instId] - $slice);
+                    $refunded[$instId] = ($refunded[$instId] ?? 0) + $slice;
+                    $left -= $slice;
+                }
+            };
+
+            $applyStage($preferredWeights);
+
+            if ($left > 0 && $fallbackInstIds !== []) {
+                $fallbackWeights = [];
+
+                foreach ($fallbackInstIds as $instId) {
+                    $fallbackWeights[(int) $instId] = $remainingInstPaid[(int) $instId] ?? 0;
+                }
+
+                $applyStage($fallbackWeights);
+            }
+
+            if ($left > 0) {
+                $allLiveWeights = [];
+
+                foreach ($liveInstallmentIds as $instId) {
+                    $allLiveWeights[$instId] = $remainingInstPaid[$instId] ?? 0;
+                }
+
+                $applyStage($allLiveWeights);
+            }
+
+            return $refunded;
+        };
+
+        $deductInstallmentSlice = static function (
+            string $key,
+            int $instId,
+            int $slice,
+        ) use (
+            $hasItems,
+            $installmentItems,
+            &$remainingItems,
+            &$remainingInstGross,
+            &$noteItemCredits,
+            &$noteInstallmentCredits,
+        ): void {
+            if ($slice <= 0) {
+                return;
+            }
+
+            $remainingInstGross[$instId] = max(0, ($remainingInstGross[$instId] ?? 0) - $slice);
+            $noteInstallmentCredits[$key][$instId] = ($noteInstallmentCredits[$key][$instId] ?? 0) + $slice;
+
+            if (! $hasItems) {
+                return;
+            }
+
+            $itemWeights = [];
+
+            foreach ($installmentItems[$instId] ?? [] as $itemId) {
+                if (($remainingItems[$itemId] ?? 0) > 0) {
+                    $itemWeights[$itemId] = $remainingItems[$itemId];
+                }
+            }
+
+            $itemPool = array_sum($itemWeights);
+
+            if ($itemPool <= 0) {
+                return;
+            }
+
+            $toDeduct = min($slice, $itemPool);
+
+            foreach (self::allocateInteger($toDeduct, $itemWeights) as $itemId => $itemSlice) {
+                if ($itemSlice <= 0) {
+                    continue;
+                }
+
+                $remainingItems[$itemId] = max(0, $remainingItems[$itemId] - $itemSlice);
+                $noteItemCredits[$key][$itemId] = ($noteItemCredits[$key][$itemId] ?? 0) + $itemSlice;
+            }
+        };
+
+        /** @var list<array{note: CreditNote, targetItems: list<int>, targetInstallments: list<int>}> $explicitNotes */
+        $explicitNotes = [];
+        /** @var list<CreditNote> $unallocatedNotes */
+        $unallocatedNotes = [];
+
+        foreach ($notes as $note) {
+            $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
+                ? array_values(array_unique(array_map('intval', $note->credited_item_ids)))
+                : null;
+
+            if ($hasItems && $itemIds !== null && count(array_intersect($itemIds, array_keys($remainingItems))) === count($itemIds)) {
+                $targetInsts = array_values(array_unique(array_filter(
+                    array_map(fn (int $id) => $itemInstallment[$id] ?? 0, $itemIds),
+                    fn (int $id) => $id > 0,
+                )));
+                $explicitNotes[] = ['note' => $note, 'targetItems' => $itemIds, 'targetInstallments' => $targetInsts];
+
+                continue;
+            }
+
+            $settledTarget = self::settlementTargetInstallment($invoice, $note);
+
+            if ($settledTarget !== null) {
+                $instId = (int) $settledTarget->id;
+                $explicitNotes[] = [
+                    'note' => $note,
+                    'targetItems' => $installmentItems[$instId] ?? [],
+                    'targetInstallments' => [$instId],
+                ];
+
+                continue;
+            }
+
+            $unallocatedNotes[] = $note;
+        }
+
+        // Phase 1: explicitly targeted notes (chronological)
+        foreach ($explicitNotes as $entry) {
+            $note = $entry['note'];
+            $key = self::creditNoteLedgerKey($note);
+            $noteItemCredits[$key] = [];
+            $noteInstallmentCredits[$key] = [];
+            $noteInstallmentRefunds[$key] = [];
+
+            $noteAmount = max(0, (int) $note->amount);
+            $noteRefund = max(0, $note->effectiveRefundAmount());
+
+            if ($hasItems && $entry['targetItems'] !== [] && $noteAmount > 0) {
+                $weights = [];
+
+                foreach ($entry['targetItems'] as $itemId) {
+                    if (($remainingItems[$itemId] ?? 0) > 0) {
+                        $weights[$itemId] = $remainingItems[$itemId];
+                    }
+                }
+
+                $pool = array_sum($weights);
+
+                if ($pool > 0) {
+                    $take = min($noteAmount, $pool);
+
+                    foreach (self::allocateInteger($take, $weights) as $itemId => $slice) {
+                        if ($slice <= 0) {
+                            continue;
+                        }
+
+                        $remainingItems[$itemId] = max(0, $remainingItems[$itemId] - $slice);
+                        $noteItemCredits[$key][$itemId] = ($noteItemCredits[$key][$itemId] ?? 0) + $slice;
+
+                        $instId = $itemInstallment[$itemId] ?? 0;
+
+                        if ($instId > 0) {
+                            $remainingInstGross[$instId] = max(0, ($remainingInstGross[$instId] ?? 0) - $slice);
+                            $noteInstallmentCredits[$key][$instId] = ($noteInstallmentCredits[$key][$instId] ?? 0) + $slice;
+                        }
+                    }
+                }
+            } elseif ($entry['targetInstallments'] !== [] && $noteAmount > 0) {
+                $weights = [];
+
+                foreach ($entry['targetInstallments'] as $instId) {
+                    if (($remainingInstGross[$instId] ?? 0) > 0) {
+                        $weights[$instId] = $remainingInstGross[$instId];
+                    }
+                }
+
+                $pool = array_sum($weights);
+
+                if ($pool > 0) {
+                    $take = min($noteAmount, $pool);
+
+                    foreach (self::allocateInteger($take, $weights) as $instId => $slice) {
+                        $deductInstallmentSlice($key, $instId, $slice);
+                    }
+                }
+            }
+
+            if ($noteRefund > 0) {
+                $noteInstallmentRefunds[$key] = $allocateRefundAcross(
+                    $noteRefund,
+                    $noteInstallmentCredits[$key],
+                    $entry['targetInstallments'],
+                );
+            }
+        }
+
+        // Phase 1b: snapshot item balances after explicit notes + pending attempts + planned items
+        $explicitRemainingItems = $remainingItems;
+
+        foreach (($pendingAttempts ?? collect())->sortBy('id') as $pending) {
+            if (! is_array($pending->credited_item_ids) || $pending->credited_item_ids === []) {
                 continue;
             }
 
             $weights = [];
 
-            foreach ($entry['targets'] as $id) {
-                $key = (int) $id;
-
-                if (($remaining[$key] ?? 0) > 0) {
-                    $weights[$key] = $remaining[$key];
+            foreach (array_unique(array_map('intval', $pending->credited_item_ids)) as $itemId) {
+                if (($explicitRemainingItems[$itemId] ?? 0) > 0) {
+                    $weights[$itemId] = $explicitRemainingItems[$itemId];
                 }
             }
 
             $pool = array_sum($weights);
 
-            if ($pool <= 0) {
-                continue;
-            }
+            if ($pool > 0 && (int) $pending->amount > 0) {
+                $take = min((int) $pending->amount, $pool);
 
-            $toDeduct = min($pool, $amount);
-
-            foreach (self::allocateInteger($toDeduct, $weights) as $key => $slice) {
-                $remaining[$key] = max(0, $remaining[$key] - $slice);
+                foreach (self::allocateInteger($take, $weights) as $itemId => $slice) {
+                    $explicitRemainingItems[$itemId] = max(0, $explicitRemainingItems[$itemId] - $slice);
+                }
             }
         }
 
-        return $remaining;
+        foreach ($additionalPlannedItemIds as $plannedId) {
+            $id = (int) $plannedId;
+
+            if (isset($explicitRemainingItems[$id])) {
+                $explicitRemainingItems[$id] = 0;
+            }
+        }
+
+        // Phase 2: unallocated notes (chronological) across remaining balances
+        foreach ($unallocatedNotes as $note) {
+            $key = self::creditNoteLedgerKey($note);
+            $noteItemCredits[$key] = [];
+            $noteInstallmentCredits[$key] = [];
+            $noteInstallmentRefunds[$key] = [];
+
+            $noteAmount = max(0, (int) $note->amount);
+            $noteRefund = max(0, $note->effectiveRefundAmount());
+            $creditLeft = $noteAmount;
+
+            if ($noteRefund > 0) {
+                $paidGrossWeights = [];
+
+                foreach ($liveInstallmentIds as $instId) {
+                    $w = min($remainingInstGross[$instId] ?? 0, $remainingInstPaid[$instId] ?? 0);
+
+                    if ($w > 0) {
+                        $paidGrossWeights[$instId] = $w;
+                    }
+                }
+
+                $refundAlloc = $allocateRefundAcross($noteRefund, $paidGrossWeights, $liveInstallmentIds);
+                $noteInstallmentRefunds[$key] = $refundAlloc;
+
+                foreach ($refundAlloc as $instId => $refSlice) {
+                    $creditSlice = min($creditLeft, $refSlice, $remainingInstGross[$instId] ?? 0);
+
+                    if ($creditSlice > 0) {
+                        $deductInstallmentSlice($key, $instId, $creditSlice);
+                        $creditLeft -= $creditSlice;
+                    }
+                }
+            }
+
+            if ($creditLeft > 0) {
+                $tiers = [
+                    // Unpaid portion of live installments first
+                    function () use ($liveInstallmentIds, &$remainingInstGross, &$remainingInstPaid): array {
+                        $weights = [];
+
+                        foreach ($liveInstallmentIds as $instId) {
+                            $unpaid = max(0, ($remainingInstGross[$instId] ?? 0) - ($remainingInstPaid[$instId] ?? 0));
+
+                            if ($unpaid > 0) {
+                                $weights[$instId] = $unpaid;
+                            }
+                        }
+
+                        return $weights;
+                    },
+                    // Any remaining live installment gross
+                    function () use ($liveInstallmentIds, &$remainingInstGross): array {
+                        $weights = [];
+
+                        foreach ($liveInstallmentIds as $instId) {
+                            if (($remainingInstGross[$instId] ?? 0) > 0) {
+                                $weights[$instId] = $remainingInstGross[$instId];
+                            }
+                        }
+
+                        return $weights;
+                    },
+                    // Fallback: any remaining installment gross (including cancelled)
+                    function () use ($allInstallmentIds, &$remainingInstGross): array {
+                        $weights = [];
+
+                        foreach ($allInstallmentIds as $instId) {
+                            if (($remainingInstGross[$instId] ?? 0) > 0) {
+                                $weights[$instId] = $remainingInstGross[$instId];
+                            }
+                        }
+
+                        return $weights;
+                    },
+                ];
+
+                foreach ($tiers as $buildWeights) {
+                    if ($creditLeft <= 0) {
+                        break;
+                    }
+
+                    $weights = $buildWeights();
+                    $pool = array_sum($weights);
+
+                    if ($pool <= 0) {
+                        continue;
+                    }
+
+                    $take = min($creditLeft, $pool);
+
+                    foreach (self::allocateInteger($take, $weights) as $instId => $slice) {
+                        $deductInstallmentSlice($key, $instId, $slice);
+                        $creditLeft -= $slice;
+                    }
+                }
+            }
+        }
+
+        return [
+            'remainingItems' => $remainingItems,
+            'explicitRemainingItems' => $explicitRemainingItems,
+            'noteItemCredits' => $noteItemCredits,
+            'noteInstallmentCredits' => $noteInstallmentCredits,
+            'noteInstallmentRefunds' => $noteInstallmentRefunds,
+            'remainingInstallmentPaid' => $remainingInstPaid,
+        ];
     }
 
     /**
@@ -567,58 +992,18 @@ final class InvoiceFigures
         ?Collection $pendingAttempts = null,
         array $additionalPlannedItemIds = [],
     ): array {
-        $invoice->loadMissing(['items.installment', 'installments.plan.case']);
-        $breakdown = self::itemBreakdown($invoice);
-        $initial = [];
-
-        foreach ($breakdown as $itemId => $entry) {
-            $initial[(int) $itemId] = (int) $entry['gross'];
-        }
-
-        $entries = [];
-
-        foreach ($existingCreditNotes->sortBy([['issued_at', 'asc'], ['id', 'asc']]) as $note) {
-            if (! is_array($note->credited_item_ids) || $note->credited_item_ids === []) {
-                continue;
-            }
-
-            $entries[] = [
-                'targets' => array_values(array_map('intval', $note->credited_item_ids)),
-                'amount' => (int) $note->amount,
-            ];
-        }
-
-        foreach (($pendingAttempts ?? collect())->sortBy('id') as $pending) {
-            if (! is_array($pending->credited_item_ids) || $pending->credited_item_ids === []) {
-                continue;
-            }
-
-            $entries[] = [
-                'targets' => array_values(array_map('intval', $pending->credited_item_ids)),
-                'amount' => (int) $pending->amount,
-            ];
-        }
-
-        foreach ($additionalPlannedItemIds as $plannedId) {
-            $id = (int) $plannedId;
-            $gross = (int) ($breakdown[$id]['gross'] ?? 0);
-
-            if ($gross > 0) {
-                $entries[] = [
-                    'targets' => [$id],
-                    'amount' => $gross,
-                ];
-            }
-        }
-
-        return self::allocateSequentialBalances($initial, $entries);
+        return self::allocateCreditLedger(
+            $invoice,
+            $existingCreditNotes,
+            $pendingAttempts,
+            $additionalPlannedItemIds,
+        )['explicitRemainingItems'];
     }
 
     /**
-     * Cash refunded (cents) on $invoice attributable to $groupRows, using the
-     * same sequential remaining-balance allocator as remainingItemBalances()
-     * (explicitly targeted notes first, then unallocated notes across remaining
-     * paid balances) so full refunds always reduce every installment to 0.
+     * Cash refunded (cents) on $invoice attributable to $groupRows, derived
+     * directly from allocateCreditLedger() so full refunds always reduce every
+     * installment to 0 and multi-item / [r1, r2] allocations stay cent-exact.
      *
      * @param  Collection<int, PaymentInstallment>  $groupRows
      */
@@ -636,45 +1021,7 @@ final class InvoiceFigures
             return 0;
         }
 
-        $liveInstallments = $invoice->installments->reject(fn (PaymentInstallment $row) => $row->isCancelled())->values();
-        $initialPaid = [];
-
-        foreach ($liveInstallments as $row) {
-            $initialPaid[(int) $row->id] = $row->effectivePaidAmount();
-        }
-
-        $allLiveIds = array_keys($initialPaid);
-        $breakdown = null;
-        $explicitEntries = [];
-        $unallocatedEntries = [];
-
-        foreach ($invoice->creditNotes->sortBy([['issued_at', 'asc'], ['id', 'asc']]) as $note) {
-            $noteRefund = $note->effectiveRefundAmount();
-
-            if ($noteRefund <= 0) {
-                continue;
-            }
-
-            $matchedIds = [];
-
-            foreach ($liveInstallments as $row) {
-                if (self::attributedCreditForNote($invoice, $row, $note, $breakdown) > 0) {
-                    $matchedIds[] = (int) $row->id;
-                }
-            }
-
-            if ($matchedIds !== []) {
-                $explicitEntries[] = ['targets' => $matchedIds, 'amount' => $noteRefund];
-            } else {
-                $unallocatedEntries[] = ['targets' => $allLiveIds, 'amount' => $noteRefund];
-            }
-        }
-
-        $remainingPaid = self::allocateSequentialBalances(
-            $initialPaid,
-            [...$explicitEntries, ...$unallocatedEntries],
-        );
-
+        $remainingPaid = self::allocateCreditLedger($invoice)['remainingInstallmentPaid'];
         $groupRemaining = (int) $groupRows->sum(fn (PaymentInstallment $row) => $remainingPaid[(int) $row->id] ?? 0);
 
         return min($groupPaid, $invoice->refundedAmount(), max(0, $groupPaid - $groupRemaining));
@@ -682,115 +1029,69 @@ final class InvoiceFigures
 
     /**
      * Portion of $note->amount attributable to live (non-cancelled) payment-plan
-     * installments on $invoice. Excludes credit notes belonging solely to
-     * cancelled plan rates (already removed from payment_plans.total) or free
-     * positions outside any payment plan.
+     * installments on $invoice, derived from allocateCreditLedger().
      */
     public static function creditAmountForLivePlanInstallments(Invoice $invoice, CreditNote $note): int
     {
         $invoice->loadMissing(['installments.plan', 'items', 'creditNotes']);
-        $livePlan = $invoice->installments->filter(
-            fn (PaymentInstallment $row) => $row->payment_plan_id !== null && ! $row->isCancelled()
-        );
+        $livePlanIds = $invoice->installments
+            ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id !== null && ! $row->isCancelled())
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
 
-        if ($livePlan->isEmpty()) {
+        if ($livePlanIds === []) {
             return 0;
         }
 
-        $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
-            ? array_values(array_map('intval', $note->credited_item_ids))
-            : null;
+        $notes = $invoice->creditNotes;
 
-        if ($itemIds !== null) {
-            $breakdown = null;
-
-            return (int) $livePlan->sum(
-                fn (PaymentInstallment $row) => self::attributedCreditForNote($invoice, $row, $note, $breakdown)
-            );
+        if (! $notes->contains(fn (CreditNote $existing) => $existing->is($note))) {
+            $notes = $notes->concat([$note]);
         }
 
-        $settledTarget = self::settlementTargetInstallment($invoice, $note);
+        $allocations = self::allocateCreditLedger($invoice, $notes)['noteInstallmentCredits'][self::creditNoteLedgerKey($note)] ?? [];
+        $sum = 0;
 
-        if ($settledTarget !== null) {
-            return $settledTarget->isCancelled() ? 0 : (int) $note->amount;
+        foreach ($livePlanIds as $id) {
+            $sum += $allocations[$id] ?? 0;
         }
 
-        $liveFree = $invoice->installments->filter(
-            fn (PaymentInstallment $row) => $row->payment_plan_id === null && ! $row->isCancelled()
-        );
-
-        if ($liveFree->isEmpty()) {
-            return (int) $note->amount;
-        }
-
-        $livePlanRemaining = self::remainingGrossForInstallmentsExcludingNote($invoice, $livePlan, $note);
-        $liveFreeRemaining = self::remainingGrossForInstallmentsExcludingNote($invoice, $liveFree, $note);
-
-        if ($liveFreeRemaining === 0) {
-            return (int) $note->amount;
-        }
-
-        $liveTotal = $livePlanRemaining + $liveFreeRemaining;
-
-        return $liveTotal > 0 ? (int) round((int) $note->amount * $livePlanRemaining / $liveTotal) : 0;
+        return $sum;
     }
 
     /**
      * Portion of $note->amount attributable to live revenue installments on
      * $invoice (live plan rates when $includePlan is true, plus live free
-     * positions). Never counts credit notes belonging to cancelled plan rates
-     * that SettlePaymentPlan already removed from payment_plans.total.
+     * positions), derived from allocateCreditLedger().
      */
     public static function creditAmountForLiveInstallments(Invoice $invoice, CreditNote $note, bool $includePlan = true): int
     {
         $invoice->loadMissing(['installments.plan', 'items', 'creditNotes']);
-        $liveRows = $invoice->installments->filter(
-            fn (PaymentInstallment $row) => ! $row->isCancelled() && ($includePlan || $row->payment_plan_id === null)
-        );
+        $liveIds = $invoice->installments
+            ->filter(fn (PaymentInstallment $row) => ! $row->isCancelled() && ($includePlan || $row->payment_plan_id === null))
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
 
-        if ($liveRows->isEmpty()) {
+        if ($liveIds === []) {
             return 0;
         }
 
-        $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
-            ? array_values(array_map('intval', $note->credited_item_ids))
-            : null;
+        $notes = $invoice->creditNotes;
 
-        if ($itemIds !== null) {
-            $breakdown = null;
-
-            return (int) $liveRows->sum(
-                fn (PaymentInstallment $row) => self::attributedCreditForNote($invoice, $row, $note, $breakdown)
-            );
+        if (! $notes->contains(fn (CreditNote $existing) => $existing->is($note))) {
+            $notes = $notes->concat([$note]);
         }
 
-        $settledTarget = self::settlementTargetInstallment($invoice, $note);
+        $allocations = self::allocateCreditLedger($invoice, $notes)['noteInstallmentCredits'][self::creditNoteLedgerKey($note)] ?? [];
+        $sum = 0;
 
-        if ($settledTarget !== null) {
-            if ($settledTarget->isCancelled() || (! $includePlan && $settledTarget->payment_plan_id !== null)) {
-                return 0;
-            }
-
-            return (int) $note->amount;
+        foreach ($liveIds as $id) {
+            $sum += $allocations[$id] ?? 0;
         }
 
-        $liveIds = $liveRows->pluck('id')->map(fn ($id) => (int) $id)->all();
-        $excludedRows = $invoice->installments->reject(fn (PaymentInstallment $row) => in_array((int) $row->id, $liveIds, true));
-
-        if ($excludedRows->isEmpty()) {
-            return (int) $note->amount;
-        }
-
-        $liveRemaining = self::remainingGrossForInstallmentsExcludingNote($invoice, $liveRows, $note);
-        $excludedRemaining = self::remainingGrossForInstallmentsExcludingNote($invoice, $excludedRows, $note);
-
-        if ($excludedRemaining === 0) {
-            return (int) $note->amount;
-        }
-
-        $totalRemaining = $liveRemaining + $excludedRemaining;
-
-        return $totalRemaining > 0 ? (int) round((int) $note->amount * $liveRemaining / $totalRemaining) : 0;
+        return $sum;
     }
 
     private static function settlementTargetInstallment(Invoice $invoice, CreditNote $note): ?PaymentInstallment
@@ -820,37 +1121,6 @@ final class InvoiceFigures
         }
 
         return null;
-    }
-
-    /**
-     * Remaining gross across $rows after deducting explicit credit notes
-     * (credited_item_ids or settlement_key) on $invoice other than $excludedNote.
-     *
-     * @param  Collection<int, PaymentInstallment>  $rows
-     */
-    private static function remainingGrossForInstallmentsExcludingNote(
-        Invoice $invoice,
-        Collection $rows,
-        CreditNote $excludedNote,
-    ): int {
-        $breakdown = null;
-        $remaining = 0;
-
-        foreach ($rows as $row) {
-            $credited = 0;
-
-            foreach ($invoice->creditNotes as $other) {
-                if ($excludedNote->exists && $other->id === $excludedNote->id) {
-                    continue;
-                }
-
-                $credited += self::attributedCreditForNote($invoice, $row, $other, $breakdown);
-            }
-
-            $remaining += max(0, (int) $row->amount - $credited);
-        }
-
-        return $remaining;
     }
 
     /**
@@ -1552,6 +1822,39 @@ final class InvoiceFigures
 
                 if ($posRemaining !== null && $amount <= $posRemaining->gross) {
                     return $posRemaining->share($amount);
+                }
+            }
+
+            if ($earlier->isNotEmpty() && count($positionFigures->rates) === 1) {
+                $invoiceRemaining = self::remainderFromEarlierCreditNotes(
+                    $invoice,
+                    $full,
+                    $earlier,
+                    $full->gross - $earlierTotal,
+                    strict: count($full->rates) > 1,
+                );
+
+                if ($invoiceRemaining !== null) {
+                    $targetRate = (int) $positionFigures->rates[0]['rate'];
+                    $remainingLine = collect($invoiceRemaining->rates)->first(
+                        fn (array $line) => (int) $line['rate'] === $targetRate,
+                    );
+
+                    if ($remainingLine !== null) {
+                        $lineGross = (int) $remainingLine['net'] + (int) $remainingLine['vat'];
+
+                        if ($amount <= $lineGross) {
+                            return (new self(
+                                $lineGross,
+                                (int) $remainingLine['net'],
+                                (int) $remainingLine['vat'],
+                                $targetRate,
+                                $full->vatNote,
+                                [$remainingLine],
+                                $full->smallBusiness,
+                            ))->share($amount);
+                        }
+                    }
                 }
             }
 

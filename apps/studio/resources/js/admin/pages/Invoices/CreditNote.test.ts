@@ -62,10 +62,14 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
         invoice: { ...base, hasStripePayment: true },
         creditable: 68_500,
         draft: null,
+        draftState: { creditFreeOnly: false, refundAmount: 68_500, creditFullRemainder: false, positions: [1, 2], amount: 68_500, effectiveRefundAmount: 68_500, over: false, stripeRefundAmount: null },
         studioName: 'Atelier Nordlicht',
         refundToken: 'tok-cn-ui-1',
       }),
     })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      creditFreeOnly: false, refundAmount: 68_500, creditFullRemainder: false, positions: [1, 2], amount: 68_500, effectiveRefundAmount: 68_500, over: false, stripeRefundAmount: null,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     app.config.globalProperties.$page = { url: '/rechnungen/in-5/gutschrift/neu', props: { brand: 'Atelier Nordlicht' } } as never
     app.use(createI18n({ legacy: false, locale: 'de', messages: { de } })).mount(root)
     await settle()
@@ -82,6 +86,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     const skipLabel = [...root.querySelectorAll('label')].find((l) => l.textContent?.includes('Ohne Stripe-Erstattung'))!
     const skipBtn = skipLabel.querySelector<HTMLButtonElement>('button[role="checkbox"]')!
     skipBtn.click()
+    await new Promise((r) => setTimeout(r, 180))
     await settle()
 
     expect(root.textContent).toContain('Der Kunde bekommt über Auri kein Geld zurück')
@@ -103,6 +108,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     expect(postSpy).toHaveBeenCalledTimes(1)
     expect(postSpy.mock.calls[0][1]).toMatchObject({ without_stripe_refund: true })
 
+    fetchSpy.mockRestore()
     app.unmount()
   })
 
@@ -122,6 +128,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
         invoice: singleItemInvoice,
         creditable: 20_000,
         draft: null,
+        draftState: { creditFreeOnly: false, refundAmount: 20_000, creditFullRemainder: false, positions: [1], amount: 29_500, effectiveRefundAmount: 29_500, over: true, stripeRefundAmount: null },
         studioName: 'Atelier Nordlicht',
         refundToken: 'tok-cn-tf5-1',
       }),
@@ -144,12 +151,16 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     const root = document.createElement('div')
     document.body.append(root)
 
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      creditFreeOnly: false, refundAmount: 68_500, creditFullRemainder: false, positions: [], amount: 0, effectiveRefundAmount: 0, over: false, stripeRefundAmount: null,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     const app = createApp({
       render: () => h(CreditNote, {
         invoice: { ...base, hasStripePayment: true },
         creditable: 68_500,
         stripeRefundable: 25_000,
         draft: null,
+        draftState: { creditFreeOnly: false, refundAmount: 68_500, creditFullRemainder: false, positions: [1, 2], amount: 68_500, effectiveRefundAmount: 68_500, over: false, stripeRefundAmount: 25_000 },
         studioName: 'Atelier Nordlicht',
         refundToken: 'tok-cn-tf5-2',
       }),
@@ -165,9 +176,11 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     for (const cb of root.querySelectorAll<HTMLButtonElement>('table button[role="checkbox"]')) {
       cb.click()
     }
+    await new Promise((r) => setTimeout(r, 180))
     await settle()
     expect(root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true)
 
+    fetchSpy.mockRestore()
     await new Promise((r) => setTimeout(r, 30))
     app.unmount()
   })
@@ -188,6 +201,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
         creditedPositions: [1],
         unallocatedCreditAmount: 10_000,
         draft: null,
+        draftState: { creditFreeOnly: false, refundAmount: 39_000, creditFullRemainder: false, positions: [2], amount: 39_000, effectiveRefundAmount: 39_000, over: false, stripeRefundAmount: null },
         studioName: 'Atelier Nordlicht',
         refundToken: 'tok-cn-m01-ui',
       } as never),
@@ -242,6 +256,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
         unallocatedCreditAmount: 15_000,
         canCreditFullRemainder: true,
         draft: null,
+        draftState: { creditFreeOnly: false, refundAmount: 7_600, creditFullRemainder: true, positions: null, amount: 7_600, effectiveRefundAmount: 7_600, over: false, stripeRefundAmount: null },
         studioName: 'Atelier Nordlicht',
         refundToken: 'tok-cn-f04-rem',
       } as never),
@@ -414,6 +429,9 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     const root = document.createElement('div')
     document.body.append(root)
 
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      creditFreeOnly: false, refundAmount: 12_000, creditFullRemainder: false, positions: null, amount: 42_000, effectiveRefundAmount: 12_000, over: false, stripeRefundAmount: null,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     const app = createApp({
       render: () => h(CreditNote, {
         invoice: { ...base, hasStripePayment: true },
@@ -422,6 +440,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
         unpaidPartialAmount: 30_000,
         stripeRefundable: 20_000,
         draft: null,
+        draftState: { creditFreeOnly: false, refundAmount: 20_000, creditFullRemainder: false, positions: null, amount: 50_000, effectiveRefundAmount: 20_000, over: false, stripeRefundAmount: null },
         studioName: 'Atelier Nordlicht',
         refundToken: 'tok-st-ui-1',
       } as never),
@@ -436,9 +455,10 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
 
     refundInput.value = '120.00'
     refundInput.dispatchEvent(new Event('input'))
+    await new Promise((r) => setTimeout(r, 180))
     await settle()
 
-    // Document total = 300 € unpaid + 120 € refund = 420,00 €
+    // Document total = 300 € unpaid + 120 € refund = 420,00 € (returned by server)
     expect(root.textContent).toContain('420,00')
 
     const reason = root.querySelector<HTMLTextAreaElement>('textarea')!
@@ -456,6 +476,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     })
     expect(postSpy.mock.calls[0][1]).not.toHaveProperty('positions')
 
+    fetchSpy.mockRestore()
     app.unmount()
   })
 
@@ -474,6 +495,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
         unpaidFreePositions: [2],
         stripeRefundable: 8_000,
         draft: null,
+        draftState: { creditFreeOnly: true, refundAmount: 8_000, creditFullRemainder: false, positions: null, amount: 11_900, effectiveRefundAmount: 0, over: false, stripeRefundAmount: null },
         studioName: 'Atelier Nordlicht',
         refundToken: 'tok-st14-free',
       } as never),
@@ -568,6 +590,9 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     const root = document.createElement('div')
     document.body.append(root)
 
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      creditFreeOnly: false, refundAmount: 8_000, creditFullRemainder: false, positions: null, amount: 8_000, effectiveRefundAmount: 8_000, over: false, stripeRefundAmount: null,
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
     const app = createApp({
       render: () => h(CreditNote, {
         invoice: { ...base, hasStripePayment: false },
@@ -577,6 +602,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
         unpaidFreeAmount: 11_900,
         unpaidFreePositions: [2],
         draft: { credit_free_only: true, positions: [2], refund_amount: 0, reason: 'Anfahrt Entwurf' },
+        draftState: { creditFreeOnly: true, refundAmount: 8_000, creditFullRemainder: false, positions: null, amount: 11_900, effectiveRefundAmount: 0, over: false, stripeRefundAmount: null },
         studioName: 'Atelier Nordlicht',
         refundToken: 'tok-st25-reopen',
       } as never),
@@ -588,6 +614,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     // Uncheck "Nur offene freie Positionen ohne Erstattung gutschreiben"
     const toggle = root.querySelector<HTMLButtonElement>('[role="checkbox"]')!
     toggle.click()
+    await new Promise((r) => setTimeout(r, 180))
     await settle()
 
     const refundInput = root.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!
@@ -596,6 +623,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     expect(refundInput.value).toBe('80.00')
     expect(submitBtn.disabled).toBe(false)
 
+    fetchSpy.mockRestore()
     await new Promise((r) => setTimeout(r, 30))
     app.unmount()
   })
@@ -733,6 +761,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     expect(emptyBoxes).toHaveLength(2)
     expect(emptyBoxes.every((b) => b.getAttribute('aria-checked') === 'false')).toBe(true)
     expect(rootEmpty.textContent).toContain('0,00')
+    await new Promise((r) => setTimeout(r, 30))
     appEmpty.unmount()
 
     // Part B: toggling a position queries server /gutschrift/berechnen and renders & posts the exact server sentinel (123,45 €) instead of client math (295,00 €)

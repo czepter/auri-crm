@@ -29,18 +29,30 @@ class CreditNoteDraft extends Model
     }
 
     /**
-     * Single server source for draft form state and draft gross amount, shared
-     * by CreditNoteDraft::resolvedAmount() (for /rechnungen) and
-     * InvoiceController::creditNoteForm() (for CreditNote.vue).
+     * Single server source for draft/builder state and gross amount, shared by
+     * CreditNoteDraft::resolvedAmount() (/rechnungen),
+     * InvoiceController::creditNoteForm(), and InvoiceController::creditNoteState().
      *
      * @param  array<string, mixed>|null  $payload
      * @param  list<int>|null  $creditedIds
-     * @return array{creditFreeOnly: bool, refundAmount: int, creditFullRemainder: bool, amount: int}
+     * @return array{
+     *     creditFreeOnly: bool,
+     *     refundAmount: int,
+     *     creditFullRemainder: bool,
+     *     positions: ?list<int>,
+     *     amount: int,
+     *     effectiveRefundAmount: int,
+     *     over: bool,
+     *     stripeRefundAmount: ?int,
+     * }
      */
     public static function resolveState(
         Invoice $invoice,
         ?array $payload,
         ?array $creditedIds = null,
+        ?CreditNoteRefundAttempt $pendingAttempt = null,
+        ?int $stripeRefundable = null,
+        bool $withoutStripeRefund = false,
     ): array {
         $invoice->loadMissing(['items.installment', 'installments.plan', 'creditNotes', 'case.primaryShoot']);
         $payload ??= [];
@@ -53,8 +65,9 @@ class CreditNoteDraft extends Model
 
         $items = $invoice->items->values();
         $grosses = InvoiceDetailData::itemGrosses($invoice);
-        $draftPositions = is_array($payload['positions'] ?? null)
-            ? array_values(array_filter(array_map('intval', $payload['positions']), fn (int $pos) => $pos >= 1 && $pos <= $items->count()))
+        $hasPositionsKey = array_key_exists('positions', $payload) && is_array($payload['positions']);
+        $draftPositions = $hasPositionsKey
+            ? array_values(array_unique(array_filter(array_map('intval', $payload['positions']), fn (int $pos) => $pos >= 1 && $pos <= $items->count())))
             : null;
 
         $figures = InvoiceFigures::forInvoice($invoice);
@@ -63,6 +76,36 @@ class CreditNoteDraft extends Model
         $creditable = $invoice->refundableAmount();
         $openPartialUnpaid = $isOrderCancelled ? $invoice->openPartialPlanUnpaidAmount() : 0;
         $openFreeUnpaid = ($isOrderCancelled && $openPartialUnpaid === 0) ? $invoice->openFreeUnpaidAmount() : 0;
+        $hasStripePayment = $invoice->installments->contains(fn (PaymentInstallment $row) => $row->stripeCheckoutSettlements()->where('applied', true)->exists());
+
+        $computeStripeCap = static fn (int $effectiveRefund): ?int => $hasStripePayment
+            && ! $withoutStripeRefund
+            && $stripeRefundable !== null
+            && $effectiveRefund > 0
+            && $stripeRefundable < $effectiveRefund
+            ? $stripeRefundable
+            : null;
+
+        if ($pendingAttempt !== null) {
+            $pendingPositions = is_array($pendingAttempt->credited_item_ids)
+                ? IssueCreditNote::itemIdsToPositions($invoice, array_values(array_map('intval', $pendingAttempt->credited_item_ids)))
+                : null;
+            $amount = (int) $pendingAttempt->amount;
+            $effectiveRefund = $pendingAttempt->effectiveRefundAmount();
+            $pendingFreeOnly = $isOrderCancelled && $effectiveRefund === 0 && $openFreeUnpaid > 0;
+            $pendingFullRemainder = ! $isOrderCancelled && $pendingPositions === null;
+
+            return [
+                'creditFreeOnly' => $pendingFreeOnly,
+                'refundAmount' => $effectiveRefund,
+                'creditFullRemainder' => $pendingFullRemainder,
+                'positions' => $pendingPositions,
+                'amount' => $amount,
+                'effectiveRefundAmount' => $effectiveRefund,
+                'over' => false,
+                'stripeRefundAmount' => $computeStripeCap($effectiveRefund),
+            ];
+        }
 
         $hasSettledRetention = ! $isOrderCancelled && $hasMixedVat && IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes);
         $unallocatedCreditAmount = (int) $invoice->creditNotes
@@ -91,7 +134,7 @@ class CreditNoteDraft extends Model
 
         // Saving a free-only draft never clobbers the refundable Einbehalt default.
         $hasSavedFreeOnlyZero = ! empty($payload['credit_free_only']) && ((int) ($payload['refund_amount'] ?? 0) === 0);
-        $refundAmount = ($hasSavedFreeOnlyZero || ! isset($payload['refund_amount']))
+        $refundAmount = ($hasSavedFreeOnlyZero || ! array_key_exists('refund_amount', $payload) || $payload['refund_amount'] === null)
             ? $creditable
             : max(0, (int) $payload['refund_amount']);
 
@@ -105,6 +148,8 @@ class CreditNoteDraft extends Model
                         : ! $hasSelectableWithinCreditable)
                     : false));
 
+        $resolvedPositions = null;
+
         if ($creditFreeOnly) {
             $amount = $openFreeUnpaid;
         } elseif ($isOrderCancelled) {
@@ -112,28 +157,57 @@ class CreditNoteDraft extends Model
         } elseif ($creditFullRemainder) {
             $amount = $openPartialUnpaid + $creditable;
         } elseif ($draftPositions !== null) {
-            $draftItemIds = collect($draftPositions)
-                ->map(fn (int $pos) => (int) $items[$pos - 1]->id)
-                ->reject(fn (int $id) => in_array($id, $creditedIds, true))
-                ->unique()
-                ->values()
-                ->all();
+            $selectedItemIds = [];
+            $selectedPos = [];
 
-            $amount = $draftItemIds === [] ? 0 : InvoiceFigures::forItems($invoice, $draftItemIds)->gross;
+            foreach ($draftPositions as $pos) {
+                $id = (int) $items[$pos - 1]->id;
+
+                if (! in_array($id, $creditedIds, true)) {
+                    $selectedItemIds[] = $id;
+                    $selectedPos[] = $pos;
+                }
+            }
+
+            sort($selectedPos);
+            $resolvedPositions = $selectedPos;
+            $amount = $selectedItemIds === [] ? 0 : InvoiceFigures::forItems($invoice, $selectedItemIds)->gross;
         } else {
             $singleItem = count($grosses) === 1;
+            $selectedPos = [];
+            $amount = 0;
 
-            $amount = collect($grosses)->reduce(
-                fn (int $sum, int $gross, int $index) => $sum + (! in_array((int) ($items[$index]->id ?? 0), $creditedIds, true) && ($singleItem || ($payload['taken'][$index] ?? true)) ? $gross : 0),
-                0,
-            );
+            foreach ($grosses as $index => $gross) {
+                $itemId = (int) ($items[$index]->id ?? 0);
+
+                if (! in_array($itemId, $creditedIds, true) && ($singleItem || ($payload['taken'][$index] ?? true))) {
+                    $amount += $gross;
+                    $selectedPos[] = $index + 1;
+                }
+            }
+
+            $resolvedPositions = $selectedPos;
         }
+
+        $effectiveRefundAmount = $creditFreeOnly
+            ? 0
+            : ($isOrderCancelled ? $refundAmount : $amount);
+
+        $over = $creditFreeOnly
+            ? false
+            : ($isOrderCancelled
+                ? $refundAmount > $creditable
+                : (! $creditFullRemainder && $amount > $creditable));
 
         return [
             'creditFreeOnly' => $creditFreeOnly,
             'refundAmount' => $refundAmount,
             'creditFullRemainder' => $creditFullRemainder,
+            'positions' => $resolvedPositions,
             'amount' => $amount,
+            'effectiveRefundAmount' => $effectiveRefundAmount,
+            'over' => $over,
+            'stripeRefundAmount' => $computeStripeCap($effectiveRefundAmount),
         ];
     }
 

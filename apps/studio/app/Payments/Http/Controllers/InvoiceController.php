@@ -907,7 +907,13 @@ class InvoiceController extends Controller
         }
 
         $sanitizedDraft = InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload);
-        $draftState = CreditNoteDraft::resolveState($invoice, $sanitizedDraft, $creditedItemIds);
+        $draftState = CreditNoteDraft::resolveState(
+            $invoice,
+            $sanitizedDraft,
+            $creditedItemIds,
+            $pendingAttempt,
+            min($creditable, $stripeRefundable),
+        );
 
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => $detail,
@@ -1038,6 +1044,56 @@ class InvoiceController extends Controller
         ];
     }
 
+    /** Live server-side state/amount calculation for CreditNote.vue on user interaction. */
+    public function creditNoteState(Request $request, Invoice $invoice): JsonResponse
+    {
+        self::authorizeProject($invoice->case);
+
+        $invoice->loadMissing(['case.primaryShoot', 'installments.plan', 'items.installment', 'creditNotes']);
+        abort_unless($invoice->canIssueCreditNote(), 404);
+
+        $validated = $request->validate([
+            'positions' => ['nullable', 'array'],
+            'positions.*' => ['integer', 'min:1'],
+            'credit_full_remainder' => ['sometimes', 'boolean'],
+            'credit_free_only' => ['sometimes', 'boolean'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
+            'without_stripe_refund' => ['sometimes', 'boolean'],
+            'refund_token' => ['nullable', 'string', 'max:128'],
+        ]);
+
+        $refundToken = isset($validated['refund_token']) && trim((string) $validated['refund_token']) !== ''
+            ? trim((string) $validated['refund_token'])
+            : null;
+
+        $otherPendingAttempts = CreditNoteRefundAttempt::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->when($refundToken !== null, fn ($q) => $q->where('request_token', '!=', $refundToken))
+            ->get();
+
+        $creditable = $invoice->refundableAmount();
+        $stripeRefundable = IssueCreditNote::stripeRefundableAmount($invoice, $otherPendingAttempts);
+        $creditedItemIds = $invoice->creditNotes
+            ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
+            ->merge($otherPendingAttempts->flatMap(fn (CreditNoteRefundAttempt $attempt) => is_array($attempt->credited_item_ids) ? $attempt->credited_item_ids : []))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $state = CreditNoteDraft::resolveState(
+            $invoice,
+            $validated,
+            $creditedItemIds,
+            stripeRefundable: min($creditable, $stripeRefundable),
+            withoutStripeRefund: $request->boolean('without_stripe_refund'),
+        );
+
+        return response()->json($state);
+    }
+
     /** Die Vorschau der Gutschrift aus einem ungespeicherten Entwurf: keine Nummer gezogen, nichts geschrieben. */
     public function creditNotePreview(
         Request $request,
@@ -1072,6 +1128,7 @@ class InvoiceController extends Controller
                 $creditedItemIds,
                 isset($validated['amount']) ? (int) $validated['amount'] : null,
                 refundAmount: $refundAmount,
+                requestToken: $validated['refund_token'] ?? null,
             );
         } elseif ($amount === 0 && $refundAmount !== null) {
             $openUnpaid = $invoice->isOrderCancelled() ? $invoice->openPartialPlanUnpaidAmount() : 0;
