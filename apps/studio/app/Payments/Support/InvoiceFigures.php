@@ -126,14 +126,13 @@ final class InvoiceFigures
     }
 
     /**
-     * Credit note amount attributable to the plan rate(s) on $invoice. Credit
-     * notes with explicit `credited_item_ids` credit only the rate items they
-     * name (so crediting a free position leaves the deposit untouched); legacy
-     * notes without `credited_item_ids` allocate proportionally by gross share.
+     * Credit note amount attributable to the plan rate(s) on $invoice, derived
+     * from allocateCreditLedger() so position-bound and unallocated credits
+     * follow one single sequential rule (no phantom deposits on final invoices).
      */
     public static function rateCreditedAmount(Invoice $invoice, ?int $rateGross = null): int
     {
-        $invoice->loadMissing(['creditNotes', 'items.installment']);
+        $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan']);
         $credited = $invoice->creditedAmount();
 
         if ($credited === 0) {
@@ -147,41 +146,33 @@ final class InvoiceFigures
             return $credited;
         }
 
-        $breakdown = null;
+        $ledger = self::allocateCreditLedger($invoice);
+        $rateItemIds = $invoice->items
+            ->whereNotNull('payment_installment_id')
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
         $allocated = 0;
 
-        foreach ($invoice->creditNotes as $note) {
-            $noteAmount = (int) $note->amount;
-            $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
-                ? array_values(array_map('intval', $note->credited_item_ids))
-                : null;
-
-            if ($itemIds === null) {
-                $allocated += (int) round($noteAmount * $rateGross / $invoiceGross);
-
-                continue;
+        if ($rateItemIds !== []) {
+            foreach ($ledger['noteItemCredits'] as $byItem) {
+                foreach ($rateItemIds as $itemId) {
+                    $allocated += $byItem[$itemId] ?? 0;
+                }
             }
+        } else {
+            $rateInstIds = $invoice->installments
+                ->whereNotNull('payment_plan_id')
+                ->pluck('id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
 
-            $matched = $invoice->items->filter(fn (InvoiceItem $item) => in_array((int) $item->id, $itemIds, true));
-            $rateItems = $matched->whereNotNull('payment_installment_id');
-            $freeItems = $matched->whereNull('payment_installment_id');
-
-            if ($rateItems->isEmpty()) {
-                continue;
+            foreach ($ledger['noteInstallmentCredits'] as $byInst) {
+                foreach ($rateInstIds as $instId) {
+                    $allocated += $byInst[$instId] ?? 0;
+                }
             }
-
-            if ($freeItems->isEmpty()) {
-                $allocated += $noteAmount;
-
-                continue;
-            }
-
-            $breakdown ??= self::itemBreakdown($invoice);
-            $ratePartGross = $rateItems->sum(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0));
-            $matchedGross = $matched->sum(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0));
-            $allocated += $matchedGross > 0
-                ? (int) round($noteAmount * $ratePartGross / $matchedGross)
-                : 0;
         }
 
         return min($rateGross, max(0, $allocated));
@@ -274,24 +265,14 @@ final class InvoiceFigures
                 ->all();
         }
 
-        $breakdown = null;
+        $ledger = self::allocateCreditLedger($invoice);
+        $instId = (int) $installment->id;
         $entries = [];
 
         foreach ($invoice->creditNotes as $note) {
-            $ownShare = self::attributedCreditForNote($invoice, $installment, $note, $breakdown);
+            $key = self::creditNoteLedgerKey($note);
 
-            if ($ownShare > 0) {
-                $entries[] = $format($note);
-
-                continue;
-            }
-
-            $allocatedElsewhere = $invoice->installments->contains(
-                fn (PaymentInstallment $other) => ! $other->is($installment)
-                    && self::attributedCreditForNote($invoice, $other, $note, $breakdown) > 0
-            );
-
-            if (! $allocatedElsewhere) {
+            if (($ledger['noteInstallmentCredits'][$key][$instId] ?? 0) > 0) {
                 $entries[] = $format($note);
             }
         }
@@ -417,16 +398,15 @@ final class InvoiceFigures
     }
 
     /**
-     * Total credited amount on $invoice attributable to $matchingItems.
-     * Position-selected credit notes (credited_item_ids) count only for the
-     * selected items they cover; unallocated credit notes split proportionally
-     * across the remaining uncredited balance (not the original invoice gross).
+     * Total credited amount on $invoice attributable to $matchingItems,
+     * derived directly from allocateCreditLedger() so QuoteLines::billedGross()
+     * matches remaining item balances across every sequence of credit notes.
      *
      * @param  Collection<int, InvoiceItem>  $matchingItems
      */
     public static function attributedCreditForItems(Invoice $invoice, Collection $matchingItems, int $matchingShare): int
     {
-        $invoice->loadMissing(['items', 'installments', 'creditNotes']);
+        $invoice->loadMissing(['items.installment', 'installments.plan', 'creditNotes']);
 
         if ($invoice->creditNotes->isEmpty() || $matchingItems->isEmpty()) {
             return 0;
@@ -442,63 +422,17 @@ final class InvoiceFigures
             return $matchingShare;
         }
 
-        $allItemIds = $invoice->items->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $ledger = self::allocateCreditLedger($invoice);
         $matchingIds = $matchingItems->pluck('id')->map(fn ($id) => (int) $id)->all();
-        $breakdown = null;
-        $allocatedTotal = 0;
-        $allocatedToMatching = 0;
-        $unallocatedTotal = 0;
+        $allocated = 0;
 
-        foreach ($invoice->creditNotes as $note) {
-            $noteAmount = (int) $note->amount;
-            $selectedIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
-                ? array_values(array_map('intval', $note->credited_item_ids))
-                : null;
-
-            if ($selectedIds !== null && count(array_intersect($selectedIds, $allItemIds)) === count($selectedIds)) {
-                $allocatedTotal += $noteAmount;
-                $matched = array_values(array_intersect($selectedIds, $matchingIds));
-
-                if ($matched === []) {
-                    continue;
-                }
-
-                if (count($matched) === count($selectedIds)) {
-                    $allocatedToMatching += $noteAmount;
-
-                    continue;
-                }
-
-                $breakdown ??= self::itemBreakdown($invoice);
-                $selectedGross = 0;
-                $matchedGross = 0;
-
-                foreach ($selectedIds as $id) {
-                    $gross = (int) ($breakdown[$id]['gross'] ?? 0);
-                    $selectedGross += $gross;
-
-                    if (in_array($id, $matched, true)) {
-                        $matchedGross += $gross;
-                    }
-                }
-
-                $allocatedToMatching += $selectedGross > 0
-                    ? (int) round($noteAmount * $matchedGross / $selectedGross)
-                    : 0;
-
-                continue;
+        foreach ($ledger['noteItemCredits'] as $byItem) {
+            foreach ($matchingIds as $itemId) {
+                $allocated += $byItem[$itemId] ?? 0;
             }
-
-            $unallocatedTotal += $noteAmount;
         }
 
-        $remainingInvoiceGross = max(0, $invoiceGross - $allocatedTotal);
-        $remainingMatchingShare = max(0, $matchingShare - $allocatedToMatching);
-        $unallocatedToMatching = $unallocatedTotal > 0 && $remainingInvoiceGross > 0
-            ? (int) round($unallocatedTotal * $remainingMatchingShare / $remainingInvoiceGross)
-            : 0;
-
-        return min($matchingShare, $allocatedToMatching + $unallocatedToMatching);
+        return min($matchingShare, max(0, $allocated));
     }
 
     /**
@@ -575,12 +509,21 @@ final class InvoiceFigures
         }
 
         $breakdown = $hasItems ? self::itemBreakdown($invoice) : [];
+        /** @var array<int, array<int, int>> $remainingItemRateGross */
+        $remainingItemRateGross = [];
 
         if ($hasItems) {
             foreach ($invoice->items as $item) {
                 $itemId = (int) $item->id;
                 $gross = max(0, (int) ($breakdown[$itemId]['gross'] ?? 0));
                 $remainingItems[$itemId] = $gross;
+                $remainingItemRateGross[$itemId] = [];
+
+                foreach ($breakdown[$itemId]['rates'] ?? [] as $rateLine) {
+                    $r = (int) $rateLine['rate'];
+                    $remainingItemRateGross[$itemId][$r] = ($remainingItemRateGross[$itemId][$r] ?? 0)
+                        + (int) $rateLine['net'] + (int) $rateLine['vat'];
+                }
 
                 $instId = $item->payment_installment_id !== null
                     ? (int) $item->payment_installment_id
@@ -774,33 +717,27 @@ final class InvoiceFigures
             $noteRefund = max(0, $note->effectiveRefundAmount());
 
             if ($hasItems && $entry['targetItems'] !== [] && $noteAmount > 0) {
-                $weights = [];
+                $allocatedByItem = self::allocateNoteAmountAcrossItems(
+                    $entry['targetItems'],
+                    $noteAmount,
+                    $note->tax_lines,
+                    $remainingItems,
+                    $remainingItemRateGross,
+                );
 
-                foreach ($entry['targetItems'] as $itemId) {
-                    if (($remainingItems[$itemId] ?? 0) > 0) {
-                        $weights[$itemId] = $remainingItems[$itemId];
+                foreach ($allocatedByItem as $itemId => $slice) {
+                    if ($slice <= 0) {
+                        continue;
                     }
-                }
 
-                $pool = array_sum($weights);
+                    $remainingItems[$itemId] = max(0, $remainingItems[$itemId] - $slice);
+                    $noteItemCredits[$key][$itemId] = ($noteItemCredits[$key][$itemId] ?? 0) + $slice;
 
-                if ($pool > 0) {
-                    $take = min($noteAmount, $pool);
+                    $instId = $itemInstallment[$itemId] ?? 0;
 
-                    foreach (self::allocateInteger($take, $weights) as $itemId => $slice) {
-                        if ($slice <= 0) {
-                            continue;
-                        }
-
-                        $remainingItems[$itemId] = max(0, $remainingItems[$itemId] - $slice);
-                        $noteItemCredits[$key][$itemId] = ($noteItemCredits[$key][$itemId] ?? 0) + $slice;
-
-                        $instId = $itemInstallment[$itemId] ?? 0;
-
-                        if ($instId > 0) {
-                            $remainingInstGross[$instId] = max(0, ($remainingInstGross[$instId] ?? 0) - $slice);
-                            $noteInstallmentCredits[$key][$instId] = ($noteInstallmentCredits[$key][$instId] ?? 0) + $slice;
-                        }
+                    if ($instId > 0) {
+                        $remainingInstGross[$instId] = max(0, ($remainingInstGross[$instId] ?? 0) - $slice);
+                        $noteInstallmentCredits[$key][$instId] = ($noteInstallmentCredits[$key][$instId] ?? 0) + $slice;
                     }
                 }
             } elseif ($entry['targetInstallments'] !== [] && $noteAmount > 0) {
@@ -974,6 +911,124 @@ final class InvoiceFigures
             'noteInstallmentRefunds' => $noteInstallmentRefunds,
             'remainingInstallmentPaid' => $remainingInstPaid,
         ];
+    }
+
+    /**
+     * Allocates $noteAmount across $targetItems weighted by running remaining
+     * balances. When stored $taxLines match $noteAmount and fit the target
+     * items' remaining per-rate grosses, allocates per tax rate first so exact
+     * 50/50 ties across different VAT rates stay cent-aligned with tax_lines.
+     *
+     * @param  list<int>  $targetItems
+     * @param  array<int, int>  $remainingItems
+     * @param  array<int, array<int, int>>  $remainingItemRateGross
+     * @return array<int, int>
+     */
+    private static function allocateNoteAmountAcrossItems(
+        array $targetItems,
+        int $noteAmount,
+        mixed $taxLines,
+        array $remainingItems,
+        array &$remainingItemRateGross,
+    ): array {
+        if (is_array($taxLines) && $taxLines !== []) {
+            $rateTargets = [];
+
+            foreach ($taxLines as $line) {
+                if (! is_array($line) || ! isset($line['rate'], $line['net'], $line['vat'])) {
+                    $rateTargets = [];
+
+                    break;
+                }
+
+                $r = (int) $line['rate'];
+                $g = (int) $line['net'] + (int) $line['vat'];
+
+                if ($g > 0) {
+                    $rateTargets[$r] = ($rateTargets[$r] ?? 0) + $g;
+                }
+            }
+
+            if ($rateTargets !== [] && array_sum($rateTargets) === $noteAmount) {
+                $trialRateGross = $remainingItemRateGross;
+                $trialItems = [];
+                $fitsAll = true;
+
+                // Allocate rates touching fewest target items first so multi-rate items keep capacity.
+                uksort($rateTargets, function (int $a, int $b) use ($targetItems, $trialRateGross): int {
+                    $countA = count(array_filter($targetItems, fn (int $id) => ($trialRateGross[$id][$a] ?? 0) > 0));
+                    $countB = count(array_filter($targetItems, fn (int $id) => ($trialRateGross[$id][$b] ?? 0) > 0));
+
+                    return $countA <=> $countB;
+                });
+
+                foreach ($rateTargets as $rate => $rateGross) {
+                    $weights = [];
+
+                    foreach ($targetItems as $itemId) {
+                        $cap = min($trialRateGross[$itemId][$rate] ?? 0, max(0, ($remainingItems[$itemId] ?? 0) - ($trialItems[$itemId] ?? 0)));
+
+                        if ($cap > 0) {
+                            $weights[$itemId] = $cap;
+                        }
+                    }
+
+                    if (array_sum($weights) < $rateGross) {
+                        $fitsAll = false;
+
+                        break;
+                    }
+
+                    foreach (self::allocateInteger($rateGross, $weights) as $itemId => $slice) {
+                        if ($slice <= 0) {
+                            continue;
+                        }
+
+                        $trialRateGross[$itemId][$rate] = max(0, $trialRateGross[$itemId][$rate] - $slice);
+                        $trialItems[$itemId] = ($trialItems[$itemId] ?? 0) + $slice;
+                    }
+                }
+
+                if ($fitsAll) {
+                    $remainingItemRateGross = $trialRateGross;
+
+                    return $trialItems;
+                }
+            }
+        }
+
+        $weights = [];
+
+        foreach ($targetItems as $itemId) {
+            if (($remainingItems[$itemId] ?? 0) > 0) {
+                $weights[$itemId] = $remainingItems[$itemId];
+            }
+        }
+
+        $pool = array_sum($weights);
+
+        if ($pool <= 0) {
+            return [];
+        }
+
+        $allocated = self::allocateInteger(min($noteAmount, $pool), $weights);
+
+        foreach ($allocated as $itemId => $slice) {
+            if ($slice <= 0) {
+                continue;
+            }
+
+            $rateWeights = array_filter($remainingItemRateGross[$itemId] ?? [], fn (int $v) => $v > 0);
+            $ratePool = array_sum($rateWeights);
+
+            if ($ratePool > 0) {
+                foreach (self::allocateInteger(min($slice, $ratePool), $rateWeights) as $rate => $rSlice) {
+                    $remainingItemRateGross[$itemId][$rate] = max(0, $remainingItemRateGross[$itemId][$rate] - $rSlice);
+                }
+            }
+        }
+
+        return $allocated;
     }
 
     /**
@@ -1794,68 +1849,51 @@ final class InvoiceFigures
         if ($selectedIds !== null) {
             $positionFigures = self::forItems($invoice, $selectedIds);
 
-            if ($amount === $positionFigures->gross) {
-                return $positionFigures;
-            }
+            if ($earlier->isNotEmpty()) {
+                $itemBuckets = self::remainingItemTaxBuckets($invoice, $earlier, $full);
 
-            $sameSelectionEarlier = $earlier
-                ->filter(function (CreditNote $other) use ($selectedIds): bool {
-                    if (! is_array($other->credited_item_ids) || $other->credited_item_ids === []) {
-                        return false;
-                    }
+                if ($itemBuckets !== null) {
+                    $selectedByRate = [];
 
-                    $otherIds = array_values(array_map('intval', $other->credited_item_ids));
+                    foreach ($selectedIds as $itemId) {
+                        foreach ($itemBuckets[$itemId] ?? [] as $rate => $bucket) {
+                            if ($bucket['net'] === 0 && $bucket['vat'] === 0) {
+                                continue;
+                            }
 
-                    return count(array_intersect($otherIds, $selectedIds)) === count($otherIds);
-                })
-                ->values();
-
-            if ($sameSelectionEarlier->isNotEmpty()) {
-                $sameEarlierTotal = (int) $sameSelectionEarlier->sum('amount');
-                $posRemaining = self::remainderFromEarlierCreditNotes(
-                    $invoice,
-                    $positionFigures,
-                    $sameSelectionEarlier,
-                    $positionFigures->gross - $sameEarlierTotal,
-                    strict: count($positionFigures->rates) > 1,
-                );
-
-                if ($posRemaining !== null && $amount <= $posRemaining->gross) {
-                    return $posRemaining->share($amount);
-                }
-            }
-
-            if ($earlier->isNotEmpty() && count($positionFigures->rates) === 1) {
-                $invoiceRemaining = self::remainderFromEarlierCreditNotes(
-                    $invoice,
-                    $full,
-                    $earlier,
-                    $full->gross - $earlierTotal,
-                    strict: count($full->rates) > 1,
-                );
-
-                if ($invoiceRemaining !== null) {
-                    $targetRate = (int) $positionFigures->rates[0]['rate'];
-                    $remainingLine = collect($invoiceRemaining->rates)->first(
-                        fn (array $line) => (int) $line['rate'] === $targetRate,
-                    );
-
-                    if ($remainingLine !== null) {
-                        $lineGross = (int) $remainingLine['net'] + (int) $remainingLine['vat'];
-
-                        if ($amount <= $lineGross) {
-                            return (new self(
-                                $lineGross,
-                                (int) $remainingLine['net'],
-                                (int) $remainingLine['vat'],
-                                $targetRate,
-                                $full->vatNote,
-                                [$remainingLine],
-                                $full->smallBusiness,
-                            ))->share($amount);
+                            $selectedByRate[$rate] ??= ['rate' => $rate, 'net' => 0, 'vat' => 0];
+                            $selectedByRate[$rate]['net'] += $bucket['net'];
+                            $selectedByRate[$rate]['vat'] += $bucket['vat'];
                         }
                     }
+
+                    $selectedRates = collect($selectedByRate)
+                        ->filter(fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0)
+                        ->sortByDesc('net')
+                        ->values()
+                        ->all();
+                    $selectedNet = array_sum(array_column($selectedRates, 'net'));
+                    $selectedVat = array_sum(array_column($selectedRates, 'vat'));
+                    $selectedGross = $selectedNet + $selectedVat;
+
+                    if ($selectedRates !== [] && $amount <= $selectedGross) {
+                        $selectedRemaining = new self(
+                            $selectedGross,
+                            $selectedNet,
+                            $selectedVat,
+                            count($selectedRates) === 1 ? $selectedRates[0]['rate'] : $full->rate,
+                            $full->smallBusiness ? $full->vatNote : null,
+                            $selectedRates,
+                            $full->smallBusiness,
+                        );
+
+                        return $selectedRemaining->share($amount);
+                    }
                 }
+            }
+
+            if ($amount === $positionFigures->gross) {
+                return $positionFigures;
             }
 
             if ($earlier->isNotEmpty() && ($earlierTotal + $amount) === $full->gross) {
@@ -1889,6 +1927,155 @@ final class InvoiceFigures
         }
 
         return $full->share($amount);
+    }
+
+    /**
+     * Exact remaining per-item {net, vat} buckets after deducting every earlier
+     * credit note using allocateCreditLedger()'s per-item gross slices and each
+     * note's proven tax lines. Guarantees sum_items(remaining[r]) === invoice
+     * remaining bucket for every rate r in any issuance order.
+     *
+     * @param  Collection<int, CreditNote>  $earlier
+     * @return array<int, array<int, array{net: int, vat: int}>>|null
+     */
+    private static function remainingItemTaxBuckets(Invoice $invoice, Collection $earlier, self $full): ?array
+    {
+        if ($invoice->items->isEmpty()) {
+            return null;
+        }
+
+        $breakdown = self::itemBreakdown($invoice);
+        /** @var array<int, array<int, array{net: int, vat: int}>> $remaining */
+        $remaining = [];
+
+        foreach ($breakdown as $itemId => $entry) {
+            $id = (int) $itemId;
+            $remaining[$id] = [];
+
+            foreach ($entry['rates'] as $line) {
+                $r = (int) $line['rate'];
+                $remaining[$id][$r] ??= ['net' => 0, 'vat' => 0];
+                $remaining[$id][$r]['net'] += (int) $line['net'];
+                $remaining[$id][$r]['vat'] += (int) $line['vat'];
+            }
+        }
+
+        $ledger = self::allocateCreditLedger($invoice, $earlier);
+        $strict = count($full->rates) > 1;
+        $notesByKey = [];
+
+        foreach ($earlier as $prior) {
+            $notesByKey[self::creditNoteLedgerKey($prior)] = $prior;
+        }
+
+        foreach ($ledger['noteItemCredits'] as $key => $itemSlices) {
+            if ($itemSlices === [] || ! isset($notesByKey[$key])) {
+                continue;
+            }
+
+            $prior = $notesByKey[$key];
+            $prior->setRelation('invoice', $invoice);
+            $priorFigures = $strict
+                ? self::provenCreditNoteFigures($invoice, $full, $prior)
+                : self::forCreditNote($prior);
+
+            if ($priorFigures === null) {
+                return null;
+            }
+
+            $rateEntries = [];
+
+            foreach ($priorFigures->rates as $line) {
+                $r = (int) $line['rate'];
+                $net = (int) $line['net'];
+                $vat = (int) $line['vat'];
+
+                if ($net === 0 && $vat === 0) {
+                    continue;
+                }
+
+                $rateEntries[$r] ??= ['net' => 0, 'vat' => 0];
+                $rateEntries[$r]['net'] += $net;
+                $rateEntries[$r]['vat'] += $vat;
+            }
+
+            $sliceLeft = [];
+
+            foreach ($itemSlices as $itemId => $slice) {
+                if ($slice > 0) {
+                    $sliceLeft[(int) $itemId] = (int) $slice;
+                }
+            }
+
+            uksort($rateEntries, function (int $a, int $b) use ($sliceLeft, $remaining): int {
+                $countA = count(array_filter(array_keys($sliceLeft), fn (int $id) => (($remaining[$id][$a]['net'] ?? 0) + ($remaining[$id][$a]['vat'] ?? 0)) > 0));
+                $countB = count(array_filter(array_keys($sliceLeft), fn (int $id) => (($remaining[$id][$b]['net'] ?? 0) + ($remaining[$id][$b]['vat'] ?? 0)) > 0));
+
+                return $countA <=> $countB;
+            });
+
+            foreach ($rateEntries as $rate => $target) {
+                $rateGross = $target['net'] + $target['vat'];
+                $grossWeights = [];
+
+                foreach ($sliceLeft as $itemId => $left) {
+                    $remGross = ($remaining[$itemId][$rate]['net'] ?? 0) + ($remaining[$itemId][$rate]['vat'] ?? 0);
+                    $cap = min($left, $remGross);
+
+                    if ($cap > 0) {
+                        $grossWeights[$itemId] = $cap;
+                    }
+                }
+
+                if (array_sum($grossWeights) < $rateGross) {
+                    return null;
+                }
+
+                $itemGrossAtRate = self::allocateInteger($rateGross, $grossWeights);
+                $lo = [];
+                $headroom = [];
+
+                foreach ($itemGrossAtRate as $itemId => $g) {
+                    if ($g <= 0) {
+                        continue;
+                    }
+
+                    $remNet = $remaining[$itemId][$rate]['net'];
+                    $remVat = $remaining[$itemId][$rate]['vat'];
+                    $lo[$itemId] = max(0, $g - $remVat);
+                    $hi = min($g, $remNet);
+
+                    if ($hi < $lo[$itemId]) {
+                        return null;
+                    }
+
+                    $headroom[$itemId] = $hi - $lo[$itemId];
+                }
+
+                $loSum = array_sum($lo);
+                $extraNet = $target['net'] - $loSum;
+
+                if ($extraNet < 0 || $extraNet > array_sum($headroom)) {
+                    return null;
+                }
+
+                $extraAlloc = $extraNet > 0 ? self::allocateInteger($extraNet, $headroom) : [];
+
+                foreach ($itemGrossAtRate as $itemId => $g) {
+                    if ($g <= 0) {
+                        continue;
+                    }
+
+                    $takeNet = $lo[$itemId] + ($extraAlloc[$itemId] ?? 0);
+                    $takeVat = $g - $takeNet;
+                    $remaining[$itemId][$rate]['net'] -= $takeNet;
+                    $remaining[$itemId][$rate]['vat'] -= $takeVat;
+                    $sliceLeft[$itemId] = max(0, $sliceLeft[$itemId] - $g);
+                }
+            }
+        }
+
+        return $remaining;
     }
 
     /**
