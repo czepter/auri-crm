@@ -10,6 +10,8 @@ Die MwSt wird an vielen Stellen gerechnet: in `VatLines`, `InvoiceFigures`, `Quo
 
 - Die Domäne `App\Tax` ist der einzige Ort, der MwSt rechnet. Alle anderen Stellen lesen gespeicherte Steuerzeilen oder fragen den Kern.
 - Der Steuerstatus gehört zum Beleg, die Satzart (voll, ermäßigt, 0) zum Produkt, der Prozentwert zu einem Datum. Eine Rate hat keinen Satz.
+- Leistungsdatum ist die Vollendung der Leistung, bei Shooting-Paketen die Bildübergabe, nicht der Shooting-Tag. Es steht an der Rechnung, ist vorbelegt (Übergabe, sonst Shooting-Termin, sonst Rechnungsdatum) und vom Studio änderbar. Satz und Steuerstatus folgen ihm.
+- Der Wechsel von §19 zu besteuert hat ein wählbares „gültig ab“, auch rückwirkend: Ein freiwilliger Verzicht wirkt ab 1. Januar (§19 Abs. 3 UStG), beim Überschreiten von 100.000 € ab dem überschreitenden Umsatz. Ausgestellte Belege werden weder geändert noch neu gerechnet. §19-Rechnungen ab diesem Datum werden nur aufgelistet; ihre Behandlung ist offen.
 - Erst steht die MwSt des Ganzen fest, dann wird verteilt: Jede Rate nimmt ihren Anteil vom offenen Rest je Satzart, die letzte trifft das Ganze auf den Cent.
 - Rechnung und Gutschrift speichern Steuerzeilen je Position. Nach dem Ausstellen wird nur noch addiert und subtrahiert.
 - Nach dem Wechsel aus §19 bleibt der Endpreis des Angebots. Die Schlussrechnung versteuert die ganze Leistung und rechnet §19-Raten als Zahlung an.

@@ -104,14 +104,15 @@ final class TaxCalculator {
 
 Der Rechner kennt keine Modelle. `App\Payments\Support\BookedTax` liest R6 aus der Datenbank. `InvoiceFigures` bleibt als Leser mit den Namen `forInvoice`, `forCreditNote`, `deposits`, damit Layouts und Export unverändert aufrufen.
 
-- Status: `taxed_since` leer, dann `vat_mode`; sonst entscheidet das Rechnungsdatum. Eine rückdatierte Rechnung vor dem Wechsel bleibt §19.
-- Satz: Leistungsdatum, das ist das Hauptshooting, sonst das Rechnungsdatum. Annahme aus dem Auftrag, siehe F4.
+- Status: `taxed_since` leer, dann `vat_mode`; sonst entscheidet das Leistungsdatum. Eine Leistung vor dem Wechsel bleibt §19.
+- Satz: Leistungsdatum.
+- Leistungsdatum: Vollendung der Leistung, Feld `invoices.service_on`. Vorbelegt mit der Bildübergabe (veröffentlichte Galerie), sonst Shooting-Termin, sonst Rechnungsdatum; vom Studio änderbar.
 
 ### Studio, REST, MCP
 
 | Aufruf | Änderung |
 |---|---|
-| `PATCH /einstellungen/ust` | schreibt über eine Aktion `ChangeTaxStatus`; zurück zu §19 gibt 422. `UpdateStudioSetting` lehnt `vat_mode` und Sätze ab. Datum des Wechsels: heute oder früher, solange ab diesem Tag keine eigene §19-Rechnung ausgestellt ist. |
+| `PATCH /einstellungen/ust` | schreibt über eine Aktion `ChangeTaxStatus`; zurück zu §19 gibt 422. `UpdateStudioSetting` lehnt `vat_mode` und Sätze ab. „gültig ab“ wählbar, heute oder rückwirkend. Bereits ausgestellte §19-Rechnungen mit Leistungsdatum ab diesem Tag bleiben unverändert und werden aufgelistet. |
 | Erstwahl §19 | bleibt frei, solange keine eigene besteuerte Rechnung existiert (`standard` ist der Startwert der Datenbank). |
 | REST und MCP Einstellungen | bleiben lesend: `vatMode`, `vatRate` aus dem Kern, neu `pricesIncludeVat`, `taxedSince`, `taxRates`. Es gibt keinen Schreibweg, ein Test hält das fest. |
 | `POST /invoices`, Entwürfe, Angebote, Pakete, Nachtrag und ihre MCP-Werkzeuge | `items.*.tax_category`; `vat_rate` ist `prohibited`. Neben `installment_id` sind beide verboten. |
@@ -233,10 +234,11 @@ Bis zur Antwort gilt der Vorschlag. Die Steuerfragen gehören vor Paket 5 an den
 
 | Nr. | Frage | Vorschlag | Wer |
 |---|---|---|---|
-| F1 | Leistung vor dem Wechsel erbracht, Schlussrechnung danach: trotzdem 19 %? § 19 und § 27 UStG knüpfen an die ausgeführte Leistung an. | Nach Entscheidung 4 versteuern, beim Ausstellen warnen, wenn das Hauptshooting vor dem Wechsel liegt. | Steuerberater |
-| F2 | Schlussrechnung unter §19 gestellt, Leistung erst nach dem Wechsel? | Beim Wechsel als Liste zeigen. Storno und Neuausstellung macht das Studio. | Steuerberater |
+| F1 | Leistung vor dem Wechsel erbracht, Schlussrechnung danach? | Entschieden: Status folgt dem Leistungsdatum, also §19. | erledigt |
+| F2 | Bereits ausgestellte §19-Rechnungen ab dem „gültig ab“: berichtigen oder belassen? | Nicht entschieden. Nur auflisten, keine automatische Korrektur. | Steuerberater |
 | F3 | Dürfen §19-Anzahlungen nur als Zahlung abgezogen werden, oder müssen sie berichtigt werden? Im Export stehen 550 € §19 und 1.000 € besteuert. | Anrechnung wie entschieden, im Export eigene Spalte. | Steuerberater |
-| F4 | Annahme: Satz ab Datum, maßgeblich ist das Leistungsdatum. Bestätigt? | Ja. Ohne Shooting gilt das Rechnungsdatum. | Auftraggeber |
+| F4 | Welches Datum bestimmt Satz und Status? | Entschieden: Vollendung der Leistung (`service_on`). | erledigt |
+| F16 | Anzahlungen vor der Leistung: gilt Satz und Status nach Zahlungseingang (§13 Abs. 1 Nr. 1a UStG) statt nach dem erwarteten Leistungsdatum? | Bis dahin `service_on`, vom Studio änderbar. | Steuerberater |
 | F5 | Schlussrechnung nach Satzänderung: Die Zeile „21 %“ enthält die Berichtigung der 19-%-Anzahlung (364,27 + 85,73). Reicht das? | Ja, der Abzug mit MwSt je Anzahlung steht auf dem Beleg. | Steuerberater |
 | F6 | Wortlaut des Befreiungsgrunds, einer je Studio oder je Produkt? | Ein Text je Studio, ohne Text kein Ausstellen. | Steuerberater |
 | F7 | Rückwechsel zu §19? Nach § 19 Abs. 3 UStG bindet ein Verzicht mindestens fünf Kalenderjahre, ein Widerruf wirkt ab Jahresbeginn. | Gesperrt lassen, bei Bedarf eigenes Ticket. Die Annahme „zum 1.1. des Folgejahres“ gilt bei Verzicht nicht. | Auftraggeber |
