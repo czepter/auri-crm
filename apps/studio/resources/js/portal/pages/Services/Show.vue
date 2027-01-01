@@ -42,7 +42,6 @@ const props = defineProps<{
   // Beschreibung an.
   suggestion: { note: string | null; author: string | null } | null
   vatRate: number | null
-  grossPrice: number | null
   studio: { name: string }
 }>()
 
@@ -53,7 +52,7 @@ const form = useForm({ date: '', venue: '', text: '' })
 const price = computed(() => {
   if (props.service.price === null) return t('portal.priceOnRequest')
 
-  const amount = props.grossPrice!
+  const amount = props.service.price
 
   return props.service.priceMode === 'from' ? t('portal.priceFrom', { price: formatEuros(amount) }) : formatEuros(amount)
 })

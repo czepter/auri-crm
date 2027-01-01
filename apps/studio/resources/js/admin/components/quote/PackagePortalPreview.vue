@@ -16,7 +16,7 @@ import { Textarea } from '@/ui/textarea'
 // resources/js/portal/pages/Services/Show.vue, dessen Kopf und Fuß hier
 // fehlen: die Vorschau steckt schon in einem Dialog der Adminoberfläche, sie
 // braucht keine zweite Navigation und keinen zweiten Fußzeilen-Rechtstext.
-export type PreviewItem = { title: string; description: string | null; selectable: boolean; selected: boolean; addOnPrice: number | null }
+export type PreviewItem = { title: string; description: string | null; selectable: boolean; selected: boolean; amount: number; taxCategory: App.Tax.Enums.TaxCategory; addOnPrice: number | null }
 
 const props = defineProps<{
   name: string
@@ -35,8 +35,8 @@ const { t } = useI18n()
 const calculation = useQuoteCalculation(
   () => ({
     items: [
-      ...(props.price === null ? [] : [{ quantity: 1, unit_price: props.price, group: 'price' }]),
-      ...props.items.flatMap((item, index) => (item.addOnPrice === null ? [] : [{ quantity: 1, unit_price: item.addOnPrice, group: `add-${index}` }])),
+      ...(props.price === null ? [] : props.items.filter((item) => !item.selectable || item.selected).map((item) => ({ quantity: 1, unit_price: item.amount, tax_category: item.taxCategory, group: 'price' }))),
+      ...props.items.flatMap((item, index) => (item.addOnPrice === null ? [] : [{ quantity: 1, unit_price: item.addOnPrice, tax_category: item.taxCategory, group: `add-${index}` }])),
     ],
   }),
   props.initialCalculation,

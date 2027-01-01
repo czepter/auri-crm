@@ -84,6 +84,7 @@ class PackageController extends Controller
             // Wie ServiceController::show(): ein Kleinunternehmer hat keinen
             // Satz, und dann steht unter dem Preis nichts.
             'vatRate' => LiveUpdate::live(StudioSettings::current()->prices_include_vat ? null : (TaxContext::for(now())->rate(TaxCategory::Standard) ?: null)),
+            'reducedVatRate' => LiveUpdate::live(StudioSettings::current()->prices_include_vat ? null : (TaxContext::for(now())->rate(TaxCategory::Reduced) ?: null)),
             'pricesIncludeVat' => LiveUpdate::live(StudioSettings::current()->prices_include_vat),
             // Ohne Projekttyp hat eine Anfrage aus dem Portal keine Form —
             // siehe App\Portal\Actions\RequestService.

@@ -43,6 +43,7 @@ const props = defineProps<{
   requests: Request[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatRate: number | null
+  reducedVatRate?: number | null
   pricesIncludeVat?: boolean
 }>()
 
@@ -98,9 +99,18 @@ const previewItems = computed<PreviewItem[]>(() =>
     description: item.description,
     selectable: item.selectable,
     selected: item.selected,
+    amount: lineTotal(item),
+    taxCategory: item.taxCategory,
     addOnPrice: item.selectable && !item.selected ? lineTotal(item) : null,
   })),
 )
+
+const previewVatRate = computed(() => {
+  const categories = new Set(previewItems.value.filter((item) => !item.selectable || item.selected).map((item) => item.taxCategory))
+  if (categories.size !== 1) return null
+
+  return categories.has('reduced') ? props.reducedVatRate : categories.has('standard') ? props.vatRate : null
+})
 
 function toggle() {
   router.post(`/pakete/${props.package.id}/status`, {}, { preserveScroll: true })
@@ -325,7 +335,7 @@ watch(() => form.data(), autosave, { deep: true })
                 :price-mode="form.portal_price_mode"
                 :requires-date="form.portal_requires_date"
                 :items="previewItems"
-                :vat-rate="vatRate"
+                :vat-rate="previewVatRate"
               />
             </div>
           </PreviewOverlay>

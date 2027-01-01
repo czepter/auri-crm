@@ -3,7 +3,6 @@
 namespace App\Catalog\Data;
 
 use App\Catalog\Models\PackageItem;
-use App\Tax\Enums\TaxCategory;
 use App\Tax\Support\PriceMode;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -34,7 +33,7 @@ class PortalServiceItemData extends Data
             selectable: $item->selectable,
             selected: $item->selected,
             // Brutto: der Kunde rechnet nicht nach.
-            addOnPrice: $item->selectable && ! $item->selected ? PriceMode::endPrice((int) $item->unit_price * $item->quantity, TaxCategory::Standard) : null,
+            addOnPrice: $item->selectable && ! $item->selected ? PriceMode::endPrice((int) $item->unit_price * $item->quantity, $item->taxCategory()) : null,
         );
     }
 }
