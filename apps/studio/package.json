@@ -18,24 +18,24 @@
     "@editorjs/list": "^2.0.9",
     "@editorjs/quote": "^2.7.6",
     "@editorjs/table": "^2.4.6",
-    "@inertiajs/vue3": "^3.11.0",
+    "@inertiajs/vue3": "^3.12.0",
     "@internationalized/date": "^3.12.4",
     "@vueuse/core": "^15.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-vue-next": "^1.0.0",
     "qrcode": "^1.5.4",
-    "reka-ui": "^2.12.0",
+    "reka-ui": "^2.13.1",
     "tailwind-merge": "^3.7.3",
-    "vue": "^3.5.47",
-    "vue-i18n": "^11.5.1",
+    "vue": "^3.5.48",
+    "vue-i18n": "^11.7.3",
     "vue-sonner": "^2.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@inertiajs/core": "^3.11.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
-    "@playwright/test": "^1.66.0",
+    "@inertiajs/core": "^3.12.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@playwright/test": "^1.66.1",
     "@storybook/vue3-vite": "^10.6.9",
     "@tailwindcss/vite": "^4.3.5",
     "@types/qrcode": "^1.5.6",
@@ -50,6 +50,6 @@
     "typescript": "^6.0.3",
     "vite": "^8.4.6",
     "vitest": "^5.1.2",
-    "vue-tsc": "^3.4.4"
+    "vue-tsc": "^3.4.5"
   }
 }
