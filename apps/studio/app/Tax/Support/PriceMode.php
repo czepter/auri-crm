@@ -3,18 +3,33 @@
 namespace App\Tax\Support;
 
 use App\Models\StudioSettings;
-use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
+use Carbon\CarbonImmutable;
 
 /** A price moved between net and end price, at today's rate of its category. */
 final class PriceMode
 {
     public static function converted(int $price, TaxCategory $category, bool $toIncluded): int
     {
-        $rate = TaxContext::for(now())->rate($category);
+        $rate = self::todaysRate($category);
         $calculator = new TaxCalculator;
 
         return $toIncluded ? $price + $calculator->vatFromNet($price, $rate) : $price - $calculator->vatFromGross($price, $rate);
+    }
+
+    /** Looked up once per request: a catalog list converts every price it shows. */
+    private static function todaysRate(TaxCategory $category): int
+    {
+        $settings = StudioSettings::current();
+
+        if (! $settings->taxedOn(now())) {
+            return 0;
+        }
+
+        // The captured key is what once() tells the entries apart by.
+        $key = [config('tenancy.tenant_id'), $settings->vat_rate, now()->toDateString(), $category];
+
+        return once(fn () => TaxRates::at($key[3], CarbonImmutable::parse($key[2])));
     }
 
     /** @return array{netPrice: ?int, endPrice: ?int} a shelf price for a document in either unit */

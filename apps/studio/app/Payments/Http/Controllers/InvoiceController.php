@@ -620,8 +620,9 @@ class InvoiceController extends Controller
         ]);
         $invoice->case_id = $project?->id;
         $positions = collect($this->positions($validated, strict: false));
-        $invoice->prices_include_vat = IssueInvoice::linePriceMode($positions, null)
-            ?? (bool) ($validated['prices_include_vat'] ?? StudioSettings::current()->prices_include_vat);
+        $written = isset($validated['prices_include_vat']) ? (bool) $validated['prices_include_vat'] : null;
+        $invoice->prices_include_vat = IssueInvoice::linePriceMode($positions, $written)
+            ?? StudioSettings::current()->prices_include_vat;
         $invoice->service_on = app(ServiceDate::class)->for($project, $validated['service_on'] ?? null);
 
         if (StudioSettings::current()->taxed_since !== null) {
@@ -644,7 +645,7 @@ class InvoiceController extends Controller
 
         if ($free->isNotEmpty()) {
             $installments->push(new PaymentInstallment([
-                'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value)->gross,
+                'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value, invoice: $invoice)->gross,
                 'due_on' => $validated['due_on'] ?? null,
                 'status' => PaymentInstallmentStatus::Invoiced,
             ]));

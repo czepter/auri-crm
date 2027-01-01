@@ -446,17 +446,31 @@ class IssueInvoice
     /**
      * The unit the typed prices are in: that of the quote whose lines are
      * billed, else what the form was written in, else the studio's (null).
+     * A free position without a stated unit is in the studio's. Rates alone
+     * carry no typed price and follow their quote.
      *
      * @param  Collection<int, array<string, mixed>>  $positions
      */
     public static function linePriceMode(Collection $positions, ?bool $written): ?bool
     {
+        $typed = $positions->filter(fn (array $position) => ($position['installment'] ?? null) === null);
+
+        if ($typed->isEmpty()) {
+            return ($positions->first()['installment'] ?? null)?->assignedQuote()?->prices_include_vat;
+        }
+
         $modes = Quote::query()
             ->whereKey($positions->pluck('time_quote_id')->filter()->all())
             ->orWhereHas('items', fn ($items) => $items->whereKey($positions->pluck('quote_item_id')->filter()->all()))
             ->pluck('prices_include_vat')
             ->map(fn ($mode) => (bool) $mode)
             ->unique();
+
+        $free = $typed->contains(fn (array $position) => ($position['quote_item_id'] ?? null) === null && ($position['time_quote_id'] ?? null) === null);
+
+        if ($free && $modes->isNotEmpty()) {
+            $written ??= StudioSettings::current()->prices_include_vat;
+        }
 
         if ($modes->count() > 1 || ($modes->isNotEmpty() && $written !== null && $modes->first() !== $written)) {
             throw ValidationException::withMessages(['prices_include_vat' => __('payments.priceModesMixed')]);

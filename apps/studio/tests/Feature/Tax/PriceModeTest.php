@@ -7,6 +7,8 @@ use App\Catalog\Models\Package;
 use App\Documents\Support\DocumentMergeData;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
+use App\Integration\Mcp\ApiTool;
+use App\Integration\Mcp\CrmServer;
 use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
 use App\Payments\Actions\CreatePaymentPlan;
@@ -27,7 +29,9 @@ use App\Support\Surface;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Once;
 use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
@@ -297,4 +301,69 @@ it('prints every position of an end price invoice gross', function () {
 
     expect(array_column($document->lines, 'total'))->toBe([DocumentMergeData::money(11_900), DocumentMergeData::money(5_950)])
         ->and(array_column($document->summaryRows(), 0))->toContain('Netto', 'enthaltene Umsatzsteuer 19 %');
+});
+
+/** @return array<string, mixed> a net quote line and a free position under a gross studio, no price mode stated */
+function mixedUnitPayload(): array
+{
+    $quote = priceQuote([[1, 100_000]]);
+    $quote->update(['status' => QuoteStatus::Accepted, 'accepted_at' => now()]);
+    grossStudio();
+
+    return ['case_id' => $quote->case->public_id, 'issued_on' => '2026-08-20', 'service_on' => '2026-08-20', 'due_on' => '2026-09-30', 'items' => [
+        ['title' => 'Paket', 'quantity' => 1, 'unit_price' => 100_000, 'quote_item_id' => $quote->items()->first()->public_id],
+        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 11_900],
+    ]];
+}
+
+it('refuses a quote line beside a free position in another unit', function (string $via) {
+    $payload = mixedUnitPayload();
+
+    if ($via === 'web') {
+        $this->actingAs($this->staff, 'staff')->post('/rechnungen', $payload)->assertSessionHasErrors('prices_include_vat');
+    } else {
+        $token = bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
+        useSurface(Surface::API);
+
+        if ($via === 'rest') {
+            $this->withHeader('Authorization', 'Bearer '.$token)->withHeader('Idempotency-Key', 'mixed')
+                ->postJson('/api/invoices', $payload)->assertJsonValidationErrors('prices_include_vat');
+        } else {
+            request()->headers->set('Authorization', 'Bearer '.$token);
+            $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_invoice_from_items'));
+            CrmServer::tool($tool, $payload)->assertHasErrors()->assertSee(__('payments.priceModesMixed'));
+        }
+    }
+
+    expect(Invoice::query()->count())->toBe(0);
+})->with(['web', 'rest', 'mcp']);
+
+it('gives a rate-only invoice the price mode of its quote', function () {
+    $quote = priceQuote([[1, 100_000]]);
+    $quote->update(['status' => QuoteStatus::Accepted, 'accepted_at' => now()]);
+    $plan = app(CreatePaymentPlan::class)($quote->case, 119_000, ['2026-09-01']);
+    grossStudio();
+    $payload = ['case_id' => $quote->case->public_id, 'issued_on' => '2026-08-20', 'service_on' => '2026-08-20', 'due_on' => '2026-09-30', 'prices_include_vat' => true,
+        'items' => [['title' => 'Rate', 'installment_id' => $plan->installments()->first()->public_id]]];
+
+    $this->actingAs($this->staff, 'staff')->post('/rechnungen', $payload)->assertSessionHasNoErrors();
+
+    expect(Invoice::query()->sole()->prices_include_vat)->toBeFalse();
+});
+
+it('looks the tax rates up once however many catalog prices it hands out', function () {
+    $queries = function (int $count): int {
+        CatalogItem::query()->delete();
+        CatalogItem::factory()->count($count)->create(['unit_price' => 1_000]);
+        Once::flush();
+        StudioSettings::current();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        CatalogItemData::collect(CatalogItem::query()->get());
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+
+    expect($queries(12))->toBe($queries(1));
 });
