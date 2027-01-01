@@ -256,7 +256,9 @@ const hasTyped = computed(() => isAmount(draft.value.discount) || draft.value.ro
   !row.installmentId && !row.quoteItemId && !row.timeQuoteId && (String(row.unitPrice) !== '' || isAmount(row.discount))))
 const priceModeConflict = computed(() => hasTyped.value && wantedMode.value !== draft.value.pricesIncludeVat)
 
-watch([wantedMode, () => draft.value.rows.length], ([included]) => {
+// Also on leaving a field, not on every keystroke: a price cleared to be retyped keeps its unit.
+function followWantedMode() {
+  const included = wantedMode.value
   if (hasTyped.value || draft.value.pricesIncludeVat === included) return
 
   draft.value.pricesIncludeVat = included
@@ -265,7 +267,9 @@ watch([wantedMode, () => draft.value.rows.length], ([included]) => {
 
     return rate ? { ...row, unitPrice: centsToEuros(included ? rate.amount : rate.net) } : row
   })
-})
+}
+
+watch([wantedMode, () => draft.value.rows.length], followWantedMode)
 
 function takeLines(lines: QuoteLine[]) {
   draft.value.rows = [...draft.value.rows, ...lines.map((line) => ({
@@ -390,7 +394,7 @@ function saveDraft() {
       <InvoicePreviewPane v-if="previewing" class="mx-auto max-w-[900px]" :payload="payload" />
 
       <DocumentPaper v-show="!previewing" :studio="studioSettings.displayName ?? ''" :kind="$t('invoicesCreate.paperKind')" :date="dayWithWeekday(issuedOn || null)">
-        <form id="invoice" class="grid content-start gap-4" @submit.prevent="submit">
+        <form id="invoice" class="grid content-start gap-4" @submit.prevent="submit" @focusout="followWantedMode">
           <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-4">
             <Field :label="$t('invoicesCreate.recipient')" :error="errors['contact.name'] ?? errors.contact_id">
               <div v-if="newContact" class="grid grid-cols-2 gap-2">
