@@ -52,6 +52,13 @@ class CancelInvoice
             throw ValidationException::withMessages(['kind' => self::paidRefusedMessage($invoice)]);
         }
 
+        // Their Gutschriften correct VAT that only this Schlussrechnung states.
+        if ($invoice->offset_amount > 0 && InvoiceFigures::offsetDeposits($invoice)->contains(
+            fn (Invoice $deposit) => $deposit->creditNotes->flatMap->tax_lines->contains(fn (array $line) => $line['rate'] > 0)
+        )) {
+            throw ValidationException::withMessages(['kind' => __('payments.cancelOffsetCredited')]);
+        }
+
         return DB::transaction(function () use ($invoice, $kind, $reason, $actor) {
             if ($invoice->case_id !== null) {
                 ClientCase::query()->whereKey($invoice->case_id)->lockForUpdate()->first();

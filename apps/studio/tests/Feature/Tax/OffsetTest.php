@@ -8,10 +8,13 @@ use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\RecordInvoicePayment;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Actions\SettlePaymentPlan;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
 use App\Settings\Actions\UpdateStudioSetting;
@@ -21,6 +24,8 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Stripe\ApiRequestor;
+use Tests\Support\FakeStripeHttpClient;
 
 uses(RefreshDatabase::class);
 
@@ -90,18 +95,110 @@ it('C11 deducts a taxed interim rate with its VAT and the § 19 deposit without'
         ->and(offsetSums($final))->toBe([58_824, 11_176, 55_000, 15_000]);
 });
 
-it('refuses a Gutschrift on a deducted § 19 invoice and on the Schlussrechnung over it', function () {
+/** @return array{0: Invoice, 1: Invoice} § 19 deposit of 550 € and its Schlussrechnung over 450 €, both paid */
+function paidOffsetPair(SettledVia $via = SettledVia::Transfer): array
+{
     [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
     $deposit = app(IssueInvoice::class)($first);
-    app(RecordInvoicePayment::class)(offsetFresh($deposit), SettledVia::Transfer, '2026-08-20', 'ref', amount: 55_000);
+    app(RecordInvoicePayment::class)(offsetFresh($deposit), $via, '2026-08-20', 'dep', amount: 55_000);
     offsetSwitch();
     $final = app(IssueInvoice::class)($second->fresh());
-    app(RecordInvoicePayment::class)(offsetFresh($final), SettledVia::Transfer, '2026-08-20', 'ref', amount: 45_000);
+    app(RecordInvoicePayment::class)(offsetFresh($final), $via, '2026-08-20', 'fin', amount: 45_000);
 
-    foreach ([$deposit, $final] as $invoice) {
-        expect(fn () => app(IssueCreditNote::class)(offsetFresh($invoice), 1_000, 'Kulanz', staffMember()))
-            ->toThrow(ValidationException::class, $final->number);
+    return [offsetFresh($deposit), offsetFresh($final)];
+}
+
+it('C12 corrects 71,85 and 87,81 when 450 and then 550 are credited', function () {
+    [$deposit, $final] = paidOffsetPair();
+
+    $onFinal = app(IssueCreditNote::class)($final, 45_000, 'Absage', staffMember());
+    $onDeposit = app(IssueCreditNote::class)($deposit, 55_000, 'Absage', staffMember());
+
+    expect($onFinal->tax_lines)->toBe([['rate' => 1900, 'net' => 37_815, 'vat' => 7_185]])
+        ->and($onDeposit->tax_lines)->toBe([['rate' => 1900, 'net' => 46_219, 'vat' => 8_781]])
+        ->and(InvoiceFigures::forCreditNote($onDeposit->fresh())->vat)->toBe(8_781)
+        ->and(offsetFresh($deposit)->refundableAmount())->toBe(0)
+        ->and(offsetFresh($final)->refundableAmount())->toBe(0)
+        // The issued documents stay as they were.
+        ->and(InvoiceFigures::forInvoice(offsetFresh($deposit))->vat)->toBe(0)
+        ->and(InvoiceFigures::forInvoice(offsetFresh($final))->vat)->toBe(15_966);
+});
+
+it('corrects the share of a partial Gutschrift on the deducted § 19 invoice', function () {
+    [$deposit] = paidOffsetPair();
+
+    $first = app(IssueCreditNote::class)($deposit, 20_000, 'Kulanz', staffMember());
+    $rest = app(IssueCreditNote::class)(offsetFresh($deposit), 35_000, 'Rest', staffMember());
+
+    expect($first->tax_lines[0]['vat'] + $rest->tax_lines[0]['vat'])->toBe(8_781);
+});
+
+it('never refunds more than was paid on either invoice of an offset', function () {
+    [$deposit, $final] = paidOffsetPair();
+
+    expect(fn () => app(IssueCreditNote::class)($deposit, 55_001, 'zu viel', staffMember()))
+        ->toThrow(ValidationException::class)
+        ->and(fn () => app(IssueCreditNote::class)($final, 45_001, 'zu viel', staffMember()))
+        ->toThrow(ValidationException::class);
+});
+
+it('settles an order with refunds across the § 19 deposit and the Schlussrechnung', function () {
+    [$deposit, $final] = paidOffsetPair();
+    $plan = $deposit->installments->first()->plan;
+    $decisions = $plan->installments()->get()->mapWithKeys(fn ($rate) => [$rate->public_id => ['action' => 'credit', 'amount' => (int) $rate->paid_amount]])->all();
+
+    app(SettlePaymentPlan::class)($plan, $decisions, staffMember());
+
+    $notes = CreditNote::query()->get();
+    expect($plan->fresh()->isSettled())->toBeTrue()
+        ->and((int) $notes->sum('refund_amount'))->toBe(100_000)
+        ->and((int) $notes->flatMap(fn (CreditNote $note) => $note->tax_lines)->sum('vat'))->toBe(15_966);
+});
+
+it('refunds both sides of an offset through Stripe in test mode', function () {
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_offset',
+    ]);
+    [$deposit, $final] = paidOffsetPair();
+
+    foreach ([$deposit, $final] as $index => $invoice) {
+        $rate = $invoice->installments->first();
+        $rate->update(['settled_via' => SettledVia::Stripe, 'payment_reference' => "pi_{$index}"]);
+        StripeCheckoutSettlement::create([
+            'session_id' => "cs_test_{$index}",
+            'payment_installment_id' => $rate->id,
+            'payment_intent_id' => "pi_{$index}",
+            'amount' => $rate->paid_amount,
+            'applied' => true,
+        ]);
     }
+
+    $fake = new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 're_1', 'object' => 'refund', 'amount' => 45_000, 'status' => 'succeeded']],
+        ['status' => 200, 'body' => ['id' => 're_2', 'object' => 'refund', 'amount' => 55_000, 'status' => 'succeeded']],
+    ]);
+    ApiRequestor::setHttpClient($fake);
+
+    app(IssueCreditNote::class)(offsetFresh($final), 45_000, 'Absage', staffMember());
+    app(IssueCreditNote::class)(offsetFresh($deposit), 55_000, 'Absage', staffMember());
+
+    expect($fake->requests)->toHaveCount(2)
+        ->and((int) StripeCheckoutSettlement::query()->sum('refunded_amount'))->toBe(100_000)
+        ->and((int) CreditNote::query()->get()->flatMap(fn (CreditNote $note) => $note->tax_lines)->sum('vat'))->toBe(15_966);
+});
+
+it('keeps the Schlussrechnung once its § 19 deposit has been corrected with VAT', function () {
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    app(RecordInvoicePayment::class)(offsetFresh($deposit), SettledVia::Transfer, '2026-08-20', 'dep', amount: 55_000);
+    offsetSwitch();
+    $final = app(IssueInvoice::class)($second->fresh());
+    app(IssueCreditNote::class)(offsetFresh($deposit), 10_000, 'Kulanz', staffMember());
+
+    expect(fn () => app(CancelInvoice::class)(offsetFresh($final), CancellationKind::Correction, 'Fehler', staffMember()))
+        ->toThrow(ValidationException::class);
 });
 
 it('never stores a deduction on a § 19 invoice', function () {

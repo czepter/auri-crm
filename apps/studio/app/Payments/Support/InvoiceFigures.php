@@ -85,6 +85,141 @@ final class InvoiceFigures
     }
 
     /**
+     * What a Gutschrift corrects. Across an offset the VAT stands on the
+     * Schlussrechnung alone, so each invoice answers for the part of it that
+     * was paid on that invoice.
+     */
+    public static function forCredit(Invoice $invoice): self
+    {
+        $invoice->loadMissing('installments');
+        $final = self::offsetDocument($invoice);
+
+        if ($final === null) {
+            return self::forInvoice($invoice);
+        }
+
+        $full = self::forInvoice($final);
+        $weights = [];
+
+        foreach ($full->rates as $line) {
+            $weights[$line['rate']] = ($weights[$line['rate']] ?? 0) + $line['net'] + $line['vat'];
+        }
+
+        $part = static function (int $gross) use ($weights): array {
+            $lines = [];
+
+            foreach (self::allocateInteger($gross, $weights) as $rate => $slice) {
+                $split = (new TaxCalculator)->splitGross($slice, $rate);
+                $lines[$rate] = ['rate' => $rate, 'net' => $split['net'], 'vat' => $split['vat']];
+            }
+
+            return $lines;
+        };
+
+        $deposits = self::offsetDeposits($final);
+        $covered = $deposits->mapWithKeys(fn (Invoice $deposit) => [$deposit->id => (int) $deposit->installments->whereNotNull('payment_plan_id')->sum('amount')
+            // A Gutschrift from before the Schlussrechnung carries no VAT and was never offset.
+            - (int) $deposit->creditNotes->reject(fn (CreditNote $note) => collect($note->tax_lines)->contains(fn (array $line) => $line['rate'] > 0))->sum('amount')]);
+
+        if ($invoice->is($final)) {
+            $rates = $part($final->amount());
+        } elseif ($deposits->first()?->is($invoice)) {
+            // The oldest takes the remainder, so all parts add up to the Schlussrechnung to the cent.
+            $rates = collect($full->rates)->keyBy('rate')->all();
+
+            foreach ([$final->amount(), ...$covered->except($invoice->id)->values()] as $gross) {
+                foreach ($part($gross) as $rate => $line) {
+                    $rates[$rate]['net'] -= $line['net'];
+                    $rates[$rate]['vat'] -= $line['vat'];
+                }
+            }
+        } else {
+            $rates = $part($covered[$invoice->id] ?? 0);
+        }
+
+        $untaxed = $invoice->is($final) ? 0 : $invoice->amount() - ($covered[$invoice->id] ?? 0);
+
+        if ($untaxed > 0) {
+            $rates[0] = ['rate' => 0, 'net' => $untaxed, 'vat' => 0];
+        }
+
+        $rates = array_values(array_filter($rates, fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0));
+        $net = array_sum(array_column($rates, 'net'));
+        $vat = array_sum(array_column($rates, 'vat'));
+
+        return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $full->rate, null, $rates);
+    }
+
+    /**
+     * The § 19 invoices $final took off as payment, oldest first.
+     *
+     * @return Collection<int, Invoice>
+     */
+    public static function offsetDeposits(Invoice $final): Collection
+    {
+        $final->loadMissing('installments');
+
+        return Invoice::query()
+            ->whereNull('cancelled_at')
+            ->where('vat_mode', 'small_business')
+            ->where('id', '<', $final->id)
+            ->whereHas('installments', fn ($query) => $query->whereIn('payment_plan_id', $final->installments->pluck('payment_plan_id')->filter()))
+            ->with(['installments', 'creditNotes'])
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (Invoice $deposit) => self::offsetDocument($deposit)?->is($final) === true)
+            ->values()
+            ->toBase();
+    }
+
+    /**
+     * itemBreakdown() of forCredit(): across an offset the printed lines of a
+     * position say nothing about the VAT to correct.
+     *
+     * @return array<int, array{gross: int, net: int, vat: int, rates: list<array{rate: int, net: int, vat: int}>}>
+     */
+    private static function creditBreakdown(Invoice $invoice, self $full): array
+    {
+        $printed = self::itemBreakdown($invoice);
+
+        if (self::offsetDocument($invoice) === null) {
+            return $printed;
+        }
+
+        [$free, $picked] = $invoice->items->partition(fn (InvoiceItem $item) => $item->payment_installment_id === null);
+        $left = collect($full->rates)->keyBy('rate')->all();
+
+        foreach ($free as $item) {
+            foreach ($printed[$item->id]['rates'] as $line) {
+                $left[$line['rate']] ??= ['rate' => $line['rate'], 'net' => 0, 'vat' => 0];
+                $left[$line['rate']]['net'] -= $line['net'];
+                $left[$line['rate']]['vat'] -= $line['vat'];
+            }
+        }
+
+        $weights = $picked->mapWithKeys(fn (InvoiceItem $item) => [$item->id => (int) $item->installment?->amount])->all();
+        $breakdown = array_intersect_key($printed, $free->keyBy('id')->all());
+
+        foreach ($picked as $item) {
+            $breakdown[$item->id] = ['gross' => 0, 'net' => 0, 'vat' => 0, 'rates' => []];
+        }
+
+        foreach ($left as $rate => $line) {
+            $net = self::allocateInteger($line['net'], $weights);
+            $vat = self::allocateInteger($line['vat'], $weights);
+
+            foreach (array_keys($weights) as $id) {
+                $breakdown[$id]['rates'][] = ['rate' => $rate, 'net' => $net[$id], 'vat' => $vat[$id]];
+                $breakdown[$id]['net'] += $net[$id];
+                $breakdown[$id]['vat'] += $vat[$id];
+                $breakdown[$id]['gross'] += $net[$id] + $vat[$id];
+            }
+        }
+
+        return $breakdown;
+    }
+
+    /**
      * Tax figures of the plan rate(s) on $invoice alone, excluding free #480 positions.
      */
     public static function forRatePortion(Invoice $invoice): self
@@ -495,7 +630,7 @@ final class InvoiceFigures
 
         $freeInstallment = $invoice->installments->firstWhere('payment_plan_id', null);
         $hasItems = $invoice->items->isNotEmpty();
-        $full = self::forInvoice($invoice);
+        $full = self::forCredit($invoice);
 
         /** @var array<int, int> $remainingItems */
         $remainingItems = [];
@@ -526,7 +661,7 @@ final class InvoiceFigures
             }
         }
 
-        $breakdown = $hasItems ? self::itemBreakdown($invoice) : [];
+        $breakdown = $hasItems ? self::creditBreakdown($invoice, $full) : [];
         $taxValid = $hasItems;
 
         if ($hasItems) {
@@ -1352,7 +1487,7 @@ final class InvoiceFigures
         $ledger = self::allocateCreditLedger($invoice);
         $own = array_sum(array_intersect_key($ledger['remainingItems'], array_flip($itemIds)));
 
-        return count(self::forInvoice($invoice)->rates) <= 1
+        return count(self::forCredit($invoice)->rates) <= 1
             ? $own + self::borrowable($ledger['remainingItems'], $ledger['looseItemCredits'], $itemIds)
             : $own;
     }
@@ -1821,7 +1956,7 @@ final class InvoiceFigures
         }
 
         $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
-        $full = self::forInvoice($invoice);
+        $full = self::forCredit($invoice);
         $itemBuckets = self::allocateCreditLedger($invoice, $earlier)['remainingItemTax'];
 
         if ($itemBuckets === null) {
@@ -1857,7 +1992,7 @@ final class InvoiceFigures
         $notes = $existingCreditNotes ?? $invoice->creditNotes;
         $pending = $pendingAttempts ?? collect();
 
-        $full = self::forInvoice($invoice);
+        $full = self::forCredit($invoice);
         $rateItem = $invoice->items->firstWhere('payment_installment_id', $installment->id);
         $rateItemIds = $rateItem !== null ? [(int) $rateItem->id] : null;
         $allowReclaim = count($full->rates) <= 1 && $rateItemIds !== null;
@@ -2737,8 +2872,8 @@ final class InvoiceFigures
      */
     public static function forItems(Invoice $invoice, array $itemIds): self
     {
-        $full = self::forInvoice($invoice);
-        $breakdown = self::itemBreakdown($invoice, $full);
+        $full = self::forCredit($invoice);
+        $breakdown = self::creditBreakdown($invoice, $full);
         $byRate = [];
 
         foreach ($itemIds as $itemId) {
@@ -2787,7 +2922,7 @@ final class InvoiceFigures
     {
         $invoice = $creditNote->invoice;
         $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
-        $full = self::forInvoice($invoice);
+        $full = self::forCredit($invoice);
         $amount = (int) $creditNote->amount;
 
         if ($creditNote->tax_lines !== null) {
@@ -2934,7 +3069,7 @@ final class InvoiceFigures
             return null;
         }
 
-        $full = self::forInvoice($invoice);
+        $full = self::forCredit($invoice);
         $ledger = self::allocateCreditLedger($invoice, $earlier);
         $itemBuckets = $ledger['remainingItemTax'];
 
@@ -3012,7 +3147,7 @@ final class InvoiceFigures
         }
 
         $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
-        $full = self::forInvoice($invoice);
+        $full = self::forCredit($invoice);
 
         return self::remainderFromEarlierCreditNotes($invoice, $full, $earlier, $expectedGross, strict: true);
     }
@@ -3049,7 +3184,7 @@ final class InvoiceFigures
         ?self $proposedFigures = null,
     ): bool {
         $invoice->loadMissing(['items.installment', 'installments.plan.case', 'creditNotes']);
-        $full = self::forInvoice($invoice);
+        $full = self::forCredit($invoice);
 
         if (count($full->rates) <= 1) {
             return true;

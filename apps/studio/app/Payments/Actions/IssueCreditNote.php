@@ -421,8 +421,6 @@ class IssueCreditNote
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
         }
 
-        self::ensureNotOffset($invoice);
-
         $normalizedItemIds = null;
 
         if ($itemIds !== null) {
@@ -460,7 +458,7 @@ class IssueCreditNote
         }
 
         $invoice->loadMissing(['items.installment', 'installments.plan.case']);
-        $invoiceFigures = InvoiceFigures::forInvoice($invoice);
+        $invoiceFigures = InvoiceFigures::forCredit($invoice);
         $dbCreditNotes = $invoice->creditNotes()->get();
         $existingCreditNotes = $simulatedEarlierCreditNotes !== null
             ? $dbCreditNotes->concat($simulatedEarlierCreditNotes)->values()
@@ -690,7 +688,7 @@ class IssueCreditNote
      */
     public static function mixedVatBlockedMessage(Invoice $invoice, Collection $existingCreditNotes): string
     {
-        $figures = InvoiceFigures::forInvoice($invoice);
+        $figures = InvoiceFigures::forCredit($invoice);
 
         if ($invoice->paidAmount() < $figures->gross) {
             return $invoice->isImported()
@@ -1265,16 +1263,6 @@ class IssueCreditNote
      * prefills an amount the backend rejects. For open partial rates, the unpaid
      * remainder is cancelled alongside the refund so 0 € stays open.
      */
-    /** ponytail: no Gutschrift across an offset yet; it would have to refund two invoices (AURIC-826, C12). */
-    private static function ensureNotOffset(Invoice $invoice): void
-    {
-        $document = InvoiceFigures::offsetDocument($invoice->loadMissing('installments'));
-
-        if ($document !== null) {
-            throw ValidationException::withMessages(['amount' => __('payments.creditNoteOffset', ['number' => $document->number])]);
-        }
-    }
-
     public function maxSettlementCreditable(PaymentInstallment $installment): int
     {
         if ($installment->isCancelled() || (int) $installment->paid_amount <= 0) {
@@ -1289,8 +1277,7 @@ class IssueCreditNote
 
         $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan.case']);
 
-        if ($invoice->paidAmount() <= 0 || $invoice->creditNotes->contains('refund_allocation_unclear', true)
-            || InvoiceFigures::offsetDocument($invoice) !== null) {
+        if ($invoice->paidAmount() <= 0 || $invoice->creditNotes->contains('refund_allocation_unclear', true)) {
             return 0;
         }
 
@@ -1314,7 +1301,7 @@ class IssueCreditNote
             return $alreadySettledRefund + $ownPending->effectiveRefundAmount();
         }
 
-        $invoiceFigures = InvoiceFigures::forInvoice($invoice);
+        $invoiceFigures = InvoiceFigures::forCredit($invoice);
         $rateItem = $invoice->items->firstWhere('payment_installment_id', $installment->id);
         $rateItemIds = $rateItem !== null ? [(int) $rateItem->id] : null;
         $cap = InvoiceFigures::installmentSettlementCap(
@@ -1563,8 +1550,6 @@ class IssueCreditNote
                 ];
             }
 
-            self::ensureNotOffset($locked);
-
             $installments = $locked->installments()->with(['stripeCheckoutSettlements', 'plan.case'])->orderBy('id')->lockForUpdate()->get();
             $hasFrozenVat = $locked->vat_mode !== null || (is_array($locked->tax_lines) && $locked->tax_lines !== []);
 
@@ -1583,7 +1568,7 @@ class IssueCreditNote
             }
 
             $locked->loadMissing(['items.installment', 'installments.plan.case']);
-            $invoiceFigures = InvoiceFigures::forInvoice($locked);
+            $invoiceFigures = InvoiceFigures::forCredit($locked);
             $existingCreditNotes = $locked->creditNotes()->get();
 
             if ($existingCreditNotes->contains(fn (CreditNote $note) => $note->isImported())) {

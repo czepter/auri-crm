@@ -67,7 +67,7 @@ return [
     'zeroRateNoteMissing' => 'Befreiungsgrund für 0 % fehlt in den Einstellungen.',
     'serviceDateMissing' => 'Leistungsdatum fehlt.',
     'taxSwitchNeedsLimit' => 'Unterjährig nur bei überschrittener Umsatzgrenze von 100.000 EUR.',
-    'creditNoteOffset' => 'Gutschrift nicht möglich: in Schlussrechnung :number angerechnet.',
+    'cancelOffsetCredited' => 'Storno nicht möglich: angerechnete Rechnung mit Gutschrift.',
     'zeroRateInvoiceBlocked' => 'Eine 0,00-€-Rechnung ist nur als Schlussrechnung nach einer Anzahlung möglich.',
     'doubleBillingWarning' => 'Angebot :number: bereits :billed berechnet, insgesamt :excess über dem Angebot.',
     'doubleBillingPlannedWarning' => 'Angebot :number: bereits :billed im Zahlungsplan, insgesamt :excess über dem Angebot.',

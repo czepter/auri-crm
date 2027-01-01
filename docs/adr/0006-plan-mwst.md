@@ -58,7 +58,7 @@ Alle Migrationen sind additiv. Auf `invoices`, `invoice_items` und `credit_notes
 | `invoice_items` | `tax_category` null, `tax_lines` jsonb null: `[{category, rate, net, vat}]` | null |
 | `credit_note_items` neu | `credit_note_id`, `invoice_item_id`, `payment_installment_id`, `amount`, `refund_amount`, `tax_lines`; unique über die drei Schlüssel | leer |
 
-`payment_installment_id` in `credit_note_items` ist die Rate, deren Geld zurückgeht. Nach einer Anrechnung kann sie zu einer anderen Rechnung gehören. `credit_notes.amount` bleibt die Steuerkorrektur, `refund_amount` der Geldfluss. `credited_item_ids` wird für neue Gutschriften nicht mehr geschrieben.
+`payment_installment_id` in `credit_note_items` ist die Rate, deren Geld zurückgeht. `credit_notes.amount` bleibt die Steuerkorrektur, `refund_amount` der Geldfluss. `credited_item_ids` wird für neue Gutschriften nicht mehr geschrieben.
 
 **Schutz in der Datenbank**
 
@@ -127,11 +127,10 @@ Der Rechner kennt keine Modelle. `App\Payments\Support\BookedTax` liest R6 aus d
 
 Steht eine Schlussrechnung mit `offset_amount > 0`:
 
-- Die angerechneten §19-Rechnungen nehmen keine Gutschrift mehr an (422 mit Nummer der Schlussrechnung).
-- Die Schlussrechnung nimmt Gutschriften bis bezahlt + angerechnet − gutgeschrieben an.
-- Das Geld geht zuerst an die Schlussrate, dann an die angerechneten Raten, jüngste zuerst; `planSteps` nimmt deren Stripe-Zahlungen hinzu.
-- `SettlePaymentPlan` leitet die Entscheidung zu einer angerechneten Rate auf die Schlussrechnung um.
-- Ein Storno der Schlussrechnung hebt die Anrechnung auf.
+- Die angerechneten §19-Rechnungen und die Schlussrechnung nehmen Gutschriften an, jede bis zu dem auf ihr bezahlten Geld.
+- Die Steuer steht nur auf der Schlussrechnung. Eine Gutschrift korrigiert den Anteil der Rechnung, auf der sie gebucht wird; die Anteile ergeben centgenau die Schlussrechnung (`InvoiceFigures::forCredit`).
+- Das Geld geht auf dem Weg zurück, auf dem es kam. Abschluss und Stripe laufen je Rechnung wie ohne Anrechnung.
+- Ein Storno der Schlussrechnung hebt die Anrechnung auf. Nach einer Gutschrift mit MwSt auf einer angerechneten Rechnung ist er gesperrt.
 
 ## 5. Fallmatrix
 
@@ -143,7 +142,7 @@ Steht eine Schlussrechnung mit `offset_amount > 0`:
 | **Z2** besteuert, 19 / 7 / 0 | R4 je Satzart, Rate ohne eigenen Satz | R5 je Satzart | Satzart je Position, Sätze getrennt | wie Z1, auch teilweise und je Position |
 | **Z3** §19 | Satz 0, §19-Hinweis | wie Rate, Abzug ohne MwSt | Satz 0, auch bei Satzart 0 kein zweiter Hinweis | ohne MwSt |
 | **Z4** §19-Raten, dann Wechsel | besteuert, Brutto bleibt | ganzes Soll besteuert, §19-Raten angerechnet | besteuert | §19-Rate: ohne MwSt, solange keine Schlussrechnung steht |
-| **Z5** Schlussrechnung mit Anrechnung steht | gesperrt wie heute | vorhanden | besteuert | nur über die Schlussrechnung |
+| **Z5** Schlussrechnung mit Anrechnung steht | gesperrt wie heute | vorhanden | besteuert | je Rechnung, mit MwSt-Anteil der Schlussrechnung |
 | **Z6** Satz ändert sich nach der Anzahlung | neuer Satz auf den neuen Betrag | Soll zum neuen Satz minus gebuchte MwSt | Satz nach Leistungsdatum | Satz der gespeicherten Zeile |
 | **Z7** Preise mit MwSt | wie Z1 und Z2, Soll ist der Endpreis | trifft den Endpreis | R2 | wie Z1 |
 | **Z8** alt oder importiert | entfällt | zählt als gebucht über Kopfzeilen | entfällt | aus Kopfzeilen nach R7; gesperrt nach alter Gutschrift |
