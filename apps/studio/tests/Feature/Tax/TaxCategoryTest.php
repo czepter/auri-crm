@@ -143,3 +143,19 @@ it('keeps the old rate for the days before a scheduled change', function () {
         ->and(TaxContext::for(CarbonImmutable::parse('2027-01-01'))->rate(TaxCategory::Standard))->toBe(2100)
         ->and(StudioSettings::current()->vat_rate)->toBe(1900);
 });
+
+it('offers no percentage on a line in the API description', function () {
+    $spec = json_decode(file_get_contents(base_path('../../packages/contracts/openapi.json')), true, 512, JSON_THROW_ON_ERROR);
+    $rates = [];
+    $find = function (array $node) use (&$find, &$rates): void {
+        if (isset($node['properties']['vat_rate'])) {
+            $rates[] = (array) $node['properties']['vat_rate']['type'];
+        }
+        foreach (array_filter($node, is_array(...)) as $child) {
+            $find($child);
+        }
+    };
+    $find($spec);
+
+    expect(array_filter($rates, fn (array $types) => ! in_array('integer', $types, true)))->toBe([]);
+});

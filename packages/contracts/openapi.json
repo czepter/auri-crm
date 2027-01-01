@@ -7577,9 +7577,6 @@
                                                     ],
                                                     "minimum": 1
                                                 },
-                                                "vat_rate": {
-                                                    "type": "string"
-                                                },
                                                 "tax_category": {
                                                     "anyOf": [
                                                         {
@@ -10423,10 +10420,6 @@
                                                             ],
                                                             "minimum": 0
                                                         },
-                                                        "vat_rate": {
-                                                            "type": "string",
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
-                                                        },
                                                         "tax_category": {
                                                             "anyOf": [
                                                                 {
@@ -10665,10 +10658,6 @@
                                                                 "null"
                                                             ],
                                                             "minimum": 0
-                                                        },
-                                                        "vat_rate": {
-                                                            "type": "string",
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
                                                         },
                                                         "tax_category": {
                                                             "anyOf": [
@@ -11763,10 +11752,6 @@
                                                             ],
                                                             "minimum": 1
                                                         },
-                                                        "vat_rate": {
-                                                            "type": "string",
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
-                                                        },
                                                         "tax_category": {
                                                             "anyOf": [
                                                                 {
@@ -12104,10 +12089,6 @@
                                                                 "null"
                                                             ],
                                                             "minimum": 1
-                                                        },
-                                                        "vat_rate": {
-                                                            "type": "string",
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
                                                         },
                                                         "tax_category": {
                                                             "anyOf": [
@@ -17612,10 +17593,6 @@
                                     ],
                                     "minimum": 0
                                 },
-                                "vat_rate": {
-                                    "type": "string",
-                                    "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
-                                },
                                 "tax_category": {
                                     "anyOf": [
                                         {
@@ -17839,10 +17816,6 @@
                                         "null"
                                     ],
                                     "minimum": 1
-                                },
-                                "vat_rate": {
-                                    "type": "string",
-                                    "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
                                 },
                                 "tax_category": {
                                     "anyOf": [
