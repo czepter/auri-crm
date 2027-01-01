@@ -378,7 +378,7 @@ services:
       retries: 20
 
   gotenberg:
-    image: gotenberg/gotenberg:9.17.1
+    image: gotenberg/gotenberg:9.18.0
     restart: unless-stopped
     environment:
       CHROMIUM_DISABLE_JAVASCRIPT: "true"
@@ -416,7 +416,7 @@ services:
       retries: 20
 
   rustfs-init:
-    image: amazon/aws-cli:2.44.8
+    image: amazon/aws-cli:2.44.9
     restart: "no"
     environment:
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSKEY}
@@ -451,7 +451,7 @@ services:
       retries: 20
 
   rustfs-documents-init:
-    image: amazon/aws-cli:2.44.8
+    image: amazon/aws-cli:2.44.9
     restart: "no"
     environment:
       AWS_ACCESS_KEY_ID: ${SERVICE_PASSWORD_RUSTFSDOCSKEY}
