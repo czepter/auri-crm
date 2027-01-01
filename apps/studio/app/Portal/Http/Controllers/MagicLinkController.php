@@ -86,6 +86,8 @@ class MagicLinkController extends Controller
         // a banner on every screen so nobody forgets which one they are in.
         if ($access->isPreview()) {
             $request->session()->put('portal_preview', true);
+            $request->session()->put('portal_preview_by', $access->preview_by_id);
+            $request->session()->put('portal_preview_stamp', $access->previewBy->credentialStamp());
         }
 
         return redirect($returnTo ?? '/');

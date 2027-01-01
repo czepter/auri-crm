@@ -24,6 +24,7 @@ return [
     'reset_done' => 'Passwort geändert. Jetzt anmelden.',
     'password' => 'Das angegebene Passwort ist nicht korrekt.',
     'throttle' => 'Zu viele Anmeldeversuche. Bitte in :seconds Sekunden erneut versuchen.',
+    'throttle_account' => 'Zu viele Anmeldeversuche. Bitte in :seconds Sekunden erneut versuchen, das Passwort zurücksetzen oder mit Passkey anmelden.',
 
     // Uniform for a wrong code, an expired one and a spent recovery code —
     // which of the three it was is not something to tell the browser.

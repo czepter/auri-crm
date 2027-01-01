@@ -23,6 +23,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -178,6 +179,13 @@ class ProfileController extends Controller
         $user->forceFill(['password' => $data['password']])->save();
         $revoke($user, $request->session()->getId());
         LoginThrottle::trustDevice($user);
+
+        // The new remember token would drop this device's "Angemeldet bleiben" too.
+        $recaller = (string) $request->cookie(Auth::guard('staff')->getRecallerName());
+
+        if (str_starts_with($recaller, $user->id.'|')) {
+            Auth::guard('staff')->login($user, true);
+        }
 
         AuditLogger::record('staff.profile.password_changed', $user);
 

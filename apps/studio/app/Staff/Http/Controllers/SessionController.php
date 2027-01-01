@@ -66,7 +66,7 @@ class SessionController extends Controller
         if ($wait !== null) {
             AuditLogger::record('staff.login.throttled', null, ['email' => $credentials['email'], 'scope' => 'account']);
 
-            throw ValidationException::withMessages(['email' => __('auth.throttle', ['seconds' => $wait])]);
+            throw ValidationException::withMessages(['email' => __('auth.throttle_account', ['seconds' => $wait])]);
         }
 
         // Always hash, even for an unknown account, so response timing does

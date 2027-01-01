@@ -65,7 +65,7 @@ class MfaChallengeController extends Controller
         if ($wait !== null) {
             AuditLogger::record('staff.mfa.throttled', $user, ['scope' => 'account']);
 
-            throw ValidationException::withMessages(['code' => __('auth.throttle', ['seconds' => $wait])]);
+            throw ValidationException::withMessages(['code' => __('auth.throttle_account', ['seconds' => $wait])]);
         }
 
         if (! $this->accepts($user, $data['code'])) {

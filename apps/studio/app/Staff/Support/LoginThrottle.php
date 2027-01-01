@@ -43,10 +43,11 @@ class LoginThrottle
     }
 
     /** A reset proves the inbox: nothing counted before it applies to the new password. */
-    public static function forget(string $email): void
+    public static function forget(User $user): void
     {
         foreach (['password', 'second-factor'] as $bucket) {
-            RateLimiter::clear(self::accountKey($bucket, $email));
+            RateLimiter::clear(self::accountKey($bucket, $user->email));
+            RateLimiter::clear(self::deviceKey($bucket, $user));
         }
     }
 
@@ -64,8 +65,13 @@ class LoginThrottle
         $known = $user !== null && hash_equals($user->credentialStamp(), (string) $request->cookie(self::cookieName($user)));
 
         return $known
-            ? ["staff-{$bucket}-device|{$user->id}", self::DEVICE]
+            ? [self::deviceKey($bucket, $user), self::DEVICE]
             : [self::accountKey($bucket, $email), $limit];
+    }
+
+    private static function deviceKey(string $bucket, User $user): string
+    {
+        return "staff-{$bucket}-device|{$user->id}";
     }
 
     private static function accountKey(string $bucket, string $email): string

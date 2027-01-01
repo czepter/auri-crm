@@ -5,6 +5,7 @@ use App\Enums\Capability;
 use App\Integration\Models\ApiToken;
 use App\Models\User;
 use App\Models\UserEmailChange;
+use App\Portal\Models\ClientAccess;
 use App\Support\OAuthAuthorizationCode;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -247,4 +248,133 @@ it('throttles second factor guesses per account, except on a known device', func
     $this->withCookies(deviceCookie($user));
     $guess('203.0.113.9', 'aaaaa-bbbbb')->assertRedirect('/');
     $this->assertAuthenticatedAs($user, 'staff');
+});
+
+it('forbids caching signed-in pages, and only those', function () {
+    $user = hardeningUser();
+
+    expect($this->get('/login')->headers->get('Cache-Control'))->not->toContain('no-store');
+
+    $this->actingAs($user, 'staff');
+    expect($this->get('/profil')->headers->get('Cache-Control'))->toContain('no-store')
+        ->and($this->get('/kontakte/gibt-es-nicht')->headers->get('Cache-Control'))->toContain('no-store');
+
+    useSurface(Surface::PORTAL);
+    $this->actingAs(Contact::factory()->create(), 'portal')->withSession(['portal_session_started_at' => now()->timestamp]);
+    expect($this->get('/einstellungen')->assertOk()->headers->get('Cache-Control'))->toContain('no-store');
+});
+
+it('answers a reset for an unknown address like one with a wrong token', function () {
+    $user = hardeningUser();
+    $attempt = fn (string $email) => $this->post('/passwort/neu', [
+        'token' => 'falsch', 'email' => $email,
+        'password' => 'new-password-42', 'password_confirmation' => 'new-password-42',
+    ])->assertSessionHasErrors(['email' => __('passwords.token')]);
+
+    $attempt($user->email);
+    $attempt('ghost@studio.test');
+});
+
+it('limits the reset routes per address', function (string $path) {
+    $send = fn (string $ip) => $this->withServerVariables(['REMOTE_ADDR' => $ip])->post($path, [
+        'token' => 'falsch', 'email' => 'ghost@studio.test',
+        'password' => 'new-password-42', 'password_confirmation' => 'new-password-42',
+    ]);
+
+    foreach (range(1, 5) as $i) {
+        $send('198.51.100.1');
+    }
+    $send('198.51.100.1')->assertSessionHasErrors(['email' => __('passwords.throttled')]);
+
+    $other = $send('198.51.100.2');
+    expect(session('errors')?->first('email'))->not->toBe(__('passwords.throttled'));
+})->with(['/passwort/vergessen', '/passwort/neu']);
+
+it('disconnects Telegram', function (string $path) {
+    $user = hardeningUser();
+    $user->forceFill([
+        'telegram_chat_id' => 4711, 'telegram_username' => 'altes-geraet',
+        'telegram_link_token' => hash('sha256', 'offen'), 'telegram_link_expires_at' => now()->addMinutes(10),
+    ])->save();
+
+    $path($user)->assertRedirect();
+
+    expect($user->fresh()->only(['telegram_chat_id', 'telegram_username', 'telegram_link_token', 'telegram_link_expires_at']))
+        ->each->toBeNull();
+})->with('password paths');
+
+it('names the ways out of an account lock, the same with and without an account', function () {
+    hardeningUser();
+    $message = function (string $email) {
+        fillAccount($email);
+        loginFrom('203.0.113.9', 'nope', $email);
+
+        return preg_replace('/\d+/', 'n', session('errors')->first('email'));
+    };
+
+    expect($message('owner@studio.test'))->toContain('Passwort zurücksetzen')->toContain('Passkey')
+        ->toBe($message('ghost@studio.test'));
+});
+
+it('frees a locked known device with a reset', function () {
+    $user = hardeningUser();
+    $this->withCookies(deviceCookie($user));
+    foreach (range(1, 5) as $i) {
+        loginFrom("198.51.100.{$i}", 'nope');
+    }
+
+    resetPassword($user);
+    $this->withCookies(deviceCookie($user));
+
+    loginFrom('203.0.113.9', 'new-password-42')->assertRedirect('/');
+});
+
+it('ends this user\'s portal previews with the password, and no client session', function () {
+    $user = hardeningUser();
+    $contact = Contact::factory()->create();
+    $issue = fn (User $by, string $token) => ClientAccess::create([
+        'contact_id' => $contact->id, 'token_hash' => ClientAccess::hash($token),
+        'expires_at' => now()->addMinutes(15), 'preview_by_id' => $by->id,
+    ]);
+    $issue($user, 'offen');
+    $colleague = $issue(staffMember(), 'kollege');
+    $issue($user, 'benutzt');
+
+    useSurface(Surface::PORTAL);
+    $this->get('/zugang/benutzt')->assertRedirect('/');
+    $preview = session()->all();
+
+    useSurface(Surface::ADMIN);
+    changePassword($user);
+
+    expect(ClientAccess::forToken('offen'))->toBeNull()
+        ->and($colleague->fresh()->isLive())->toBeTrue();
+
+    useSurface(Surface::PORTAL);
+    Auth::forgetGuards();
+    $this->flushSession()->withSession($preview);
+    $this->get('/einstellungen')->assertRedirectContains('/anmelden');
+
+    Auth::forgetGuards();
+    $this->flushSession()->actingAs($contact, 'portal')->withSession(['portal_session_started_at' => now()->timestamp]);
+    $this->get('/einstellungen')->assertOk();
+});
+
+it('keeps this device remembered after a password change', function () {
+    $user = hardeningUser();
+    $recaller = Auth::guard('staff')->getRecallerName();
+
+    $response = $this->withCookie($recaller, $user->id.'|alt|'.$user->password)
+        ->actingAs($user, 'staff')->put('/profil/passwort', [
+            'current_password' => HARDENING_PASSWORD,
+            'password' => 'new-password-42', 'password_confirmation' => 'new-password-42',
+        ]);
+
+    expect($response->getCookie($recaller)?->getValue())->toStartWith($user->id.'|'.$user->fresh()->remember_token.'|');
+});
+
+it('does not start remembering a device that did not ask for it', function () {
+    $user = hardeningUser();
+
+    changePassword($user)->assertCookieMissing(Auth::guard('staff')->getRecallerName());
 });

@@ -6,6 +6,7 @@ use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryVersion;
+use App\Models\User;
 use App\Payments\Models\PaymentInstallment;
 use App\Portal\Screens\DeepLinkDestination;
 use App\Portal\Support\ReturnTo;
@@ -54,7 +55,7 @@ class EnsurePortalSessionLifecycle
         // next request from it is turned away here, exactly as a
         // portal_visible flip or a detached contact already takes effect on
         // the next click rather than the next login (HomeController).
-        if ($this->accessWasRevoked($guard->id()) || $this->sessionWasEnded($request, $guard->id()) || $this->deepLinkWasEnded($request)) {
+        if ($this->accessWasRevoked($guard->id()) || $this->sessionWasEnded($request, $guard->id()) || $this->deepLinkWasEnded($request) || $this->previewWasRevoked($request)) {
             $this->endSession($request);
 
             // A revoked/removed session must not fall through into unguarded gallery writes as a guest.
@@ -298,6 +299,15 @@ class EnsurePortalSessionLifecycle
     {
         return $contactId !== null
             && Contact::query()->whereKey($contactId)->whereNotNull('portal_access_revoked_at')->exists();
+    }
+
+    /** A preview belongs to the password its studio member had when opening it. */
+    private function previewWasRevoked(Request $request): bool
+    {
+        $by = $request->session()->get('portal_preview_by');
+
+        return $by !== null
+            && User::query()->find($by)?->credentialStamp() !== $request->session()->get('portal_preview_stamp');
     }
 
     /**
