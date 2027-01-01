@@ -62,58 +62,60 @@ defineExpose({ form, submit })
 <template>
   <form id="vat-form" @submit.prevent="submit">
     <FormSection :title="$t('settings.vatModeLabel')">
-      <div>
-        <RadioGroup
-          name="vatmode"
-          :model-value="form.vat_mode"
-          @update:model-value="(value) => (form.vat_mode = String(value))"
-        >
-          <div class="flex items-center gap-2">
-            <RadioGroupItem id="vat-standard" value="standard" />
-            <Label variant="inline" for="vat-standard">{{ $t('settings.vatModeStandard') }}</Label>
-          </div>
-          <div class="flex items-center gap-2">
-            <RadioGroupItem id="vat-small-business" value="small_business" />
-            <Label variant="inline" for="vat-small-business">{{ $t('settings.vatModeSmallBusiness') }}</Label>
-          </div>
-        </RadioGroup>
-      </div>
-      <p v-if="settings.taxedFrom" class="text-body">{{ $t('settings.taxedFrom', { date: shortDate(settings.taxedFrom, 'UTC') }) }}</p>
-      <div v-if="form.vat_mode === 'standard'" class="mb-6 flex flex-wrap gap-4">
-        <Field
-          id="v-satz"
-          class="max-w-[160px]"
-          :label="$t('settings.vatRateLabel')"
-          :hint="$t('settings.vatRateHint')"
-          :error="form.errors.vat_rate"
-        >
-          <InputGroup>
-            <InputGroupInput id="v-satz" v-model="form.vat_rate" class="tabular-nums" type="text" inputmode="decimal" />
-            <InputGroupAddon align="inline-end">%</InputGroupAddon>
-          </InputGroup>
-        </Field>
-        <Field v-slot="{ id }" class="max-w-[160px]" :label="$t('settings.vatValidFrom')" :error="form.errors.vat_valid_from">
-          <Input :id="id" v-model="form.vat_valid_from" lang="de" type="date" />
-        </Field>
-      </div>
-      <template v-if="form.vat_mode === 'standard'">
-        <div class="flex items-center gap-2">
-          <Switch id="prices-include-vat" v-model="form.prices_include_vat" />
-          <Label variant="inline" for="prices-include-vat">{{ $t('settings.pricesIncludeVat') }}</Label>
+      <div class="flex flex-col gap-4">
+        <div>
+          <RadioGroup
+            name="vatmode"
+            :model-value="form.vat_mode"
+            @update:model-value="(value) => (form.vat_mode = String(value))"
+          >
+            <div class="flex items-center gap-2">
+              <RadioGroupItem id="vat-standard" value="standard" />
+              <Label variant="inline" for="vat-standard">{{ $t('settings.vatModeStandard') }}</Label>
+            </div>
+            <div class="flex items-center gap-2">
+              <RadioGroupItem id="vat-small-business" value="small_business" />
+              <Label variant="inline" for="vat-small-business">{{ $t('settings.vatModeSmallBusiness') }}</Label>
+            </div>
+          </RadioGroup>
         </div>
-        <ul v-if="!form.prices_include_vat && inexactNetPrices?.length" class="text-small text-ink-2">
-          <li v-for="(row, index) in inexactNetPrices" :key="index" class="tabular-nums">{{ row.title }} · {{ formatEuros(row.price) }}</li>
-        </ul>
-      </template>
-      <Field v-if="midYearSwitch" :error="form.errors.vat_limit_exceeded">
-        <div class="flex items-center gap-2">
-          <Checkbox id="vat-limit" v-model="form.vat_limit_exceeded" />
-          <Label variant="inline" for="vat-limit">{{ $t('settings.vatLimitExceeded') }}</Label>
+        <p v-if="settings.taxedFrom" class="text-body">{{ $t('settings.taxedFrom', { date: shortDate(settings.taxedFrom, 'UTC') }) }}</p>
+        <div v-if="form.vat_mode === 'standard'" class="flex flex-wrap gap-4">
+          <Field
+            id="v-satz"
+            class="max-w-[160px]"
+            :label="$t('settings.vatRateLabel')"
+            :hint="$t('settings.vatRateHint')"
+            :error="form.errors.vat_rate"
+          >
+            <InputGroup>
+              <InputGroupInput id="v-satz" v-model="form.vat_rate" class="tabular-nums" type="text" inputmode="decimal" />
+              <InputGroupAddon align="inline-end">%</InputGroupAddon>
+            </InputGroup>
+          </Field>
+          <Field v-slot="{ id }" class="max-w-[160px]" :label="$t('settings.vatValidFrom')" :error="form.errors.vat_valid_from">
+            <Input :id="id" v-model="form.vat_valid_from" lang="de" type="date" />
+          </Field>
         </div>
-      </Field>
-      <Field v-if="form.vat_mode === 'standard'" v-slot="{ id }" :label="$t('settings.zeroRateNote')" :error="form.errors.zero_rate_note">
-        <Textarea :id="id" v-model="form.zero_rate_note" rows="3" />
-      </Field>
+        <template v-if="form.vat_mode === 'standard'">
+          <div class="flex items-center gap-2">
+            <Switch id="prices-include-vat" v-model="form.prices_include_vat" />
+            <Label variant="inline" for="prices-include-vat">{{ $t('settings.pricesIncludeVat') }}</Label>
+          </div>
+          <ul v-if="!form.prices_include_vat && inexactNetPrices?.length" class="text-small text-ink-2">
+            <li v-for="(row, index) in inexactNetPrices" :key="index" class="tabular-nums">{{ row.title }} · {{ formatEuros(row.price) }}</li>
+          </ul>
+        </template>
+        <Field v-if="midYearSwitch" :error="form.errors.vat_limit_exceeded">
+          <div class="flex items-center gap-2">
+            <Checkbox id="vat-limit" v-model="form.vat_limit_exceeded" />
+            <Label variant="inline" for="vat-limit">{{ $t('settings.vatLimitExceeded') }}</Label>
+          </div>
+        </Field>
+        <Field v-if="form.vat_mode === 'standard'" v-slot="{ id }" :label="$t('settings.zeroRateNote')" :error="form.errors.zero_rate_note">
+          <Textarea :id="id" v-model="form.zero_rate_note" rows="3" />
+        </Field>
+      </div>
     </FormSection>
 
     <FormSection v-if="untaxed?.length" :title="$t('settings.untaxedSinceSwitch')">
