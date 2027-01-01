@@ -22,8 +22,8 @@ use App\Quotes\Actions\MarkQuoteSent;
 use App\Quotes\Actions\UpdateQuote;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
-use App\Quotes\Support\VatLines;
 use App\Settings\Actions\UpdateStudioSetting;
+use App\Tax\Support\TaxCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -176,8 +176,8 @@ it('adds up to the cent with crooked amounts', function () {
     $invoices[] = auric444eIssue($plan, 2);
 
     $expected = [];
-    foreach (VatLines::grossShares($quote->vatLines(), $gross + 1_234) as $rate => $share) {
-        $line = VatLines::fromGross($share, $rate);
+    foreach ((new TaxCalculator)->grossShares($quote->vatLines(), $gross + 1_234) as $rate => $share) {
+        $line = (new TaxCalculator)->splitGross($share, $rate);
         $expected[$rate] = [$line['net'], $line['vat']];
     }
     ksort($expected);

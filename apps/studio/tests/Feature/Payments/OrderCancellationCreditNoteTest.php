@@ -40,11 +40,11 @@ use App\Payments\Support\InvoiceMergeData;
 use App\Privacy\Actions\ExportContactDsgvoData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
-use App\Quotes\Support\VatLines;
 use App\Reporting\Support\CashFlowForecast;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Staff\Screens\ReadStartOfDay;
 use App\Support\Surface;
+use App\Tax\Support\TaxCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
@@ -3493,7 +3493,7 @@ it('ST-33a (R6-BUG-1a & R6-BUG-1b): keeps rate-proportional VAT on follow-up cre
     app(IssueCreditNote::class)($invA->fresh(), 9_800, 'Teil-Erstattung', $admin, refundAmount: 9_800);
     $free2NoteA = app(IssueCreditNote::class)($invA->fresh(), 8_000, 'Frei 2 0 EUR', $admin, itemIds: [(int) $freeItemsA[1]->id], refundAmount: 0);
 
-    $expected19 = VatLines::fromGross(8_000, 1900);
+    $expected19 = (new TaxCalculator)->splitGross(8_000, 1900);
     expect($free2NoteA->tax_lines)->toHaveCount(1)
         ->and($free2NoteA->tax_lines[0]['rate'])->toBe(1900)
         ->and(abs($free2NoteA->tax_lines[0]['vat'] - $expected19['vat']))->toBeLessThanOrEqual(1);
@@ -3740,7 +3740,7 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
                 foreach ($note->tax_lines as $line) {
                     $lineGross = (int) $line['net'] + (int) $line['vat'];
                     $taxSum += $lineGross;
-                    $expected = VatLines::fromGross($lineGross, (int) $line['rate']);
+                    $expected = (new TaxCalculator)->splitGross($lineGross, (int) $line['rate']);
                     expect(abs((int) $line['vat'] - $expected['vat']))->toBeLessThanOrEqual(1);
                 }
 
@@ -3767,7 +3767,7 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
                     $remGross = (int) $bucket['net'] + (int) $bucket['vat'];
 
                     if ($remGross > 0) {
-                        $expected = VatLines::fromGross($remGross, (int) $rate);
+                        $expected = (new TaxCalculator)->splitGross($remGross, (int) $rate);
                         expect(abs((int) $bucket['vat'] - $expected['vat']))->toBeLessThanOrEqual(1);
                     }
                 }
@@ -3777,7 +3777,7 @@ it('ST-34 (Generative Invariant): preserves refund<=credit, exact net+vat, per-i
         // Invariant: single-rate latest note VAT within +-1 cent of rate-proportional VAT
         if ($latestNote !== null && is_array($latestNote->tax_lines) && count($latestNote->tax_lines) === 1) {
             $line = $latestNote->tax_lines[0];
-            $expected = VatLines::fromGross((int) $line['net'] + (int) $line['vat'], (int) $line['rate']);
+            $expected = (new TaxCalculator)->splitGross((int) $line['net'] + (int) $line['vat'], (int) $line['rate']);
             expect(abs((int) $line['vat'] - $expected['vat']))->toBeLessThanOrEqual(1);
         }
 
@@ -4166,7 +4166,7 @@ it('ST-35b (R7-3): removes duplicate reclaim calculation and matches allocateCre
         'refund_amount' => 10_000,
         'reason' => 'Unzugeordnet',
         'issued_at' => now()->subDay(),
-        'tax_lines' => [VatLines::fromGross(18_000, 1900)],
+        'tax_lines' => [(new TaxCalculator)->splitGross(18_000, 1900)],
     ]);
 
     $f1Gross = InvoiceFigures::forItems($inv, [$f1])->gross;
@@ -4237,7 +4237,7 @@ it('ST-35b (R7-3): removes duplicate reclaim calculation and matches allocateCre
         'refund_amount' => 0,
         'reason' => 'Unpaid later',
         'issued_at' => now()->subHours(2),
-        'tax_lines' => [VatLines::fromGross(20_000, 1900)],
+        'tax_lines' => [(new TaxCalculator)->splitGross(20_000, 1900)],
     ]);
     CreditNote::create([
         'invoice_id' => $inv2->id,
@@ -4246,7 +4246,7 @@ it('ST-35b (R7-3): removes duplicate reclaim calculation and matches allocateCre
         'refund_amount' => 12_000,
         'reason' => 'Cash earlier',
         'issued_at' => now()->subDay(),
-        'tax_lines' => [VatLines::fromGross(12_000, 1900)],
+        'tax_lines' => [(new TaxCalculator)->splitGross(12_000, 1900)],
     ]);
     CreditNote::create([
         'invoice_id' => $inv2->id,
@@ -4257,7 +4257,7 @@ it('ST-35b (R7-3): removes duplicate reclaim calculation and matches allocateCre
         'settlement_key' => "plan:{$plan2->id}:rate:{$rates2[0]->id}",
         'credited_item_ids' => [$rate1Item2],
         'issued_at' => now()->subHour(),
-        'tax_lines' => [VatLines::fromGross(5_000, 1900)],
+        'tax_lines' => [(new TaxCalculator)->splitGross(5_000, 1900)],
     ]);
 
     // Chronological order (Cash earlier -> Unpaid later -> Part 1) lets :part:2 reclaim both cash (onto Free) and unpaid (onto Rate 2)

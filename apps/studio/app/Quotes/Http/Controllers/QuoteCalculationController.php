@@ -7,7 +7,6 @@ use App\Quotes\Data\QuoteData;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\DraftQuote;
 use App\Quotes\Support\QuoteFigures;
-use App\Quotes\Support\VatLines;
 use App\Tax\Data\TaxContext;
 use App\Tax\Support\TaxCalculator;
 use Carbon\CarbonImmutable;
@@ -32,7 +31,7 @@ class QuoteCalculationController
         $vat = fn (int $price, $items) => match (true) {
             $context !== null && ! $context->taxed => ['vat_mode' => 'small_business', 'vat_rate' => 0, 'vat_note' => StudioSettings::current()->vat_note, 'vat_amount' => 0],
             $rate === null => Quote::computeVat($price, $items, $quote->vatTime(), $included),
-            default => ['vat_mode' => 'standard', 'vat_rate' => (int) $rate, 'vat_note' => null, 'vat_amount' => array_sum(array_column(VatLines::fromItems($items, (int) $rate, $price, 0, $included), 'vat'))],
+            default => ['vat_mode' => 'standard', 'vat_rate' => (int) $rate, 'vat_note' => null, 'vat_amount' => array_sum(array_column(Quote::rateLines($items, (int) $rate, $price, 0, $included), 'vat'))],
         };
 
         if ($rate !== null || $context !== null) {

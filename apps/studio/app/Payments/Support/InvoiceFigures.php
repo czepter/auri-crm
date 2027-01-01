@@ -13,7 +13,6 @@ use App\Payments\Models\PaymentPlan;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\DiscountCalculator;
-use App\Quotes\Support\VatLines;
 use App\Tax\Data\TaxContext;
 use App\Tax\Data\TaxLine;
 use App\Tax\Enums\TaxCategory;
@@ -1449,7 +1448,7 @@ final class InvoiceFigures
                     return null;
                 }
 
-                $ideal = VatLines::fromGross($g, $rate)['net'];
+                $ideal = (new TaxCalculator)->splitGross($g, $rate)['net'];
                 $takeNet[$itemId] = max($lo[$itemId], min($hi[$itemId], $ideal));
                 $exactNet[$itemId] = ($g * 10000) / (10000 + $rate);
             }
@@ -1906,7 +1905,7 @@ final class InvoiceFigures
         $context = self::context($quote, $quoteLines, $invoice);
 
         $final = (new TaxCalculator)->final($gross, $target, $booked, $context);
-        $rates = self::byRate($final->lines) ?: [VatLines::fromGross(0, (int) $quote->vat_rate)];
+        $rates = self::byRate($final->lines) ?: [(new TaxCalculator)->splitGross(0, (int) $quote->vat_rate)];
         $rate = count($rates) === 1 ? $rates[0]['rate'] : (int) ($invoice->vat_rate ?? $quote->vat_rate);
 
         return new self(
@@ -2018,7 +2017,7 @@ final class InvoiceFigures
             $smallBusiness => 0,
             $frozen => (int) $invoice->vat_rate,
             $standardVat => (int) $settings->vat_rate,
-            default => $settings->effectiveVatRate(),
+            default => TaxContext::for(now())->rate(TaxCategory::Standard),
         };
         $vatNote = $smallBusiness ? ($frozen ? $invoice->vat_note : $settings->vat_note) : null;
         // An imported line is net, whatever the studio types today.
@@ -2034,7 +2033,7 @@ final class InvoiceFigures
             if ($net !== 0 || $picked->isEmpty()) {
                 $lines = $smallBusiness
                     ? [['rate' => 0, 'net' => $net, 'vat' => 0]]
-                    : VatLines::fromItems($quoteItems, $defaultRate, $net, 0, $included);
+                    : Quote::rateLines($quoteItems, $defaultRate, $net, 0, $included);
             }
         }
 
@@ -2163,7 +2162,7 @@ final class InvoiceFigures
             }
 
             $rates = [];
-            foreach (VatLines::grossShares($this->rates, $gross) as $rate => $part) {
+            foreach ((new TaxCalculator)->grossShares($this->rates, $gross) as $rate => $part) {
                 $line = self::fromGross($part, (int) $rate);
                 $rates[] = ['rate' => (int) $rate, 'net' => $line->net, 'vat' => $line->vat];
             }
@@ -2194,7 +2193,7 @@ final class InvoiceFigures
 
             $capNet = $capByRate[$rate]['net'];
             $capVat = $capByRate[$rate]['vat'];
-            $idealNet = VatLines::fromGross($part, (int) $rate)['net'];
+            $idealNet = (new TaxCalculator)->splitGross($part, (int) $rate)['net'];
             $net = max(max(0, $part - $capVat), min(min($part, $capNet), $idealNet));
             $vat = $part - $net;
             $rates[] = ['rate' => (int) $rate, 'net' => $net, 'vat' => $vat];
@@ -2305,7 +2304,7 @@ final class InvoiceFigures
                 $frozen = ! $standardVat && $invoice->exists && $invoice->vat_mode !== null;
                 $settings = $frozen ? null : StudioSettings::current();
                 $smallBusiness = ! $standardVat && ($frozen ? $invoice->vat_mode : $settings->vat_mode) === 'small_business';
-                $defaultRate = $smallBusiness ? 0 : ($frozen ? (int) $invoice->vat_rate : $settings->effectiveVatRate());
+                $defaultRate = $smallBusiness ? 0 : ($frozen ? (int) $invoice->vat_rate : TaxContext::for(now())->rate(TaxCategory::Standard));
                 $fig = self::forInstallment($only->installment, $only->vat_rate, $smallBusiness, $defaultRate, $invoice);
 
                 return [
@@ -2336,7 +2335,7 @@ final class InvoiceFigures
             $smallBusiness => 0,
             $frozen => (int) $invoice->vat_rate,
             $standardVat => (int) ($full->rates[0]['rate'] ?? $settings->vat_rate),
-            default => $settings->effectiveVatRate(),
+            default => TaxContext::for(now())->rate(TaxCategory::Standard),
         };
 
         [$picked, $free] = $items->partition(fn (InvoiceItem $item) => $item->payment_installment_id !== null);
@@ -3011,7 +3010,7 @@ final class InvoiceFigures
             } elseif ($legacyRate !== null && $legacyNet !== null && $legacyVat !== null && ($legacyNet + $legacyVat) === $amount) {
                 $rateMatches = $legacyRate === 0
                     ? $legacyVat === 0
-                    : (abs($legacyVat - VatLines::fromGross($amount, $legacyRate)['vat']) <= 1
+                    : (abs($legacyVat - (new TaxCalculator)->splitGross($amount, $legacyRate)['vat']) <= 1
                         || abs($legacyVat - DiscountCalculator::resolve($legacyNet, DiscountType::Percentage, $legacyRate)) <= 1);
 
                 if ($rateMatches) {
@@ -3209,7 +3208,7 @@ final class InvoiceFigures
             $smallBusiness => 0,
             $frozen => (int) $invoice->vat_rate,
             $quote !== null => (int) $quote->vat_rate,
-            default => $settings->effectiveVatRate(),
+            default => TaxContext::for(now())->rate(TaxCategory::Standard),
         };
 
         $note = match (true) {
@@ -3290,7 +3289,7 @@ final class InvoiceFigures
 
     public static function fromGross(int $gross, int $rate, ?string $vatNote = null, bool $smallBusiness = false): self
     {
-        $line = VatLines::fromGross($gross, $rate);
+        $line = (new TaxCalculator)->splitGross($gross, $rate);
 
         return new self($gross, $line['net'], $line['vat'], $rate, $vatNote, [$line], $smallBusiness);
     }
@@ -3306,7 +3305,7 @@ final class InvoiceFigures
     {
         $rates = [];
 
-        foreach (VatLines::grossShares($quoteLines, $this->gross) as $rate => $share) {
+        foreach ((new TaxCalculator)->grossShares($quoteLines, $this->gross) as $rate => $share) {
             $line = self::fromGross($share, (int) $rate);
             $rates[] = ['rate' => (int) $rate, 'net' => $line->net, 'vat' => $line->vat];
         }
@@ -3327,7 +3326,7 @@ final class InvoiceFigures
     public function rateLabel(): string
     {
         if (count($this->rates) > 1) {
-            return implode(' / ', array_map(fn (array $line) => VatLines::percent($line['rate']).' %', $this->rates));
+            return implode(' / ', array_map(fn (array $line) => TaxRates::percent($line['rate']).' %', $this->rates));
         }
 
         return $this->ratePercentage();

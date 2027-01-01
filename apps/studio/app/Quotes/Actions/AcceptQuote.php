@@ -221,7 +221,7 @@ class AcceptQuote
         $total = QuoteRange::subtotalFor($quote, $hours ?? 0, $chosen->pluck('id'));
         $net = QuoteRange::totalFor($quote, $hours ?? 0, $chosen->pluck('id'));
 
-        // VatLines weighs only charged lines, so it has to see the client's choice, not the preselection.
+        // rateLines() weighs only charged lines, so it has to see the client's choice, not the preselection.
         // A block, not an arrow function: each() stops at the first callback that returns false.
         $selectable->each(function (QuoteItem $item) use ($chosen): void {
             $item->selected = $chosen->contains('id', $item->id);

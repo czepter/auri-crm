@@ -280,16 +280,6 @@ class StudioSettings extends Model
         return Attribute::get(fn (?string $stored) => $this->taxed_since !== null && ! $this->taxedOn(now()) ? 'small_business' : $stored);
     }
 
-    /**
-     * What a document actually prints — zero under small_business whatever
-     * vat_rate holds, so a mode switch never leaves a stale 19% behind. The
-     * stored rate stays, or switching back to standard has nothing to restore.
-     */
-    public function effectiveVatRate(): int
-    {
-        return $this->vat_mode === 'small_business' ? 0 : $this->vat_rate;
-    }
-
     /** Der Löschtag: Tag des Antrags plus Frist, in der Zeit des Studios. Ab dessen Morgen läuft DeleteTenant. */
     public function deletionDate(): ?CarbonImmutable
     {

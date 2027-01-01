@@ -11,6 +11,12 @@ final class TaxRates
 {
     private const REDUCED = 700;
 
+    /** 1900 basis points as "19", for a "USt. 19 %" label. */
+    public static function percent(int $rate): string
+    {
+        return rtrim(rtrim(number_format($rate / 100, 2, ',', '.'), '0'), ',');
+    }
+
     public static function at(TaxCategory $category, CarbonInterface $date): int
     {
         if ($category === TaxCategory::Zero) {

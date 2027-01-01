@@ -4,7 +4,7 @@ namespace App\Quotes\Support\Layouts;
 
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Support\VatLines;
+use App\Tax\Support\TaxRates;
 use Illuminate\Support\Number;
 
 /**
@@ -71,7 +71,7 @@ class MinimalQuoteLayout implements QuoteLayoutRenderer
             // #412: eine Zeile je Steuersatz — bei einem Satz ist das
             // genau die eine Zeile, die hier immer stand.
             foreach ($quote->vatLines() as $line) {
-                $rows .= '<tr><td>USt. '.VatLines::percent($line['rate']).' %</td><td>'.$this->money($line['vat']).'</td></tr>';
+                $rows .= '<tr><td>USt. '.TaxRates::percent($line['rate']).' %</td><td>'.$this->money($line['vat']).'</td></tr>';
             }
             $rows .= '<tr class="dlm-grand"><td>Gesamtbetrag</td><td>'.$this->money($quote->net + ($quote->vat_amount ?? 0)).'</td></tr>';
         }

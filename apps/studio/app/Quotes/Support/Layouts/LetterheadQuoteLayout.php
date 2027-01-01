@@ -5,7 +5,7 @@ namespace App\Quotes\Support\Layouts;
 use App\Documents\Support\LetterheadPage;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Support\VatLines;
+use App\Tax\Support\TaxRates;
 use Illuminate\Support\Number;
 
 /**
@@ -79,7 +79,7 @@ class LetterheadQuoteLayout implements QuoteLayoutRenderer
             }
 
             foreach ($quote->vatLines() as $line) {
-                $summary .= '<tr><td>USt. '.VatLines::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
+                $summary .= '<tr><td>USt. '.TaxRates::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
             }
             $summary .= '<tr class="dlh-total"><td>Gesamtbetrag</td><td class="doc-num">'.$this->money($quote->net + ($quote->vat_amount ?? 0)).'</td></tr>';
         }

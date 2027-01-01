@@ -47,7 +47,7 @@ final class QuoteFigures
         $vatLines = match (true) {
             $vat['vat_mode'] !== 'standard' => [],
             $quote->isImported() => $quote->vatLines(),
-            default => VatLines::fromItems($items, (int) $vat['vat_rate'], $price, $quote->vatTime($hours), $included),
+            default => Quote::rateLines($items, (int) $vat['vat_rate'], $price, $quote->vatTime($hours), $included),
         };
         $vatAmount = array_sum(array_column($vatLines, 'vat'));
         $net = $included ? $price - $vatAmount : $price;

@@ -15,7 +15,9 @@ use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Support\VatLines;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxRates;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -175,7 +177,7 @@ class InvoiceMergeData implements MergeDataProvider
             // cannot loop, so this is read by the layouts
             // (App\Payments\Support\InvoiceDocument) and by nothing else.
             'vatLines' => array_map(fn (array $line) => [
-                'rate' => VatLines::percent($line['rate']).' %',
+                'rate' => TaxRates::percent($line['rate']).' %',
                 'net' => DocumentMergeData::money($line['net']),
                 'vat' => DocumentMergeData::money($line['vat']),
             ], $figures->rates),
@@ -311,7 +313,7 @@ class InvoiceMergeData implements MergeDataProvider
     {
         $frozen = $invoice->exists && $invoice->vat_mode !== null;
         $smallBusiness = ($frozen ? $invoice->vat_mode : StudioSettings::current()->vat_mode) === 'small_business';
-        $defaultRate = $frozen ? (int) $invoice->vat_rate : StudioSettings::current()->effectiveVatRate();
+        $defaultRate = $frozen ? (int) $invoice->vat_rate : TaxContext::for(now())->rate(TaxCategory::Standard);
         $free = $invoice->items->whereNull('payment_installment_id')->map(fn (InvoiceItem $item) => $item->asQuoteItem());
         $discount = Quote::computeTotals($free, $invoice->discount_type, $invoice->discount_value)['discount_amount'];
 
@@ -320,7 +322,7 @@ class InvoiceMergeData implements MergeDataProvider
                 $picked = InvoiceFigures::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $invoice);
                 $rateLabel = $picked->smallBusiness
                     ? ''
-                    : implode(' / ', array_map(fn (array $line) => VatLines::percent($line['rate']).' %', $picked->rates));
+                    : implode(' / ', array_map(fn (array $line) => TaxRates::percent($line['rate']).' %', $picked->rates));
 
                 return ['title' => $item->title, 'description' => (string) $item->description, 'quantity' => '1', 'unitPrice' => DocumentMergeData::money($picked->net), 'discount' => '', 'total' => DocumentMergeData::money($picked->net), 'vatRate' => $rateLabel];
             }
@@ -335,7 +337,7 @@ class InvoiceMergeData implements MergeDataProvider
                 'unitPrice' => DocumentMergeData::money((int) $item->unit_price),
                 'discount' => $line->discount_amount > 0 ? '−'.DocumentMergeData::money((int) $line->discount_amount) : '',
                 'total' => DocumentMergeData::money($line->discountedLineTotal()),
-                'vatRate' => $smallBusiness ? '' : VatLines::percent($rate).' %',
+                'vatRate' => $smallBusiness ? '' : TaxRates::percent($rate).' %',
             ];
         })->values()->all();
 
@@ -427,7 +429,7 @@ class InvoiceMergeData implements MergeDataProvider
                 'unitPrice' => $item->isIncluded() ? '' : DocumentMergeData::money((int) $item->unit_price),
                 'discount' => $item->discount_amount > 0 ? '−'.DocumentMergeData::money((int) $item->discount_amount) : '',
                 'total' => $item->isIncluded() ? 'enthalten' : DocumentMergeData::money($item->discountedLineTotal()),
-                'vatRate' => VatLines::percent((int) ($item->vat_rate ?? $quote->vat_rate)).' %',
+                'vatRate' => TaxRates::percent((int) ($item->vat_rate ?? $quote->vat_rate)).' %',
             ])
             ->values()
             ->all();
@@ -468,7 +470,7 @@ class InvoiceMergeData implements MergeDataProvider
             'unitPrice' => DocumentMergeData::money((int) $quote->hourly_rate),
             'discount' => '',
             'total' => DocumentMergeData::money($hours * (int) $quote->hourly_rate),
-            'vatRate' => VatLines::percent((int) $quote->vat_rate).' %',
+            'vatRate' => TaxRates::percent((int) $quote->vat_rate).' %',
         ]]);
 
         return $lines;
@@ -571,7 +573,7 @@ class InvoiceMergeData implements MergeDataProvider
             'grossCents' => (int) $creditNote->amount,
             'vatNote' => $figures->vatNote ?? (in_array(0, array_column($figures->rates, 'rate'), true) ? $creditNote->invoice->zero_rate_note : null) ?? '',
             'vatLines' => array_map(fn (array $line) => [
-                'rate' => VatLines::percent($line['rate']).' %',
+                'rate' => TaxRates::percent($line['rate']).' %',
                 'net' => DocumentMergeData::money($line['net']),
                 'vat' => DocumentMergeData::money($line['vat']),
             ], $figures->rates),

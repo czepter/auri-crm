@@ -7,7 +7,6 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteFigures;
 use App\Quotes\Support\QuoteRange;
-use App\Quotes\Support\VatLines;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -189,7 +188,7 @@ class QuoteData extends Data
             vatLines: match (true) {
                 $vat['vat_mode'] !== 'standard' => [],
                 $quote->isImported() => $quote->vatLines(),
-                default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->priced(), $quote->vatTime(), (bool) $quote->prices_include_vat),
+                default => Quote::rateLines($quote->items, (int) $vat['vat_rate'], $quote->priced(), $quote->vatTime(), (bool) $quote->prices_include_vat),
             },
             intro: InlineHtmlSanitizer::letter($quote->intro),
             outro: InlineHtmlSanitizer::letter($quote->outro),

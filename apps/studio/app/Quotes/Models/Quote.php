@@ -18,9 +18,9 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Support\DiscountCalculator;
 use App\Quotes\Support\PaymentStageSplitter;
 use App\Quotes\Support\QuoteRange;
-use App\Quotes\Support\VatLines;
 use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxCalculator;
 use Carbon\CarbonInterface;
 use Database\Factories\Quotes\QuoteFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -338,6 +338,33 @@ class Quote extends Model
         $this->update([...$totals, 'net' => $this->netOf($totals['net'], $items)]);
     }
 
+    /**
+     * Net and VAT per rate over the charged lines and the hours, largest first.
+     *
+     * @param  iterable<QuoteItem>  $items
+     * @param  int  $price  what the lines come to after the quote's discount
+     * @param  int  $time  the hours of an hourly quote, which no line carries
+     * @return list<array{rate: int, net: int, vat: int}>
+     */
+    public static function rateLines(iterable $items, int $defaultRate, int $price, int $time = 0, bool $included = false): array
+    {
+        $bases = [];
+
+        foreach ($items as $item) {
+            if ($item->discountedLineTotal() !== 0 && $item->isCharged()) {
+                $rate = $item->vat_rate ?? $defaultRate;
+                $bases[$rate] = ($bases[$rate] ?? 0) + $item->discountedLineTotal();
+            }
+        }
+
+        if ($time > 0) {
+            $bases[$defaultRate] = ($bases[$defaultRate] ?? 0) + $time;
+        }
+
+        // Nothing charged on any line still keeps one row at the quote's rate.
+        return (new TaxCalculator)->byRate($bases === [] ? [$defaultRate => $price] : $bases, $price, $included);
+    }
+
     /** @param  iterable<QuoteItem>  $items */
     private function netOf(int $price, iterable $items): int
     {
@@ -382,7 +409,7 @@ class Quote extends Model
 
     /**
      * The quote as a client reads it. With discount_hidden, every discount is
-     * folded into the line prices: each rate's net from VatLines is shared
+     * folded into the line prices: each rate's net from rateLines() is shared
      * out over that rate's lines, so the per-rate nets and the VAT a renderer
      * recomputes from the lines match what the row froze. Never saved.
      *
@@ -397,7 +424,7 @@ class Quote extends Model
         }
 
         $rate = (int) $this->vat_rate;
-        $nets = VatLines::bases(VatLines::fromItems($this->items, $rate, $this->priced(), 0, (bool) $this->prices_include_vat), (bool) $this->prices_include_vat);
+        $nets = (new TaxCalculator)->bases(self::rateLines($this->items, $rate, $this->priced(), 0, (bool) $this->prices_include_vat), (bool) $this->prices_include_vat);
         $items = $this->items->map(fn (QuoteItem $item) => clone $item);
         // Eine Verrechnung bleibt, wie sie ist; der Rabatt verteilt sich nur auf die Zeilen darueber.
         $deductions = $items->filter(fn (QuoteItem $item) => $item->isCharged() && $item->discountedLineTotal() < 0)
@@ -461,7 +488,7 @@ class Quote extends Model
         if ($mode !== 'small_business') {
             return array_map(
                 fn (array $line) => ['category' => TaxCategory::ofRate($line['rate'])->value, ...$line],
-                VatLines::fromItems($items, $rate, $price, $time, $included),
+                self::rateLines($items, $rate, $price, $time, $included),
             );
         }
 
@@ -499,7 +526,7 @@ class Quote extends Model
             return $this->tax_lines;
         }
 
-        return VatLines::fromItems($this->items, (int) $this->vat_rate, $this->priced(), $this->vatTime(), (bool) $this->prices_include_vat);
+        return self::rateLines($this->items, (int) $this->vat_rate, $this->priced(), $this->vatTime(), (bool) $this->prices_include_vat);
     }
 
     /**
@@ -534,7 +561,7 @@ class Quote extends Model
             // rather than broken out against a base that carries no tax.
             'vat_amount' => $mode === 'small_business'
                 ? 0
-                : collect(VatLines::fromItems($items, $rate, $price, $time, $included))->sum('vat'),
+                : collect(self::rateLines($items, $rate, $price, $time, $included))->sum('vat'),
         ];
     }
 

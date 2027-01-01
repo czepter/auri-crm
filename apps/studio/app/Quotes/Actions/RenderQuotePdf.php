@@ -23,8 +23,8 @@ use App\Quotes\Support\Layouts\MinimalQuoteLayout;
 use App\Quotes\Support\Layouts\QuoteLayoutRenderer;
 use App\Quotes\Support\Layouts\StructuredQuoteLayout;
 use App\Quotes\Support\QuoteRange;
-use App\Quotes\Support\VatLines;
 use App\Support\GotenbergClient;
+use App\Tax\Support\TaxRates;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 
@@ -244,7 +244,7 @@ class RenderQuotePdf
                 ? $this->row('Zwischensumme', $this->money($quote->subtotal())).$this->row('Rabatt', '−'.$this->money($quote->discount_amount))
                 : '',
             default => $this->row('Rabatt', $quote->discount_type === DiscountType::Percentage
-                ? VatLines::percent((int) $quote->discount_value).' %'
+                ? TaxRates::percent((int) $quote->discount_value).' %'
                 : '−'.$this->money((int) $quote->discount_value)),
         };
 
@@ -261,13 +261,13 @@ class RenderQuotePdf
         $rows = $this->row('Netto', $this->money($quote->net));
 
         foreach ($quote->vatLines() as $line) {
-            $rows .= $this->row('USt. '.VatLines::percent($line['rate']).' %', $this->money($line['vat']));
+            $rows .= $this->row('USt. '.TaxRates::percent($line['rate']).' %', $this->money($line['vat']));
         }
 
         return $rows.$this->row('Gesamt', $this->money($quote->gross()));
     }
 
-    /** Both ends as AcceptQuote would store them: VatLines over the lines that end charges. */
+    /** Both ends as AcceptQuote would store them: rateLines() over the lines that end charges. */
     private function range(Quote $quote): string
     {
         $selectable = QuoteRange::selectable($quote)->pluck('id');
@@ -277,7 +277,7 @@ class RenderQuotePdf
 
         $label = match (true) {
             $quote->vat_mode !== 'standard' => 'Spanne',
-            $rates->count() === 1 => 'Spanne inkl. '.VatLines::percent($rates->first()).' % USt.',
+            $rates->count() === 1 => 'Spanne inkl. '.TaxRates::percent($rates->first()).' % USt.',
             default => 'Spanne inkl. USt.',
         };
 
@@ -303,7 +303,7 @@ class RenderQuotePdf
             return $item;
         });
         $included = (bool) $quote->prices_include_vat;
-        $lines = VatLines::fromItems($items, (int) $quote->vat_rate, $price, $quote->vatTime($hours), $included);
+        $lines = Quote::rateLines($items, (int) $quote->vat_rate, $price, $quote->vatTime($hours), $included);
 
         return ['gross' => $included ? $price : $price + array_sum(array_column($lines, 'vat')), 'lines' => $lines];
     }

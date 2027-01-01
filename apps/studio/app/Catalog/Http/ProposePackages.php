@@ -5,17 +5,15 @@ namespace App\Catalog\Http;
 use App\Catalog\Support\PackageExtractor;
 use App\Catalog\Support\WebsiteFetcher;
 use App\Models\StudioSettings;
-use App\Quotes\Support\VatLines;
 use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxCalculator;
 
 /**
  * Reads the packages off a studio's website, shared by the staff screen and
  * the api surface. Stores nothing: a proposal is a SavePackage input, and
  * saving the confirmed one is that action's job.
  */
-// Under Http because the net prices need VatLines, which Catalog may not
-// import. Kept out of the docblock: that one is printed in openapi.json.
 class ProposePackages
 {
     public function __construct(private WebsiteFetcher $fetch, private PackageExtractor $extract) {}
@@ -38,7 +36,7 @@ class ProposePackages
             'price' => $proposal['price'],
             // A website shows end prices.
             'items' => [
-                ['title' => $proposal['name'], 'quantity' => 1, 'unit_price' => StudioSettings::current()->prices_include_vat ? $proposal['price'] : VatLines::fromGross($proposal['price'], $rate)['net']],
+                ['title' => $proposal['name'], 'quantity' => 1, 'unit_price' => StudioSettings::current()->prices_include_vat ? $proposal['price'] : (new TaxCalculator)->splitGross($proposal['price'], $rate)['net']],
                 ...array_map(fn (string $service) => ['title' => $service, 'quantity' => 1, 'unit_price' => null], $proposal['services']),
             ],
         ], ($this->extract)(($this->fetch)(str_contains($url, '://') ? $url : "https://{$url}")));

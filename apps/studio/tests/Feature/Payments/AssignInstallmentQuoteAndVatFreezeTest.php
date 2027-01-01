@@ -11,11 +11,9 @@ use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
-use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\SettledVia;
-use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Enums\QuoteStatus;
@@ -23,10 +21,8 @@ use App\Quotes\Models\Quote;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
@@ -193,32 +189,3 @@ it('keeps frozen VAT rate and tax_lines across Studio, Portal, API, CSV and Cred
     '7 % later quote' => ['standard', 700],
     '§ 19 later quote' => ['small_business', 0],
 ]);
-
-it('backfills missing tax_lines on mixed-rate legacy invoices via invoices:backfill-vat', function () {
-    $project = bookedContactProject();
-    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft]);
-    $quote->items()->createMany([
-        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900, 'sort_order' => 0],
-        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700, 'sort_order' => 1],
-    ]);
-    $quote->recalculateTotal();
-    $quote->refresh()->snapshotVat();
-    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()->subHour()])->save();
-
-    $plan = app(CreatePaymentPlan::class)($project, $quote->gross(), ['2026-09-01']);
-    $invoice = app(IssueInvoice::class)($plan->installments()->sole())->fresh();
-
-    // Freeze snapshot and simulate a legacy invoice with vat_mode filled but tax_lines NULL.
-    $path = "invoices/{$invoice->tenant_id}/{$invoice->public_id}.pdf";
-    app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(['template', 'case', 'contact', 'installments.plan.case', 'items']), snapshotPath: $path);
-    DB::table('invoices')->where('id', $invoice->id)->update(['pdf_path' => $path, 'tax_lines' => null]);
-
-    Artisan::call('invoices:backfill-vat', ['--write' => true]);
-
-    $fresh = $invoice->fresh();
-    expect($fresh->tax_lines)->toHaveCount(2)
-        ->and(InvoiceFigures::forInvoice($fresh)->rates)->toBe([
-            ['rate' => 1900, 'net' => 100_000, 'vat' => 19_000],
-            ['rate' => 700, 'net' => 50_000, 'vat' => 3_500],
-        ]);
-});

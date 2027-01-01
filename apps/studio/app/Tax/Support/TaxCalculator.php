@@ -26,6 +26,78 @@ final class TaxCalculator
         return $this->divide($net * $rate, self::BASIS);
     }
 
+    /** @return array{rate: int, net: int, vat: int} */
+    public function splitGross(int $gross, int $rate): array
+    {
+        $vat = $this->vatFromGross($gross, $rate);
+
+        return ['rate' => $rate, 'net' => $gross - $vat, 'vat' => $vat];
+    }
+
+    /**
+     * $price shared over the rates pro rata on their line totals, the leftover
+     * cent on the largest, so the shares sum to it exactly. $included: line
+     * totals and $price are end prices.
+     *
+     * @param  array<int, int>  $bases  rate => discounted line total
+     * @return list<array{rate: int, net: int, vat: int}>
+     */
+    public function byRate(array $bases, int $price, bool $included): array
+    {
+        arsort($bases);
+        $total = array_sum($bases);
+        $shares = array_map(fn (int $base) => $total === 0 ? 0 : intdiv($price * $base, $total), $bases);
+        $shares[array_key_first($shares)] += $price - array_sum($shares);
+
+        return array_map(
+            fn (int $rate, int $share) => $included
+                ? $this->splitGross($share, $rate)
+                : ['rate' => $rate, 'net' => $share, 'vat' => $this->vatFromNet($share, $rate)],
+            array_keys($shares),
+            $shares,
+        );
+    }
+
+    /**
+     * Each rate's amount in the unit the prices were typed in.
+     *
+     * @param  list<array{rate: int, net: int, vat: int}>  $lines
+     * @return array<int, int>
+     */
+    public function bases(array $lines, bool $included): array
+    {
+        $bases = [];
+        foreach ($lines as $line) {
+            $bases[$line['rate']] = $line['net'] + ($included ? $line['vat'] : 0);
+        }
+
+        return $bases;
+    }
+
+    /**
+     * One amount divided over the gross of rate lines, largest first.
+     *
+     * @param  list<array{rate: int, net: int, vat: int}>  $lines
+     * @return array<int, int> rate => gross share
+     */
+    public function grossShares(array $lines, int $gross): array
+    {
+        $weights = [];
+        foreach ($lines as $line) {
+            $weights[$line['rate']] = ($weights[$line['rate']] ?? 0) + $line['net'] + $line['vat'];
+        }
+
+        if (array_sum($weights) <= 0) {
+            return [];
+        }
+
+        arsort($weights);
+        $shares = array_map(fn (int $weight) => intdiv($gross * $weight, array_sum($weights)), $weights);
+        $shares[array_key_first($shares)] += $gross - array_sum($shares);
+
+        return $shares;
+    }
+
     /**
      * R1, R2, R7. `amount` is a line total after its own discount, gross where
      * $includesVat; $discount is the document discount in the same unit.

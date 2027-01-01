@@ -6,8 +6,8 @@ use App\Concerns\AuthorizesStaffSettings;
 use App\Http\Controllers\Controller;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
-use App\Quotes\Support\VatLines;
 use App\Settings\Support\StudioRecords;
+use App\Tax\Support\TaxRates;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -109,7 +109,7 @@ class InvoiceExportController extends Controller
             ? collect($figures->rates)
                 ->map(fn (array $line) => sprintf(
                     '%s %%: %s € netto / %s € USt',
-                    VatLines::percent($line['rate']),
+                    TaxRates::percent($line['rate']),
                     number_format($line['net'] / 100, 2, ',', '.'),
                     number_format($line['vat'] / 100, 2, ',', '.'),
                 ))

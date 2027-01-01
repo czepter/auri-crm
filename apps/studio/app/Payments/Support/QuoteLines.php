@@ -11,7 +11,8 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\DiscountCalculator;
-use App\Quotes\Support\VatLines;
+use App\Tax\Support\TaxCalculator;
+use App\Tax\Support\TaxRates;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
@@ -107,7 +108,7 @@ final class QuoteLines
         }
 
         $included = (bool) $quote->prices_include_vat;
-        $nets = VatLines::bases(VatLines::fromItems($quote->items, $rate, $quote->priced(), $quote->timeAmount(), $included), $included);
+        $nets = (new TaxCalculator)->bases(Quote::rateLines($quote->items, $rate, $quote->priced(), $quote->timeAmount(), $included), $included);
         $shares = array_column($entries, 'base');
 
         foreach (collect($entries)->groupBy('rate', preserveKeys: true) as $key => $group) {
@@ -378,11 +379,11 @@ final class QuoteLines
             ? $remaining
                 ->groupBy('rate')
                 ->map(fn (Collection $group, int|string $rate) => $included
-                    ? VatLines::fromGross((int) $group->sum('share'), (int) $rate)
+                    ? (new TaxCalculator)->splitGross((int) $group->sum('share'), (int) $rate)
                     : [
                         'rate' => (int) $rate,
                         'net' => (int) $group->sum('share'),
-                        'vat' => DiscountCalculator::resolve((int) $group->sum('share'), DiscountType::Percentage, (int) $rate),
+                        'vat' => (new TaxCalculator)->vatFromNet((int) $group->sum('share'), (int) $rate),
                     ])
                 ->sortByDesc('net')
                 ->values()
@@ -401,7 +402,7 @@ final class QuoteLines
                 'unitPrice' => DocumentMergeData::money((int) $line['unitPrice']),
                 'discount' => $discount,
                 'total' => DocumentMergeData::money($entry['share']),
-                'vatRate' => VatLines::percent($rate).' %',
+                'vatRate' => TaxRates::percent($rate).' %',
             ];
         })->all();
 
@@ -692,7 +693,7 @@ final class QuoteLines
         }
 
         $included = (bool) $quote->prices_include_vat;
-        $vat = array_sum(array_column(VatLines::fromItems($quote->items, (int) $quote->vat_rate, $quote->priced(), $quote->timeAmount(), $included), 'vat'));
+        $vat = array_sum(array_column(Quote::rateLines($quote->items, (int) $quote->vat_rate, $quote->priced(), $quote->timeAmount(), $included), 'vat'));
         $gap = ['quote' => $quote->gross(), 'invoice' => $quote->priced() + ($included ? 0 : $vat)];
 
         return $gap['quote'] === $gap['invoice'] ? null : $gap;

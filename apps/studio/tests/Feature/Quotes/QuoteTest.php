@@ -322,7 +322,7 @@ describe('Q-04: VAT snapshot', function () {
             ->and($quote->vat_note)->toBe('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
     });
 
-    it('ignores studio_settings.vat_rate entirely under small_business, matching effectiveVatRate()', function () {
+    it('ignores studio_settings.vat_rate entirely under small_business', function () {
         // T-03's own rule: vat_rate is never zeroed by a mode switch, so a
         // studio holds e.g. 19% on file while small_business is active. The
         // snapshot must still charge nothing.
