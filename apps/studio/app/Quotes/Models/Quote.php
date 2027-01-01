@@ -63,7 +63,7 @@ class Quote extends Model
     /** Set by ExtendQuoteValidity alone: the one way a sent quote's valid_until may move forward. */
     public bool $extendingValidity = false;
 
-    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'vat_covers_time', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
+    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'tax_lines', 'vat_covers_time', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
 
     // The bearer credential QuoteShareController checks — never worth
     // serialising alongside the rest of the model, the same call
@@ -148,7 +148,7 @@ class Quote extends Model
             // #442: the chosen amount replaces the preselection's net and VAT,
             // and with it the discount taken off that amount.
             $sliderAcceptance = $quote->isConfigurable() && $quote->status === QuoteStatus::Accepted
-                ? ['discount_amount', 'net', 'vat_amount']
+                ? ['discount_amount', 'net', 'vat_amount', 'tax_lines']
                 : [];
             $allowed = match (true) {
                 $original === QuoteStatus::Sent->value && $quote->extendingValidity => ['valid_until', 'updated_at'],
@@ -398,7 +398,45 @@ class Quote extends Model
      */
     public function snapshotVat(): void
     {
-        $this->update([...self::computeVat($this->net, $this->items()->get(), $this->vatTime()), 'vat_covers_time' => true]);
+        $items = $this->items()->get();
+        $vat = self::computeVat($this->net, $items, $this->vatTime());
+
+        $this->update([
+            ...$vat,
+            'tax_lines' => self::taxLinesFor($vat['vat_mode'], $vat['vat_rate'], $this->net, $items, $this->vatTime()),
+            'vat_covers_time' => true,
+        ]);
+    }
+
+    /**
+     * ADR-0006: what the client was offered, per category. Under § 19 the rate is zero.
+     *
+     * @param  iterable<QuoteItem>  $items
+     * @return list<array{category: string, rate: int, net: int, vat: int}>
+     */
+    public static function taxLinesFor(string $mode, int $rate, int $net, iterable $items, int $time = 0): array
+    {
+        if ($mode !== 'small_business') {
+            return array_map(
+                fn (array $line) => ['category' => TaxCategory::ofRate($line['rate'])->value, ...$line],
+                VatLines::fromItems($items, $rate, $net, $time),
+            );
+        }
+
+        $weights = $time > 0 ? [TaxCategory::Standard->value => $time] : [];
+
+        foreach (collect($items)->filter(fn (QuoteItem $item) => $item->isCharged()) as $item) {
+            $category = $item->taxCategory()->value;
+            $weights[$category] = ($weights[$category] ?? 0) + $item->discountedLineTotal();
+        }
+
+        $weights = array_filter($weights) ?: [TaxCategory::Standard->value => 1];
+        arsort($weights);
+
+        return collect(DiscountCalculator::spread($weights, $net))
+            ->map(fn (int $share, string $category) => ['category' => $category, 'rate' => 0, 'net' => $share, 'vat' => 0])
+            ->values()
+            ->all();
     }
 
     /**
