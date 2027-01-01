@@ -99,7 +99,7 @@ final class QuoteLines
         $charged = $quote->items->filter(fn (QuoteItem $item) => $item->isCharged())->values();
         $entries = $charged->map(fn (QuoteItem $item) => [
             'item' => $item,
-            'rate' => $item->vat_rate ?? $rate,
+            'rate' => $quote->rateOf($item),
             'base' => $item->discountedLineTotal(),
         ])->all();
 
@@ -110,8 +110,7 @@ final class QuoteLines
             array_splice($entries, $position, 0, [['item' => null, 'rate' => $rate, 'base' => $quote->timeAmount()]]);
         }
 
-        $included = (bool) $quote->prices_include_vat;
-        $nets = (new TaxCalculator)->bases(Quote::rateLines($quote->items, $rate, $quote->priced(), $quote->timeAmount(), $included), $included);
+        $nets = $quote->chargedByRate($quote->timeAmount());
         $shares = array_column($entries, 'base');
 
         foreach (collect($entries)->groupBy('rate', preserveKeys: true) as $key => $group) {
@@ -336,7 +335,7 @@ final class QuoteLines
      *
      * @return array{
      *     lines: list<array<string, string>>,
-     *     vatLines: list<array{rate: int, net: int, vat: int}>,
+     *     vatLines: list<array{category: string, rate: int, net: int, vat: int}>,
      *     net: int,
      *     vat: int,
      *     gross: int,
@@ -384,13 +383,16 @@ final class QuoteLines
             $switched !== null => self::repriced($quote, $invoice, $remaining),
             $standard => $remaining
                 ->groupBy('rate')
-                ->map(fn (Collection $group, int|string $rate) => $included
-                    ? (new TaxCalculator)->splitGross((int) $group->sum('share'), (int) $rate)
-                    : [
-                        'rate' => (int) $rate,
-                        'net' => (int) $group->sum('share'),
-                        'vat' => (new TaxCalculator)->vatFromNet((int) $group->sum('share'), (int) $rate),
-                    ])
+                ->map(fn (Collection $group, int|string $rate) => [
+                    'category' => ($group->first()['item']?->taxCategory() ?? TaxCategory::Standard)->value,
+                    ...($included
+                        ? (new TaxCalculator)->splitGross((int) $group->sum('share'), (int) $rate)
+                        : [
+                            'rate' => (int) $rate,
+                            'net' => (int) $group->sum('share'),
+                            'vat' => (new TaxCalculator)->vatFromNet((int) $group->sum('share'), (int) $rate),
+                        ]),
+                ])
                 ->sortByDesc('net')
                 ->values()
                 ->all(),

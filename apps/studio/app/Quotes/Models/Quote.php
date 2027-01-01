@@ -433,15 +433,14 @@ class Quote extends Model
             return $this;
         }
 
-        $rate = (int) $this->vat_rate;
-        $nets = (new TaxCalculator)->bases(self::rateLines($this->items, $rate, $this->priced(), 0, (bool) $this->prices_include_vat), (bool) $this->prices_include_vat);
+        $nets = $this->chargedByRate();
         $items = $this->items->map(fn (QuoteItem $item) => clone $item);
         // Eine Verrechnung bleibt, wie sie ist; der Rabatt verteilt sich nur auf die Zeilen darueber.
         $deductions = $items->filter(fn (QuoteItem $item) => $item->isCharged() && $item->discountedLineTotal() < 0)
-            ->groupBy(fn (QuoteItem $item) => $item->vat_rate ?? $rate)
+            ->groupBy(fn (QuoteItem $item) => $this->rateOf($item))
             ->map(fn ($group) => $group->sum(fn (QuoteItem $item) => $item->discountedLineTotal()));
 
-        foreach ($items->filter(fn (QuoteItem $item) => $item->isCharged() && $item->discountedLineTotal() > 0)->groupBy(fn (QuoteItem $item) => $item->vat_rate ?? $rate) as $key => $group) {
+        foreach ($items->filter(fn (QuoteItem $item) => $item->isCharged() && $item->discountedLineTotal() > 0)->groupBy(fn (QuoteItem $item) => $this->rateOf($item)) as $key => $group) {
             $amounts = DiscountCalculator::spread($group->map(fn (QuoteItem $item) => $item->discountedLineTotal())->all(), ($nets[$key] ?? 0) - ($deductions[$key] ?? 0));
 
             foreach ($group as $index => $item) {
@@ -496,8 +495,13 @@ class Quote extends Model
     public static function taxLinesFor(string $mode, int $rate, int $price, iterable $items, int $time = 0, bool $included = false): array
     {
         if ($mode !== 'small_business') {
+            $categories = collect($items)
+                ->filter(fn (QuoteItem $item) => $item->isCharged())
+                ->mapWithKeys(fn (QuoteItem $item) => [$item->vat_rate ?? $rate => $item->taxCategory()]);
+
+            // The hours sit at the quote's own rate, which is the standard one.
             return array_map(
-                fn (array $line) => ['category' => TaxCategory::ofRate($line['rate'])->value, ...$line],
+                fn (array $line) => ['category' => ($categories[$line['rate']] ?? TaxCategory::Standard)->value, ...$line],
                 self::rateLines($items, $rate, $price, $time, $included),
             );
         }
@@ -537,6 +541,38 @@ class Quote extends Model
         }
 
         return self::rateLines($this->items, (int) $this->vat_rate, $this->priced(), $this->vatTime(), (bool) $this->prices_include_vat);
+    }
+
+    /** vatLines() with the category behind each rate, which a rate alone no longer tells once it was corrected. */
+    public function categoryLines(): array
+    {
+        if ($this->vat_mode !== 'standard') {
+            return [];
+        }
+
+        if ($this->isImported()) {
+            return array_map(fn (array $line) => ['category' => $line['category'] ?? TaxCategory::ofRate($line['rate'])->value, ...$line], $this->tax_lines);
+        }
+
+        return self::taxLinesFor($this->vat_mode, (int) $this->vat_rate, $this->priced(), $this->items, $this->vatTime(), (bool) $this->prices_include_vat);
+    }
+
+    /** Under § 19 the quote has one rate, also after the switch gave its reduced lines one of their own. */
+    public function rateOf(QuoteItem $item): int
+    {
+        return (int) ($this->vat_mode === 'small_business' ? $this->vat_rate : $item->vat_rate ?? $this->vat_rate);
+    }
+
+    /** @return array<int, int> rate => what the lines at it are charged after the quote's discount */
+    public function chargedByRate(int $time = 0): array
+    {
+        if ($this->vat_mode === 'small_business') {
+            return [(int) $this->vat_rate => $this->priced()];
+        }
+
+        $included = (bool) $this->prices_include_vat;
+
+        return (new TaxCalculator)->bases(self::rateLines($this->items, (int) $this->vat_rate, $this->priced(), $time, $included), $included);
     }
 
     /**

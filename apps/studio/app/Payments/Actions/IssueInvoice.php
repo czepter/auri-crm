@@ -392,10 +392,14 @@ class IssueInvoice
         $breakdown = InvoiceFigures::itemBreakdown($invoice, $figures);
 
         foreach ($invoice->items as $item) {
+            $smallBusiness = $invoice->vat_mode === 'small_business';
+            $categories = $smallBusiness ? [] : InvoiceFigures::positionCategories($invoice, $item);
+
             $item->update(['tax_lines' => array_map(fn (array $line) => [
-                'category' => ($invoice->vat_mode === 'small_business'
+                'category' => ($smallBusiness
                     ? $item->quoteItem?->taxCategory() ?? TaxCategory::Standard
-                    : TaxCategory::ofRate($line['rate']))->value,
+                    // A position without a quote was priced at today's rate a moment ago.
+                    : $categories[$line['rate']] ?? TaxCategory::ofRate($line['rate']))->value,
                 ...$line,
             ], $breakdown[$item->id]['rates'] ?? [])]);
         }

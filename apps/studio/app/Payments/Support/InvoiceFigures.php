@@ -2270,7 +2270,7 @@ final class InvoiceFigures
         $quoteLines = match (true) {
             $remaining !== null => $remaining['vatLines'],
             self::taxedAfterSwitch($quote, $invoice) !== null => QuoteLines::repriced($quote, $invoice),
-            default => $quote->vatLines(),
+            default => $quote->categoryLines(),
         };
 
         if (array_sum(self::target($quoteLines)) <= 0) {
@@ -2303,7 +2303,7 @@ final class InvoiceFigures
     }
 
     /**
-     * @param  list<array{rate: int, net: int, vat: int}>  $quoteLines
+     * @param  list<array{category: string, rate: int, net: int, vat: int}>  $quoteLines
      * @return array<string, int> category => gross
      */
     private static function target(array $quoteLines): array
@@ -2311,8 +2311,7 @@ final class InvoiceFigures
         $target = [];
 
         foreach ($quoteLines as $line) {
-            $category = TaxCategory::ofRate($line['rate'])->value;
-            $target[$category] = ($target[$category] ?? 0) + $line['net'] + $line['vat'];
+            $target[$line['category']] = ($target[$line['category']] ?? 0) + $line['net'] + $line['vat'];
         }
 
         return $target;
@@ -2326,21 +2325,58 @@ final class InvoiceFigures
      */
     private static function booked(Collection $deposits): array
     {
-        return $deposits->flatMap(fn (array $deposit) => array_map(
-            fn (array $line) => new TaxLine(
-                $deposit['figures']->smallBusiness ? TaxCategory::Standard : TaxCategory::ofRate($line['rate']),
-                $line['rate'],
-                $line['net'],
-                $line['vat'],
-            ),
-            $deposit['figures']->rates,
-        ))->all();
+        return $deposits->flatMap(function (array $deposit) {
+            $stored = $deposit['invoice']->items->flatMap(fn (InvoiceItem $item) => $item->tax_lines ?? [])->pluck('category', 'rate');
+
+            return array_map(
+                fn (array $line) => new TaxLine(
+                    // An invoice from before its positions kept a category has its rate alone.
+                    $deposit['figures']->smallBusiness ? TaxCategory::Standard : TaxCategory::tryFrom($stored[$line['rate']] ?? '') ?? TaxCategory::ofRate($line['rate']),
+                    $line['rate'],
+                    $line['net'],
+                    $line['vat'],
+                ),
+                $deposit['figures']->rates,
+            );
+        })->all();
+    }
+
+    /**
+     * What the rates on a position stand for, as its quote and line name them.
+     *
+     * @return array<int, TaxCategory> rate => category
+     */
+    public static function positionCategories(Invoice $invoice, InvoiceItem $item): array
+    {
+        if ($item->payment_installment_id === null) {
+            $line = $item->quoteItem;
+
+            return $line !== null && $line->vat_rate === $item->vat_rate && $item->vat_rate !== null
+                ? [$item->vat_rate => $line->taxCategory()]
+                : [];
+        }
+
+        $quote = $item->installment?->assignedQuote();
+
+        if ($quote?->vat_mode === null) {
+            return [];
+        }
+
+        $lines = $quote->vat_mode === 'small_business' ? QuoteLines::repriced($quote, $invoice) : $quote->categoryLines();
+        $context = self::context($quote, $lines, $invoice);
+        $categories = [];
+
+        foreach ($lines as $line) {
+            $categories[$line['rate']] = TaxCategory::from($line['category']);
+        }
+
+        return array_replace($categories, [$context->standard => TaxCategory::Standard, $context->reduced => TaxCategory::Reduced]);
     }
 
     /**
      * A rate recorded for the date of the service wins over the quote's.
      *
-     * @param  list<array{rate: int, net: int, vat: int}>  $quoteLines
+     * @param  list<array{category: string, rate: int, net: int, vat: int}>  $quoteLines
      */
     private static function context(Quote $quote, array $quoteLines, ?Invoice $invoice): TaxContext
     {
@@ -2348,7 +2384,7 @@ final class InvoiceFigures
         $rates = [];
 
         foreach ($quoteLines as $line) {
-            $rates[TaxCategory::ofRate($line['rate'])->value] = $line['rate'];
+            $rates[$line['category']] = $line['rate'];
         }
 
         return new TaxContext(
@@ -3609,7 +3645,7 @@ final class InvoiceFigures
             $smallBusiness || $quote === null => [],
             $remaining !== null && $remaining['vatLines'] !== [] => $remaining['vatLines'],
             $quote->vat_mode === 'small_business' => QuoteLines::repriced($quote, $invoice),
-            default => $quote->vatLines(),
+            default => $quote->categoryLines(),
         };
 
         if ($byLine && $gross > 0 && array_sum(self::target($quoteLines)) > 0 && $installment?->payment_plan_id !== null) {
