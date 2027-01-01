@@ -75,6 +75,7 @@ class SettlePaymentPlan
 
                 $installments = $plan->installments()->with(['invoice.creditNotes', 'invoice.items.installment', 'stripeCheckoutSessions', 'stripeCheckoutSettlements'])->orderBy('sort_order')->get();
                 $this->refuseUndatedTicks($installments);
+                $this->refuseOpenOffsetDeposits($installments);
                 $this->reconcilePendingRefunds($installments);
                 $plannedTaxLines = $this->validateCredits($plan, $installments, $decisions);
 
@@ -197,6 +198,29 @@ class SettlePaymentPlan
             });
         } catch (LockTimeoutException) {
             throw ValidationException::withMessages(['plan' => __('payments.settleInProgress')]);
+        }
+    }
+
+    /**
+     * An unpaid § 19 invoice would be voided, which its paid Schlussrechnung
+     * forbids; refused before anything is written.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    private function refuseOpenOffsetDeposits(Collection $installments): void
+    {
+        foreach ($installments as $installment) {
+            $invoice = $installment->invoice;
+
+            if ($installment->isCancelled() || $invoice === null || $invoice->isCancelled() || $invoice->paidAmount() > 0) {
+                continue;
+            }
+
+            $final = CancelInvoice::deductingInvoice($invoice);
+
+            if ($final !== null && $final->paidAmount() > 0) {
+                throw ValidationException::withMessages(['plan' => __('payments.settleOffsetDepositOpen', ['number' => $invoice->number, 'final' => $final->number])]);
+            }
         }
     }
 

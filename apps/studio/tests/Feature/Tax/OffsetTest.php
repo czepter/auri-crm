@@ -314,3 +314,26 @@ it('splits a § 19 deposit without moving the rates of a mixed quote', function 
         ->and($vat($final))->toBe([1900 => 6_706, 700 => 1_832])
         ->and(InvoiceFigures::forInvoice($final)->offset)->toBe(30_000);
 });
+
+it('settles nothing while the deducted § 19 invoice of a paid Schlussrechnung is open', function (int $paid, string $action) {
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    offsetSwitch();
+    $final = app(IssueInvoice::class)($second->fresh());
+    app(RecordInvoicePayment::class)(offsetFresh($final), SettledVia::Transfer, '2026-08-20', 'fin', amount: $paid);
+    $plan = $first->plan->fresh();
+    $decisions = [$second->public_id => ['action' => $action, 'amount' => $action === 'credit' ? $paid : null]];
+    $message = __('payments.settleOffsetDepositOpen', ['number' => $deposit->number, 'final' => $final->number]);
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan, $decisions, staffMember()))->toThrow(ValidationException::class, $message)
+        ->and(CreditNote::query()->count())->toBe(0)
+        ->and($plan->fresh()->isSettled())->toBeFalse()
+        ->and($deposit->fresh()->isCancelled())->toBeFalse()
+        ->and($final->fresh()->isCancelled())->toBeFalse();
+
+    // The way out the message names.
+    app(RecordInvoicePayment::class)(offsetFresh($deposit), SettledVia::Transfer, '2026-08-20', 'dep', amount: 55_000);
+    app(SettlePaymentPlan::class)($plan->fresh(), [], staffMember());
+
+    expect($plan->fresh()->isSettled())->toBeTrue();
+})->with([[45_000, 'keep'], [45_000, 'credit'], [10_000, 'keep']]);

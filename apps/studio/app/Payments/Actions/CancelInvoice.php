@@ -133,7 +133,7 @@ class CancelInvoice
         }, 3);
     }
 
-    private static function deductingInvoice(Invoice $deposit): ?Invoice
+    public static function deductingInvoice(Invoice $deposit): ?Invoice
     {
         if ($deposit->case_id === null || $deposit->vat_mode !== 'small_business') {
             return null;
