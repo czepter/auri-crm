@@ -7,6 +7,7 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     amount,
     dueOn,
     payableOn: dueOn,
+    serviceDate: null,
     status,
     statusLabel: status === 'paid' ? 'Bezahlt' : 'Offen',
     sortOrder: 0,
