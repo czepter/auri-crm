@@ -194,6 +194,7 @@ it('keeps genuine Stripe Checkout locked while allowing undo and credit note wit
 
     $creditNote = app(IssueCreditNote::class)($invFinal->fresh(), 10_000, 'Nachlass');
     expect($creditNote->stripe_refund_id)->toBeNull()
+        ->and($creditNote->effectiveRefundAmount())->toBe(10_000)
         ->and($fake->requests)->toBeEmpty();
 
     // Frozen PDF + snapshot untouched; Studio, Portal and CSV consistent.
@@ -207,7 +208,7 @@ it('keeps genuine Stripe Checkout locked while allowing undo and credit note wit
     expect($studio->total)->toBe(119_000)
         ->and($studio->openTotal)->toBe(40_000)
         ->and($portal->total)->toBe(119_000)
-        ->and($portal->paidTotal)->toBe(79_000)
+        ->and($portal->paidTotal)->toBe(69_000)
         ->and($portal->openTotal)->toBe(40_000);
 
     $csv = $this->actingAs($admin, 'staff')

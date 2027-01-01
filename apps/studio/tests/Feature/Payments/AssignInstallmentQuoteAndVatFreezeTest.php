@@ -124,9 +124,9 @@ it('keeps frozen VAT rate and tax_lines across Studio, Portal, API, CSV and Cred
     $inv1 = app(IssueInvoice::class)($first->fresh())->fresh();
     $inv2 = app(IssueInvoice::class)($second->fresh())->fresh();
 
-    // Partial payment on inv1, Storno on inv2.
+    // Full payment on inv1 (a partly paid rate takes no Gutschrift), Storno on inv2.
     $admin = staffMember(StaffRole::Admin);
-    app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Transfer, '2026-08-20', 'REF-PART', $admin, 20_000);
+    app(MarkInstallmentPaid::class)($first->fresh(), SettledVia::Transfer, '2026-08-20', 'REF-PAID', $admin);
     app(CancelInvoice::class)($inv2, CancellationKind::Void, 'Entfällt', $admin);
 
     // Later, Quote B with a different VAT rate (7 % or § 19) is accepted!
