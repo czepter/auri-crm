@@ -113,7 +113,8 @@ class PaymentController extends Controller
 
     public function issueInvoice(Request $request, PaymentInstallment $installment, IssueInvoice $issue): JsonResponse
     {
-        $invoice = $issue($installment, $this->actor($request));
+        $validated = $request->validate(['service_on' => ['nullable', 'date']]);
+        $invoice = $issue($installment, $this->actor($request), $validated);
 
         return response()->json([
             'data' => $this->installmentData($installment->fresh()),

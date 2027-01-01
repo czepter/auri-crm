@@ -8,6 +8,7 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteDeviation;
 use App\Payments\Support\QuoteLines;
+use App\Payments\Support\ServiceDate;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -81,6 +82,7 @@ class PaymentInstallmentData extends Data
         public bool $covered = false,
         public bool $undoable = false,
         public int $settleCreditable = 0,
+        public ?string $serviceDate = null,
     ) {}
 
     /**
@@ -123,6 +125,7 @@ class PaymentInstallmentData extends Data
             covered: $includeStudioSignals && $installment->isCoveredByFreeInvoices(),
             undoable: $includeStudioSignals && UndoInstallmentPayment::allowed($installment),
             settleCreditable: $includeStudioSignals ? app(IssueCreditNote::class)->maxSettlementCreditable($installment) : 0,
+            serviceDate: $includeStudioSignals ? app(ServiceDate::class)->known($installment->plan?->case)?->toDateString() : null,
         );
     }
 }

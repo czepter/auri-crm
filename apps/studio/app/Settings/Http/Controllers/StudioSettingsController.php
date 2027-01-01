@@ -250,12 +250,18 @@ class StudioSettingsController extends Controller
             'vat_mode' => ['required', 'in:standard,small_business'],
             'vat_rate' => ['required', 'integer', 'min:0', 'max:10000'],
             'vat_valid_from' => ['nullable', 'date'],
+            'vat_limit_exceeded' => ['sometimes', 'boolean'],
             'vat_note' => ['nullable', 'string', 'max:2000'],
             'zero_rate_note' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
         $actor = auth('staff')->user();
-        app(ChangeTaxStatus::class)($validated['vat_mode'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
+        app(ChangeTaxStatus::class)(
+            $validated['vat_mode'],
+            isset($validated['vat_valid_from']) ? CarbonImmutable::parse($validated['vat_valid_from']) : null,
+            $actor,
+            (bool) ($validated['vat_limit_exceeded'] ?? false),
+        );
         $this->setStandardRate($validated['vat_rate'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
         app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
 

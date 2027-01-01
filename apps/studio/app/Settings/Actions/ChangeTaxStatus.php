@@ -9,12 +9,15 @@ use App\Support\AuditLogger;
 use Carbon\CarbonImmutable;
 use Illuminate\Validation\ValidationException;
 
-/** Leaving § 19 UStG is dated and final. */
+/**
+ * Leaving § 19 UStG is dated and final: from 1 January, or mid-year only when the
+ * studio itself confirms the turnover limit was passed. Nothing computes it.
+ */
 class ChangeTaxStatus
 {
     public function __construct(private readonly UpdateStudioSetting $update) {}
 
-    public function __invoke(string $mode, CarbonImmutable $from, ?User $actor): void
+    public function __invoke(string $mode, ?CarbonImmutable $from, ?User $actor, bool $limitExceeded = false): void
     {
         $settings = StudioSettings::query()->firstOrFail();
 
@@ -32,6 +35,14 @@ class ChangeTaxStatus
             return;
         }
 
+        if ($from === null) {
+            throw ValidationException::withMessages(['vat_valid_from' => __('validation.required', ['attribute' => 'Gültig ab'])]);
+        }
+
+        if (! $from->isSameDay($from->startOfYear()) && ! $limitExceeded) {
+            throw ValidationException::withMessages(['vat_limit_exceeded' => __('payments.taxSwitchNeedsLimit')]);
+        }
+
         if ($from->isAfter(now())) {
             throw ValidationException::withMessages(['vat_valid_from' => __('validation.before_or_equal', ['attribute' => 'Gültig ab', 'date' => now()->format('d.m.Y')])]);
         }
@@ -41,7 +52,7 @@ class ChangeTaxStatus
         AuditLogger::record(
             event: 'studio_settings.updated',
             actor: $actor,
-            context: ['key' => 'vat_mode', 'old' => 'small_business', 'new' => $mode, 'taxed_since' => $from->toDateString()],
+            context: ['key' => 'vat_mode', 'old' => 'small_business', 'new' => $mode, 'taxed_since' => $from->toDateString(), 'limit_exceeded' => $limitExceeded],
             subject: $settings->public_id,
         );
     }

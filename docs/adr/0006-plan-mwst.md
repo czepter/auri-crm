@@ -106,13 +106,13 @@ Der Rechner kennt keine Modelle. `App\Payments\Support\BookedTax` liest R6 aus d
 
 - Status: `taxed_since` leer, dann `vat_mode`; sonst entscheidet das Leistungsdatum. Eine Leistung vor dem Wechsel bleibt §19.
 - Satz: Leistungsdatum.
-- Leistungsdatum: Vollendung der Leistung, Feld `invoices.service_on`. Vorbelegt mit der Bildübergabe (veröffentlichte Galerie), sonst Shooting-Termin, sonst Rechnungsdatum; vom Studio änderbar.
+- Leistungsdatum: Vollendung der Leistung, Feld `invoices.service_on`. Vorbelegt mit der Bildübergabe (veröffentlichte Galerie), sonst Shooting-Termin; vom Studio änderbar. Ohne beides wird nicht ohne Eingabe ausgestellt (422 `service_on`).
 
 ### Studio, REST, MCP
 
 | Aufruf | Änderung |
 |---|---|
-| `PATCH /einstellungen/ust` | schreibt über eine Aktion `ChangeTaxStatus`; zurück zu §19 gibt 422. `UpdateStudioSetting` lehnt `vat_mode` und Sätze ab. „gültig ab“ wählbar, heute oder rückwirkend. Bereits ausgestellte §19-Rechnungen mit Leistungsdatum ab diesem Tag bleiben unverändert und werden aufgelistet. |
+| `PATCH /einstellungen/ust` | schreibt über eine Aktion `ChangeTaxStatus`; zurück zu §19 gibt 422. `UpdateStudioSetting` lehnt `vat_mode` und Sätze ab. „gültig ab“ Pflicht, heute oder rückwirkend: 1. Januar, sonst nur mit `vat_limit_exceeded`. Bereits ausgestellte §19-Rechnungen mit Leistungsdatum ab diesem Tag bleiben unverändert und werden aufgelistet; korrigiert wird vom Studio selbst. |
 | Erstwahl §19 | bleibt frei, solange keine eigene besteuerte Rechnung existiert (`standard` ist der Startwert der Datenbank). |
 | REST und MCP Einstellungen | bleiben lesend: `vatMode`, `vatRate` aus dem Kern, neu `pricesIncludeVat`, `taxedSince`, `taxRates`. Es gibt keinen Schreibweg, ein Test hält das fest. |
 | `POST /invoices`, Entwürfe, Angebote, Pakete, Nachtrag und ihre MCP-Werkzeuge | `items.*.tax_category`; `vat_rate` ist `prohibited`. Neben `installment_id` sind beide verboten. |

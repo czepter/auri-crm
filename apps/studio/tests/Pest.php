@@ -31,6 +31,7 @@ use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\ServiceDate;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuotePaymentStage;
@@ -49,6 +50,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\AssumedServiceDate;
 use Tests\TestCase;
 
 /*
@@ -70,6 +72,7 @@ pest()->extend(TestCase::class)
     // `web` job and by Playwright, which run against a real build.
     ->beforeEach(function () {
         $this->withoutVite();
+        app()->bind(ServiceDate::class, AssumedServiceDate::class);
 
         // Every feature test exercises a studio that has already finished
         // onboarding — RequireStudioOnboarding would otherwise redirect any

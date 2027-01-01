@@ -8,12 +8,14 @@ use App\Payments\Actions\IssueInvoice;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\ServiceDate;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Tax\Enums\TaxCategory;
 use App\Tax\Models\TaxRate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -21,6 +23,7 @@ beforeEach(function () {
     $this->travelTo('2026-08-20 10:00:00');
     Storage::fake('documents');
     Bus::fake();
+    app()->bind(ServiceDate::class, ServiceDate::class);
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
     app(UpdateStudioSetting::class)('vat_rate', 1900, null);
 });
@@ -44,7 +47,7 @@ function withDelivery(ClientCase $project, string $date): void
     $gallery->versions()->create(['version' => 1, 'assets' => [], 'published_at' => $date]);
 }
 
-it('dates the service by the delivery, then the shoot, then the invoice', function () {
+it('dates the service by the delivery, then the shoot', function () {
     $delivered = anotherBookedProject();
     withShoot($delivered, '2026-07-01');
     withDelivery($delivered, '2026-08-05 12:00:00');
@@ -55,7 +58,26 @@ it('dates the service by the delivery, then the shoot, then the invoice', functi
 
     expect(datedInvoice($delivered)->service_on->toDateString())->toBe('2026-08-05')
         ->and(datedInvoice($shot)->service_on->toDateString())->toBe('2026-07-02')
-        ->and(datedInvoice($bare)->service_on->toDateString())->toBe('2026-08-20');
+        ->and(fn () => datedInvoice($bare))->toThrow(ValidationException::class)
+        ->and(datedInvoice($bare, ['service_on' => '2026-08-12'])->service_on->toDateString())->toBe('2026-08-12');
+});
+
+it('asks for the date of service on a rate and on a free invoice', function () {
+    [$rate] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    Shoot::query()->where('case_id', $rate->plan->case_id)->delete();
+    $admin = staffMember(StaffRole::Admin);
+
+    $this->actingAs($admin, 'staff')->post("/raten/{$rate->public_id}/rechnung")->assertSessionHasErrors('service_on');
+    $this->post('/rechnungen', [
+        'contact_id' => $rate->plan->case->primaryContact()->public_id,
+        'due_on' => '2026-09-01',
+        'items' => [['title' => 'Druck', 'quantity' => 1, 'unit_price' => 10_000]],
+    ])->assertSessionHasErrors('service_on');
+    expect(Invoice::query()->count())->toBe(0);
+
+    $this->post("/raten/{$rate->public_id}/rechnung", ['service_on' => '2026-09-12'])->assertSessionHasNoErrors();
+
+    expect(Invoice::query()->sole()->service_on->toDateString())->toBe('2026-09-12');
 });
 
 it('lets the studio set the date of service and prints it', function () {

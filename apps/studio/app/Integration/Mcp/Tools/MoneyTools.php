@@ -78,6 +78,7 @@ final class MoneyTools
                 path: '/payment-installments/{installment}/invoice',
                 schema: fn (JsonSchema $schema) => [
                     'installment' => $schema->string()->description('The payment installment public id')->required(),
+                    'service_on' => $schema->string()->nullable()->description('Date of service, YYYY-MM-DD. Defaults to the gallery handover, else the shoot; required when the project has neither.'),
                 ],
                 annotations: ToolDefinition::OVERWRITES,
                 silent: false,

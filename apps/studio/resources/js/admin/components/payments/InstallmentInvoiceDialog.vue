@@ -9,6 +9,8 @@ import { computed, ref, watch } from 'vue'
 import { Link, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
+import { DatePicker } from '@/ui/date-picker'
+import { Field } from '@/ui/field'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { formatEuros } from '@/lib/money'
 import { deviationText } from './deviation'
@@ -33,6 +35,7 @@ const props = defineProps<{
     unclear?: boolean
     deviation?: App.Payments.Data.PaymentInstallmentData['deviation']
     doubleBilling?: App.Payments.Data.PaymentInstallmentData['doubleBilling']
+    serviceDate?: string | null
   }
   projectId: string
   people: Pick<App.Crm.Data.CasePersonData, 'name' | 'role' | 'erased'>[]
@@ -41,7 +44,11 @@ const props = defineProps<{
 }>()
 
 const open = defineModel<boolean>('open', { default: false })
-const form = useForm({})
+const form = useForm({ service_on: '' })
+const serviceOn = computed({
+  get: () => form.service_on || props.installment.serviceDate || '',
+  set: (date: string) => { form.service_on = date },
+})
 const assignForm = useForm({ quote_id: '' })
 const chosenQuote = ref('')
 const { t } = useI18n()
@@ -60,6 +67,7 @@ watch(open, (value) => {
   if (!value) {
     form.clearErrors()
     assignForm.clearErrors()
+    form.reset()
     chosenQuote.value = ''
   }
 })
@@ -78,7 +86,9 @@ function assignQuote() {
 
 function submit() {
   if (form.processing || unclearBlocked.value || assignOnly.value) return
-  form.post(`/raten/${props.installment.id}/rechnung`, {
+  form
+    .transform(() => ({ service_on: serviceOn.value || null }))
+    .post(`/raten/${props.installment.id}/rechnung`, {
     preserveScroll: true,
     onSuccess: () => (open.value = false),
   })
@@ -121,6 +131,13 @@ function submit() {
           {{ $t('payments.assignQuote') }}
         </Button>
         <p v-if="error" role="alert" class="mt-2 mb-0 text-small text-destructive">{{ error }}</p>
+      </DialogBody>
+
+      <DialogBody v-else-if="!assignOnly">
+        <Field v-slot="{ id }" :label="$t('payments.serviceOn')" :error="form.errors.service_on">
+          <DatePicker :id="id" v-model="serviceOn" />
+        </Field>
+        <p v-if="error && !form.errors.service_on" role="alert" class="mt-2 mb-0 text-small text-destructive">{{ error }}</p>
       </DialogBody>
 
       <DialogBody v-else-if="error">

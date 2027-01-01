@@ -65,6 +65,8 @@ return [
     'unclearSiblingNotIssuable' => 'Rate ohne Angebot erst zuordnen.',
     'unclearInvoicedSiblingNotIssuable' => 'Bereits gestellte Rate ohne Angebot erst zuordnen.',
     'zeroRateNoteMissing' => 'Befreiungsgrund für 0 % fehlt in den Einstellungen.',
+    'serviceDateMissing' => 'Leistungsdatum fehlt.',
+    'taxSwitchNeedsLimit' => 'Unterjährig nur bei überschrittener Umsatzgrenze von 100.000 EUR.',
     'zeroRateInvoiceBlocked' => 'Eine 0,00-€-Rechnung ist nur als Schlussrechnung nach einer Anzahlung möglich.',
     'doubleBillingWarning' => 'Angebot :number: bereits :billed berechnet, insgesamt :excess über dem Angebot.',
     'doubleBillingPlannedWarning' => 'Angebot :number: bereits :billed im Zahlungsplan, insgesamt :excess über dem Angebot.',

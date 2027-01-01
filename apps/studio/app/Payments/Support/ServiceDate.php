@@ -4,12 +4,11 @@ namespace App\Payments\Support;
 
 use App\Crm\Models\ClientCase;
 use Carbon\CarbonImmutable;
-use Carbon\CarbonInterface;
 
-final class ServiceDate
+class ServiceDate
 {
     /** The handover of the pictures, else the shoot. */
-    public static function known(?ClientCase $project): ?CarbonImmutable
+    public function known(?ClientCase $project): ?CarbonImmutable
     {
         if ($project === null) {
             return null;
@@ -26,8 +25,9 @@ final class ServiceDate
         return CarbonImmutable::make($handedOver ?? $project->primaryShoot?->date);
     }
 
-    public static function for(?ClientCase $project, ?string $given, CarbonInterface $issuedAt): CarbonImmutable
+    /** Never the invoice date: without a known date the studio has to name one. */
+    public function for(?ClientCase $project, ?string $given): ?CarbonImmutable
     {
-        return CarbonImmutable::parse($given ?? (self::known($project) ?? $issuedAt)->toDateString());
+        return $given === null ? $this->known($project) : CarbonImmutable::parse($given);
     }
 }

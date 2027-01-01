@@ -158,7 +158,7 @@ class PaymentInstallmentController extends Controller
      * M-06: one rate on its own invoice, straight into the compose screen.
      * Sending stays a second decision (#415).
      */
-    public function issueInvoice(PaymentInstallment $installment, IssueInvoice $issue): RedirectResponse
+    public function issueInvoice(Request $request, PaymentInstallment $installment, IssueInvoice $issue): RedirectResponse
     {
         abort_if($installment->plan === null, 404);
         $this->authorize('managePaymentPlan', $installment->plan->case);
@@ -167,7 +167,8 @@ class PaymentInstallmentController extends Controller
             throw ValidationException::withMessages(['installments' => __('payments.alreadyInvoiced')]);
         }
 
-        $invoice = $issue($installment, auth('staff')->user());
+        $validated = $request->validate(['service_on' => ['nullable', 'date']]);
+        $invoice = $issue($installment, auth('staff')->user(), $validated);
 
         return redirect("/rechnungen/{$invoice->public_id}/versenden");
     }

@@ -236,7 +236,7 @@ class InvoiceController extends Controller
             'packages' => PackageData::collect(Package::active()->with('items')->orderBy('name')->get()),
             'catalogItems' => CatalogItemData::collect(CatalogItem::query()->orderBy('title')->get()),
             'serviceDates' => $billable->pluck('id')->when($project, fn ($ids) => $ids->push($project->public_id))
-                ->mapWithKeys(fn (string $id) => [$id => ServiceDate::known(ClientCase::query()->where('public_id', $id)->first())?->toDateString()])
+                ->mapWithKeys(fn (string $id) => [$id => app(ServiceDate::class)->known(ClientCase::query()->where('public_id', $id)->first())?->toDateString()])
                 ->filter(),
             'vatSettings' => [
                 'mode' => StudioSettings::current()->vat_mode,
@@ -569,11 +569,10 @@ class InvoiceController extends Controller
                     $item,
                     isset($item['quote_item_id']) ? $lines->get($item['quote_item_id']) : null,
                     isset($item['time_quote_id']) ? $times->get($item['time_quote_id']) : null,
-                    ServiceDate::for(
+                    app(ServiceDate::class)->for(
                         isset($validated['case_id']) ? ClientCase::query()->where('public_id', $validated['case_id'])->first() : null,
                         $validated['service_on'] ?? null,
-                        IssueInvoice::issuedAt($validated['issued_on'] ?? null),
-                    ),
+                    ) ?? IssueInvoice::issuedAt($validated['issued_on'] ?? null),
                 ),
                 'installment' => isset($item['installment_id']) ? $rows[$item['installment_id']] : null,
                 'quote_item_id' => isset($item['quote_item_id']) ? $lines[$item['quote_item_id']]?->id : null,
@@ -616,7 +615,7 @@ class InvoiceController extends Controller
             'discount_value' => $validated['discount_value'] ?? null,
         ]);
         $invoice->case_id = $project?->id;
-        $invoice->service_on = ServiceDate::for($project, $validated['service_on'] ?? null, $issuedAt);
+        $invoice->service_on = app(ServiceDate::class)->for($project, $validated['service_on'] ?? null);
 
         if (StudioSettings::current()->taxed_since !== null) {
             $context = TaxContext::for($issuedAt, $invoice->service_on);

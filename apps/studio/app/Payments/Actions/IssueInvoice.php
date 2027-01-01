@@ -68,7 +68,7 @@ class IssueInvoice
 
     /**
      * @param  iterable<PaymentInstallment>|PaymentInstallment  $installments
-     * @param  array{intro?: ?string, outro?: ?string}  $texts
+     * @param  array{intro?: ?string, outro?: ?string, service_on?: ?string}  $texts
      */
     public function __invoke(iterable|PaymentInstallment $installments, ?User $actor = null, array $texts = [], bool $dispatchRender = true): Invoice
     {
@@ -170,7 +170,8 @@ class IssueInvoice
             throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
         }
 
-        $attributes['service_on'] = ServiceDate::for($project, $attributes['service_on'] ?? null, $issuedAt);
+        $attributes['service_on'] = app(ServiceDate::class)->for($project, $attributes['service_on'] ?? null)
+            ?? throw ValidationException::withMessages(['service_on' => __('payments.serviceDateMissing')]);
 
         return $this->issue(
             ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $issuedAt->toDateString(), ...$attributes],

@@ -2186,6 +2186,7 @@
     "vatRateLabel": "Steuersatz",
     "vatRateHint": "Prozent, netto.",
     "zeroRateNote": "Befreiungsgrund bei 0 %",
+    "vatLimitExceeded": "Umsatzgrenze 100.000 EUR überschritten",
     "vatValidFrom": "Gültig ab",
     "untaxedSinceSwitch": "§ 19-Rechnungen ab Wechsel",
     "vatNoteLabel": "Rechnungshinweis",

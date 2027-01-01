@@ -2,10 +2,12 @@
 import FormSection from '@/ui/page/FormSection.vue'
 import { Link, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
+import { computed } from 'vue'
 import { basisPointsToPercent, percentToBasisPoints } from '@/lib/money'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Textarea } from '@/ui/textarea'
 import { Input } from '@/ui/input'
+import { Checkbox } from '@/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { Label } from '@/ui/label'
 import { Field } from '@/ui/field'
@@ -20,7 +22,13 @@ const form = useForm({
   vat_note: props.settings.vatNote ?? '',
   zero_rate_note: props.settings.zeroRateNote ?? '',
   vat_valid_from: '',
+  vat_limit_exceeded: false,
 })
+
+const midYearSwitch = computed(() => props.settings.vatMode === 'small_business'
+  && form.vat_mode === 'standard'
+  && form.vat_valid_from !== ''
+  && !form.vat_valid_from.endsWith('-01-01'))
 
 function submit() {
   const rate = percentToBasisPoints(form.vat_rate)
@@ -39,6 +47,7 @@ function submit() {
       vat_note: data.vat_note || null,
       zero_rate_note: data.zero_rate_note || null,
       vat_valid_from: data.vat_valid_from || null,
+      vat_limit_exceeded: midYearSwitch.value && data.vat_limit_exceeded,
     }))
     .patch('/einstellungen/ust', { preserveScroll: true, onSuccess: () => emit('saved') })
 }
@@ -82,6 +91,12 @@ defineExpose({ form, submit })
           <Input :id="id" v-model="form.vat_valid_from" lang="de" type="date" />
         </Field>
       </div>
+      <Field v-if="midYearSwitch" :error="form.errors.vat_limit_exceeded">
+        <div class="flex items-center gap-2">
+          <Checkbox id="vat-limit" v-model="form.vat_limit_exceeded" />
+          <Label variant="inline" for="vat-limit">{{ $t('settings.vatLimitExceeded') }}</Label>
+        </div>
+      </Field>
       <Field v-if="form.vat_mode === 'standard'" v-slot="{ id }" :label="$t('settings.zeroRateNote')" :error="form.errors.zero_rate_note">
         <Textarea :id="id" v-model="form.zero_rate_note" rows="3" />
       </Field>

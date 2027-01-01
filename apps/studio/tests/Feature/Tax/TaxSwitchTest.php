@@ -6,11 +6,13 @@ use App\Payments\Actions\IssueInvoice;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
 use App\Settings\Actions\UpdateStudioSetting;
+use App\Support\Surface;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
@@ -34,12 +36,40 @@ function untaxedInvoice(string $serviceOn): Invoice
     ], '2026-09-01', ['service_on' => $serviceOn])->fresh(['items', 'installments', 'case', 'contact']);
 }
 
+function patchTaxed(array $attributes): TestResponse
+{
+    return test()->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/einstellungen/ust', ['vat_mode' => 'standard', 'vat_rate' => 1900, ...$attributes]);
+}
+
 function switchToTaxed(string $from): void
 {
-    test()->actingAs(staffMember(StaffRole::Admin), 'staff')
-        ->patch('/einstellungen/ust', ['vat_mode' => 'standard', 'vat_rate' => 1900, 'vat_valid_from' => $from])
-        ->assertSessionHasNoErrors();
+    patchTaxed(['vat_valid_from' => $from, 'vat_limit_exceeded' => ! str_ends_with($from, '-01-01')])->assertSessionHasNoErrors();
 }
+
+it('switches from 1 January without a confirmation', function () {
+    patchTaxed(['vat_valid_from' => '2026-01-01'])->assertSessionHasNoErrors();
+
+    expect(StudioSettings::current()->taxed_since->toDateString())->toBe('2026-01-01');
+});
+
+it('refuses a switch without a date or mid-year without the confirmed limit', function () {
+    patchTaxed([])->assertSessionHasErrors('vat_valid_from');
+    patchTaxed(['vat_valid_from' => '2026-05-01'])->assertSessionHasErrors('vat_limit_exceeded');
+    expect(StudioSettings::current()->vat_mode)->toBe('small_business')
+        ->and(StudioSettings::current()->taxed_since)->toBeNull();
+
+    patchTaxed(['vat_valid_from' => '2026-05-01', 'vat_limit_exceeded' => true])->assertSessionHasNoErrors();
+    expect(StudioSettings::current()->taxed_since->toDateString())->toBe('2026-05-01');
+});
+
+it('has no way to write the tax status over API or MCP', function () {
+    useSurface(Surface::API);
+
+    $this->patchJson('/api/studio-settings', ['vat_mode' => 'standard', 'vat_valid_from' => '2026-01-01'])->assertMethodNotAllowed();
+
+    expect(StudioSettings::current()->vat_mode)->toBe('small_business');
+});
 
 it('switches retroactively and taxes by the date of service', function () {
     switchToTaxed('2026-01-01');

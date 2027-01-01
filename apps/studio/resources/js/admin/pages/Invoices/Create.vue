@@ -101,7 +101,7 @@ const isoDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() 
 const issuedOn = ref(saved?.issued_on ?? isoDate(new Date()))
 const serviceOn = ref(saved?.service_on ?? '')
 const shownServiceOn = computed({
-  get: () => serviceOn.value || props.serviceDates?.[project.value?.id ?? ''] || issuedOn.value,
+  get: () => serviceOn.value || props.serviceDates?.[project.value?.id ?? ''] || '',
   set: (date: string) => { serviceOn.value = date },
 })
 const inDays = (days: number, from = issuedOn.value) => {
