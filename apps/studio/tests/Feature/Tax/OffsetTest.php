@@ -13,6 +13,7 @@ use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\StripeCheckoutSettlement;
 use App\Payments\Support\InvoiceFigures;
@@ -337,3 +338,52 @@ it('settles nothing while the deducted § 19 invoice of a paid Schlussrechnung i
 
     expect($plan->fresh()->isSettled())->toBeTrue();
 })->with([[45_000, 'keep'], [45_000, 'credit'], [10_000, 'keep']]);
+
+it('writes nothing when settling could not void the open Schlussrechnung', function (int $paid, string $action, SettledVia $via) {
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_offset',
+    ]);
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    app(RecordInvoicePayment::class)(offsetFresh($deposit), SettledVia::Transfer, '2026-08-20', 'dep', amount: $paid);
+    if ($via === SettledVia::Stripe) {
+        $first->fresh()->update(['settled_via' => SettledVia::Stripe, 'payment_reference' => 'pi_0']);
+        StripeCheckoutSettlement::create(['session_id' => 'cs_test_0', 'payment_installment_id' => $first->id, 'payment_intent_id' => 'pi_0', 'amount' => $paid, 'applied' => true]);
+    }
+    offsetSwitch();
+    $final = app(IssueInvoice::class)($second->fresh());
+    $fake = new FakeStripeHttpClient([['status' => 200, 'body' => ['id' => 're_1', 'object' => 'refund', 'amount' => $paid, 'status' => 'succeeded']]]);
+    ApiRequestor::setHttpClient($fake);
+    $plan = $first->plan->fresh();
+    $decisions = [$first->public_id => ['action' => $action, 'amount' => $action === 'credit' ? $paid : null]];
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan, $decisions, staffMember()))
+        ->toThrow(ValidationException::class, __('payments.settleOffsetFinalOpen', ['number' => $final->number]))
+        ->and($fake->requests)->toBeEmpty()
+        ->and(CreditNote::query()->count())->toBe(0)
+        ->and(CreditNoteRefundAttempt::query()->count())->toBe(0)
+        ->and($plan->fresh()->isSettled())->toBeFalse()
+        ->and($final->fresh()->isCancelled())->toBeFalse();
+
+    // The way out the message names.
+    app(CancelInvoice::class)(offsetFresh($final), CancellationKind::Void, 'x');
+    app(SettlePaymentPlan::class)($plan->fresh(), $decisions, staffMember());
+
+    expect($plan->fresh()->isSettled())->toBeTrue();
+})->with([[55_000, 'credit'], [20_000, 'keep'], [20_000, 'credit']])->with([SettledVia::Transfer, SettledVia::Stripe]);
+
+it('writes nothing when the § 19 deposit of an open Schlussrechnung is already credited', function () {
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    app(RecordInvoicePayment::class)(offsetFresh($deposit), SettledVia::Transfer, '2026-08-20', 'dep', amount: 55_000);
+    offsetSwitch();
+    app(IssueInvoice::class)($second->fresh());
+    app(IssueCreditNote::class)(offsetFresh($deposit), 10_000, 'Kulanz', staffMember());
+    $decisions = [$first->public_id => ['action' => 'credit', 'amount' => 55_000]];
+
+    expect(fn () => app(SettlePaymentPlan::class)($first->plan->fresh(), $decisions, staffMember()))
+        ->toThrow(ValidationException::class, __('payments.cancelOffsetCredited'))
+        ->and(CreditNote::query()->count())->toBe(1);
+});

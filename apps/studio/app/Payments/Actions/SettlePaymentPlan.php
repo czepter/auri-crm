@@ -10,6 +10,7 @@ use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteRefundAttempt;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Support\InvoiceFigures;
@@ -76,6 +77,7 @@ class SettlePaymentPlan
                 $installments = $plan->installments()->with(['invoice.creditNotes', 'invoice.items.installment', 'stripeCheckoutSessions', 'stripeCheckoutSettlements'])->orderBy('sort_order')->get();
                 $this->refuseUndatedTicks($installments);
                 $this->refuseOpenOffsetDeposits($installments);
+                $this->refuseUnvoidableFinals($installments, $decisions);
                 $this->reconcilePendingRefunds($installments);
                 $plannedTaxLines = $this->validateCredits($plan, $installments, $decisions);
 
@@ -220,6 +222,41 @@ class SettlePaymentPlan
 
             if ($final !== null && $final->paidAmount() > 0) {
                 throw ValidationException::withMessages(['plan' => __('payments.settleOffsetDepositOpen', ['number' => $invoice->number, 'final' => $final->number])]);
+            }
+        }
+    }
+
+    /**
+     * An open Schlussrechnung is voided, which a Gutschrift with VAT on a
+     * deducted § 19 invoice forbids — also one this settlement would write.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @param  array<string, array{action?: string, amount?: int|null}>  $decisions
+     */
+    private function refuseUnvoidableFinals(Collection $installments, array $decisions): void
+    {
+        $live = $installments->reject->isCancelled();
+
+        foreach ($live->pluck('invoice')->filter()->unique('id') as $final) {
+            if ($final->isCancelled() || $final->offset_amount <= 0 || $final->paidAmount() > 0) {
+                continue;
+            }
+
+            $deposits = InvoiceFigures::offsetDeposits($final);
+
+            if ($deposits->contains(fn (Invoice $deposit) => $deposit->creditNotes->flatMap->tax_lines->contains(fn (array $line) => $line['rate'] > 0))) {
+                throw ValidationException::withMessages(['plan' => __('payments.cancelOffsetCredited')]);
+            }
+
+            $writesNote = $live->whereIn('invoice_id', $deposits->pluck('id'))->contains(function (PaymentInstallment $row) use ($decisions) {
+                $decision = $decisions[$row->public_id] ?? [];
+
+                return (int) $row->paid_amount > 0 && ($row->remaining() > 0
+                    || (($decision['action'] ?? 'keep') === 'credit' && (int) ($decision['amount'] ?? $row->paid_amount) > 0));
+            });
+
+            if ($writesNote) {
+                throw ValidationException::withMessages(['plan' => __('payments.settleOffsetFinalOpen', ['number' => $final->number])]);
             }
         }
     }
