@@ -330,7 +330,12 @@ class IssueCreditNote
         ?int $refundAmount = null,
         ?string $requestToken = null,
     ): int {
-        $derivedAmount = InvoiceFigures::forItems($invoice, $normalizedItemIds)->gross;
+        // Earlier Gutschriften are stored by position, so a position offers only what they left.
+        // Nothing left keeps the full figure, so the "already credited" check answers.
+        $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan.case']);
+        $full = InvoiceFigures::forItems($invoice, $normalizedItemIds)->gross;
+        $creditable = InvoiceFigures::creditableForItems($invoice, $normalizedItemIds);
+        $derivedAmount = $creditable > 0 ? min($full, $creditable) : $full;
 
         if ($settlementKey !== null) {
             if ($amount === null) {
@@ -2330,6 +2335,12 @@ class IssueCreditNote
             'stripe_refund_skipped_at' => $stripeRefundSkipped ? now() : null,
             'stripe_refund_skipped_by' => $stripeRefundSkipped ? $actor?->id : null,
         ]);
+
+        $locked->load('creditNotes');
+
+        foreach (InvoiceFigures::creditRows($locked, $locked->creditNotes->find($creditNote->id)) as $row) {
+            $creditNote->lines()->create($row);
+        }
 
         $locked->unsetRelation('creditNotes');
 

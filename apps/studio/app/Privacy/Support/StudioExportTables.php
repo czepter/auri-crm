@@ -14,6 +14,7 @@ final class StudioExportTables
         'case_contacts' => 'projekte.csv',
         'cases' => 'projekte.csv',
         'contacts' => 'kontakte.csv',
+        'credit_note_items' => 'gutschriften/',
         'credit_notes' => 'gutschriften/',
         'galleries' => 'Galerie-Archiv',
         'gallery_sets' => 'Galerie-Archiv',

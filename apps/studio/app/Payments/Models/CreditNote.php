@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * #409. One Gutschrift against one paid invoice, in minor units — the same
@@ -54,6 +55,11 @@ class CreditNote extends Model
         }
 
         return $this->isImported() ? 0 : (int) $this->amount;
+    }
+
+    public function lines(): HasMany
+    {
+        return $this->hasMany(CreditNoteItem::class);
     }
 
     public function invoice(): BelongsTo

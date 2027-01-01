@@ -1278,9 +1278,11 @@ it('3c-R14 (R6-BUG-4): reclaim from earlier unallocated note only shifts refund 
     $rateId = (int) $rates[0]->id;
     $freeId = (int) $freeInst->id;
 
-    expect($ledger['noteInstallmentCredits'][$k1][$rateId] ?? 0)->toBe(7_500)
-        ->and($ledger['noteInstallmentCredits'][$k1][$freeId] ?? 0)->toBe(7_500)
-        ->and($ledger['noteInstallmentRefunds'][$k1][$rateId] ?? 0)->toBe(7_500)
-        ->and($ledger['noteInstallmentRefunds'][$k1][$freeId] ?? 0)->toBe(7_500)
-        ->and(PaymentPlanData::fromModel($plan->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']))->paidTotal)->toBe(2_500);
+    // The first Gutschrift is stored by position and stays; the second takes what is left.
+    expect($ledger['noteInstallmentCredits'][$k1][$rateId] ?? 0)->toBe(5_000)
+        ->and($ledger['noteInstallmentCredits'][$k1][$freeId] ?? 0)->toBe(10_000)
+        ->and($ledger['noteInstallmentRefunds'][$k1][$rateId] ?? 0)->toBe(5_000)
+        ->and($ledger['noteInstallmentRefunds'][$k1][$freeId] ?? 0)->toBe(10_000)
+        ->and($fresh->refundableAmount())->toBe(4_999)
+        ->and(PaymentPlanData::fromModel($plan->fresh(['installments.invoice.creditNotes', 'installments.invoice.items', 'installments.invoice.installments']))->paidTotal)->toBe(4_999);
 });

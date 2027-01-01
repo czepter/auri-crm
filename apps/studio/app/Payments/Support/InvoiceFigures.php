@@ -18,6 +18,7 @@ use App\Tax\Data\TaxLine;
 use App\Tax\Enums\TaxCategory;
 use App\Tax\Support\TaxCalculator;
 use App\Tax\Support\TaxRates;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
@@ -474,6 +475,7 @@ final class InvoiceFigures
      *     noteInstallmentRefunds: array<string, array<int, int>>,
      *     remainingInstallmentPaid: array<int, int>,
      *     remainingInstallmentGross: array<int, int>,
+     *     looseItemCredits: array<int, int>,
      * }
      */
     public static function allocateCreditLedger(
@@ -488,6 +490,8 @@ final class InvoiceFigures
         $notes = ($creditNotes ?? $invoice->creditNotes)
             ->sortBy([['issued_at', 'asc'], ['id', 'asc']])
             ->values();
+
+        (new EloquentCollection($notes->filter(fn (CreditNote $note) => $note->exists)->all()))->loadMissing('lines');
 
         $freeInstallment = $invoice->installments->firstWhere('payment_plan_id', null);
         $hasItems = $invoice->items->isNotEmpty();
@@ -568,6 +572,8 @@ final class InvoiceFigures
         $noteInstallmentRefunds = [];
         /** @var list<string> $unallocatedKeys */
         $unallocatedKeys = [];
+        /** @var array<int, int> $looseItemCredits stored unpositioned credit per position */
+        $looseItemCredits = [];
 
         $allocateRefundAcross = static function (
             int $noteRefund,
@@ -891,6 +897,44 @@ final class InvoiceFigures
             $noteAmount = max(0, (int) $note->amount);
             $noteRefund = max(0, $note->effectiveRefundAmount());
 
+            // Allocated once at issue; nothing below moves it again.
+            if ($note->exists && $note->lines->isNotEmpty()) {
+                foreach ($note->lines as $line) {
+                    $itemId = (int) $line->invoice_item_id;
+                    $instId = $itemInstallment[$itemId] ?? 0;
+                    $remainingItems[$itemId] = max(0, ($remainingItems[$itemId] ?? 0) - $line->amount);
+                    $noteItemCredits[$key][$itemId] = ($noteItemCredits[$key][$itemId] ?? 0) + $line->amount;
+
+                    if ($note->credited_item_ids === null && $note->settlement_key === null) {
+                        $looseItemCredits[$itemId] = ($looseItemCredits[$itemId] ?? 0) + $line->amount;
+                    }
+
+                    if ($instId > 0) {
+                        $remainingInstGross[$instId] = max(0, ($remainingInstGross[$instId] ?? 0) - $line->amount);
+                        $noteInstallmentCredits[$key][$instId] = ($noteInstallmentCredits[$key][$instId] ?? 0) + $line->amount;
+                    }
+
+                    $payer = (int) $line->payment_installment_id;
+
+                    if ($line->refund_amount > 0 && isset($remainingInstPaid[$payer])) {
+                        $remainingInstPaid[$payer] = max(0, $remainingInstPaid[$payer] - $line->refund_amount);
+                        $noteInstallmentRefunds[$key][$payer] = ($noteInstallmentRefunds[$key][$payer] ?? 0) + $line->refund_amount;
+                    }
+
+                    if ($line->tax_lines === null) {
+                        $taxValid = false;
+                    }
+
+                    foreach ($line->tax_lines ?? [] as $tax) {
+                        $rate = (int) $tax['rate'];
+                        $remainingTax[$itemId][$rate]['net'] = ($remainingTax[$itemId][$rate]['net'] ?? 0) - (int) $tax['net'];
+                        $remainingTax[$itemId][$rate]['vat'] = ($remainingTax[$itemId][$rate]['vat'] ?? 0) - (int) $tax['vat'];
+                    }
+                }
+
+                continue;
+            }
+
             $itemIds = is_array($note->credited_item_ids) && $note->credited_item_ids !== []
                 ? array_values(array_unique(array_map('intval', $note->credited_item_ids)))
                 : null;
@@ -938,12 +982,75 @@ final class InvoiceFigures
                         $reclaimFromEarlierUnallocated($targetItems, $targetInsts, $noteAmount - $targetPool);
                     }
 
+                    $placeItems = $targetItems;
+                    $placeAmount = $noteAmount;
+                    $targetPool = array_sum(array_map(fn (int $id) => $remainingItems[$id] ?? 0, $targetItems));
+                    $borrow = count($full->rates) <= 1
+                        ? min($noteAmount - $targetPool, self::borrowable($remainingItems, $looseItemCredits, $targetItems))
+                        : 0;
+
+                    // A stored Gutschrift cannot move off a position, so this one takes
+                    // what it left elsewhere: the refundable sum stays the same.
+                    if ($borrow > 0) {
+                        $others = array_values(array_diff(array_keys($remainingItems), $targetItems));
+                        $near = array_values(array_filter($others, fn (int $id) => in_array($itemInstallment[$id] ?? 0, $targetInsts, true)));
+                        $sum = fn (array $ids) => array_sum(array_map(fn (int $id) => $remainingItems[$id] ?? 0, $ids));
+                        $exhaust = $targetItems;
+                        $rest = $borrow;
+
+                        // The same rate's positions first, in full where they do not cover it.
+                        if ($sum($near) < $rest) {
+                            $exhaust = [...$exhaust, ...$near];
+                            $others = array_values(array_diff($others, $near));
+                            $rest -= $sum($near);
+                        } else {
+                            $others = $near;
+                        }
+
+                        foreach ($exhaust as $itemId) {
+                            $slice = $remainingItems[$itemId] ?? 0;
+
+                            if ($slice <= 0) {
+                                continue;
+                            }
+
+                            $remainingItems[$itemId] = 0;
+                            $noteItemCredits[$key][$itemId] = ($noteItemCredits[$key][$itemId] ?? 0) + $slice;
+                            $instId = $itemInstallment[$itemId] ?? 0;
+
+                            if ($instId > 0) {
+                                $remainingInstGross[$instId] = max(0, ($remainingInstGross[$instId] ?? 0) - $slice);
+                                $noteInstallmentCredits[$key][$instId] = ($noteInstallmentCredits[$key][$instId] ?? 0) + $slice;
+                            }
+
+                            foreach ($remainingTax[$itemId] ?? [] as $rate => $tax) {
+                                $remainingTax[$itemId][$rate] = ['net' => 0, 'vat' => 0];
+
+                                if ($priorFigures !== null) {
+                                    $priorFigures = $priorFigures->less($rate, $tax['net'], $tax['vat']);
+                                }
+                            }
+                        }
+
+                        $left = $borrow;
+
+                        foreach ($targetItems as $itemId) {
+                            $slice = min($left, $looseItemCredits[$itemId] ?? 0);
+                            $looseItemCredits[$itemId] = ($looseItemCredits[$itemId] ?? 0) - $slice;
+                            $left -= $slice;
+                        }
+
+                        $backed = array_values(array_filter($others, fn (int $id) => ($remainingInstPaid[$itemInstallment[$id] ?? 0] ?? 0) > 0));
+                        $placeItems = $sum($backed) >= $rest ? $backed : $others;
+                        $placeAmount = $rest;
+                    }
+
                     $allocatedByItem = null;
 
                     if ($taxValid && $priorFigures !== null) {
                         $allocatedByItem = self::allocateNoteByTaxLines(
                             null,
-                            $targetItems,
+                            $placeItems,
                             $priorFigures,
                             $installmentItems,
                             $remainingTax,
@@ -957,7 +1064,7 @@ final class InvoiceFigures
                     if ($allocatedByItem === null) {
                         $weights = [];
 
-                        foreach ($targetItems as $itemId) {
+                        foreach ($placeItems as $itemId) {
                             if (($remainingItems[$itemId] ?? 0) > 0) {
                                 $weights[$itemId] = $remainingItems[$itemId];
                             }
@@ -965,7 +1072,7 @@ final class InvoiceFigures
 
                         $pool = array_sum($weights);
                         $allocatedByItem = $pool > 0
-                            ? self::allocateInteger(min($noteAmount, $pool), $weights)
+                            ? self::allocateInteger(min($placeAmount, $pool), $weights)
                             : [];
                     }
 
@@ -1231,7 +1338,119 @@ final class InvoiceFigures
             'noteInstallmentRefunds' => $noteInstallmentRefunds,
             'remainingInstallmentPaid' => $remainingInstPaid,
             'remainingInstallmentGross' => $remainingInstGross,
+            'looseItemCredits' => $looseItemCredits,
         ];
+    }
+
+    /**
+     * What a Gutschrift naming these positions can still take.
+     *
+     * @param  list<int>  $itemIds
+     */
+    public static function creditableForItems(Invoice $invoice, array $itemIds): int
+    {
+        $ledger = self::allocateCreditLedger($invoice);
+        $own = array_sum(array_intersect_key($ledger['remainingItems'], array_flip($itemIds)));
+
+        return count(self::forInvoice($invoice)->rates) <= 1
+            ? $own + self::borrowable($ledger['remainingItems'], $ledger['looseItemCredits'], $itemIds)
+            : $own;
+    }
+
+    /**
+     * @param  array<int, int>  $remainingItems
+     * @param  array<int, int>  $looseItemCredits
+     * @param  list<int>  $targetItems
+     */
+    public static function borrowable(array $remainingItems, array $looseItemCredits, array $targetItems): int
+    {
+        $targets = array_flip($targetItems);
+
+        return min(
+            array_sum(array_intersect_key($looseItemCredits, $targets)),
+            array_sum(array_diff_key($remainingItems, $targets)),
+        );
+    }
+
+    private function less(int $rate, int $net, int $vat): self
+    {
+        $rates = array_map(
+            fn (array $line) => (int) $line['rate'] === $rate
+                ? ['rate' => $rate, 'net' => $line['net'] - $net, 'vat' => $line['vat'] - $vat]
+                : $line,
+            $this->rates,
+        );
+
+        return new self($this->gross - $net - $vat, $this->net - $net, $this->vat - $vat, $this->rate, $this->vatNote, $rates, $this->smallBusiness, $this->offset);
+    }
+
+    /**
+     * The per-position rows a new Gutschrift is stored as: what the ledger
+     * gives it now. None where the ledger cannot place the whole amount.
+     *
+     * @return list<array{invoice_item_id: int, payment_installment_id: ?int, amount: int, refund_amount: int, tax_lines: ?list<array{rate: int, net: int, vat: int}>}>
+     */
+    public static function creditRows(Invoice $invoice, CreditNote $note): array
+    {
+        $notes = $invoice->creditNotes->reject(fn (CreditNote $other) => $other->is($note))->values();
+        $before = self::allocateCreditLedger($invoice, $notes);
+        $after = self::allocateCreditLedger($invoice, $notes->concat([$note]));
+        $key = self::creditNoteLedgerKey($note);
+        $credits = array_filter($after['noteItemCredits'][$key] ?? []);
+
+        if (array_sum($credits) !== (int) $note->amount) {
+            return [];
+        }
+
+        $refunds = array_filter($after['noteInstallmentRefunds'][$key] ?? []);
+        $own = $invoice->items->mapWithKeys(fn (InvoiceItem $item) => [$item->id => $item->payment_installment_id]);
+        $free = $invoice->installments->firstWhere('payment_plan_id', null)?->id;
+        $rows = [];
+
+        foreach ($credits as $itemId => $amount) {
+            $home = $own[$itemId] ?? $free;
+            $tax = null;
+
+            if ($before['remainingItemTax'] !== null && $after['remainingItemTax'] !== null) {
+                $tax = [];
+
+                foreach ($before['remainingItemTax'][$itemId] ?? [] as $rate => $was) {
+                    $now = $after['remainingItemTax'][$itemId][$rate] ?? ['net' => 0, 'vat' => 0];
+                    $line = ['rate' => $rate, 'net' => $was['net'] - $now['net'], 'vat' => $was['vat'] - $now['vat']];
+
+                    if ($line['net'] !== 0 || $line['vat'] !== 0) {
+                        $tax[] = $line;
+                    }
+                }
+            }
+
+            $left = $amount;
+            // The position's own rate pays back first.
+            $payers = isset($refunds[$home]) ? [$home => $refunds[$home]] + $refunds : $refunds;
+
+            foreach ($payers as $payer => $open) {
+                $slice = min($left, $refunds[$payer] ?? 0);
+
+                if ($slice > 0) {
+                    $rows[] = ['invoice_item_id' => $itemId, 'payment_installment_id' => $payer, 'amount' => $slice, 'refund_amount' => $slice, 'tax_lines' => $tax];
+                    $tax = $tax === null ? null : [];
+                    $refunds[$payer] -= $slice;
+                    $left -= $slice;
+                }
+            }
+
+            if ($left > 0) {
+                $index = array_key_last(array_filter($rows, fn (array $row) => $row['invoice_item_id'] === $itemId && $row['payment_installment_id'] === $home));
+
+                if ($index === null) {
+                    $rows[] = ['invoice_item_id' => $itemId, 'payment_installment_id' => $home, 'amount' => $left, 'refund_amount' => 0, 'tax_lines' => $tax];
+                } else {
+                    $rows[$index]['amount'] += $left;
+                }
+            }
+        }
+
+        return $rows;
     }
 
     /**
@@ -1659,10 +1878,14 @@ final class InvoiceFigures
         $grossRemaining = max(0, $invoice->amount() - $alreadyCredited - $reservedCredit);
         $cashRemaining = max(0, $invoice->paidAmount() - $alreadyRefunded - $reservedRefund);
 
+        $borrowable = $rateItemIds !== null && count($full->rates) <= 1
+            ? self::borrowable($ledger['remainingItems'], $ledger['looseItemCredits'], $rateItemIds)
+            : 0;
         $remainingGrossOnRate = $rateItemIds !== null
             ? array_sum(array_map(fn (int $id) => $ledger['remainingItems'][$id] ?? 0, $rateItemIds))
             : ($ledger['remainingInstallmentGross'][(int) $installment->id] ?? 0);
-        $remainingPaidOnRate = $ledger['remainingInstallmentPaid'][(int) $installment->id] ?? 0;
+        $remainingGrossOnRate += $borrowable;
+        $remainingPaidOnRate = ($ledger['remainingInstallmentPaid'][(int) $installment->id] ?? 0) + $borrowable;
 
         $unpaid = $installment->remaining();
         $maxCreditDelta = min($grossRemaining, max(0, $remainingGrossOnRate));
