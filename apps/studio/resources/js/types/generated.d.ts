@@ -1205,6 +1205,7 @@ excess: number,
 covered: boolean,
 undoable: boolean,
 settleCreditable: number,
+serviceDate: string | null,
 };
 export type PaymentPlanData = {
 id: string,
@@ -1286,6 +1287,7 @@ excess: number,
 covered: boolean,
 undoable: boolean,
 settleCreditable: number,
+serviceDate: string | null,
 };
 export type PortalPaymentPlanData = {
 id: string,
