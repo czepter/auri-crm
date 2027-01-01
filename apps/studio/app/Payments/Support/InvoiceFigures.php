@@ -1918,7 +1918,7 @@ final class InvoiceFigures
      */
     private static function context(Quote $quote, array $quoteLines, ?Invoice $invoice): TaxContext
     {
-        $date = $invoice?->case?->primaryShoot?->date ?? $invoice?->issued_at ?? now();
+        $date = $invoice?->service_on ?? $invoice?->issued_at ?? now();
         $rates = [];
 
         foreach ($quoteLines as $line) {
@@ -3144,7 +3144,7 @@ final class InvoiceFigures
 
     private static function forGross(int $gross, ?Quote $quote, bool $byLine, ?Invoice $invoice = null, ?PaymentInstallment $installment = null, ?Invoice $before = null): self
     {
-        $frozen = $invoice !== null && $invoice->exists && $invoice->vat_mode !== null;
+        $frozen = $invoice?->vat_mode !== null;
         $settings = ! $frozen && $quote === null ? StudioSettings::current() : null;
 
         $smallBusiness = match (true) {
@@ -3173,6 +3173,7 @@ final class InvoiceFigures
         $remaining = ! $smallBusiness && $quote !== null ? QuoteLines::remainingForFinal($quote, $invoice) : null;
         $quoteLines = match (true) {
             $smallBusiness || $quote === null => [],
+            $quote->vat_mode === 'small_business' => self::repriced($quote, $invoice),
             $remaining !== null && $remaining['vatLines'] !== [] => $remaining['vatLines'],
             default => $quote->vatLines(),
         };
@@ -3195,6 +3196,29 @@ final class InvoiceFigures
         }
 
         return count($quoteLines) < 2 ? $figures : $figures->splitOver($quoteLines);
+    }
+
+    /**
+     * R3: a § 19 quote billed after the switch keeps its price; the VAT is in it.
+     *
+     * @return list<array{rate: int, net: int, vat: int}>
+     */
+    private static function repriced(Quote $quote, ?Invoice $invoice): array
+    {
+        $weights = [];
+
+        foreach ($quote->items->filter->isCharged() as $item) {
+            $category = $item->taxCategory()->value;
+            $weights[$category] = ($weights[$category] ?? 0) + $item->discountedLineTotal();
+        }
+
+        $weights = array_filter($weights, fn (int $weight) => $weight > 0) ?: [TaxCategory::Standard->value => 1];
+        $target = array_combine(array_keys($weights), self::allocateInteger($quote->gross(), $weights));
+
+        return array_map(
+            fn (TaxLine $line) => ['rate' => $line->rate, 'net' => $line->net, 'vat' => $line->vat],
+            (new TaxCalculator)->reprice($target, TaxContext::for($invoice?->issued_at ?? now(), $invoice?->service_on)),
+        );
     }
 
     private static function acceptedQuote(Invoice $invoice): ?Quote

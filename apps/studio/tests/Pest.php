@@ -678,7 +678,8 @@ function taxedPlan(array $gross, array $amounts): array
     $quote = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft]);
 
     foreach ($gross as $category => $cents) {
-        $rate = $category === 'reduced' ? 700 : 1900;
+        // Under § 19 the typed price is already the price.
+        $rate = StudioSettings::current()->vat_mode === 'small_business' ? 0 : ($category === 'reduced' ? 700 : 1900);
         $quote->items()->create([
             'title' => $category, 'quantity' => 1, 'tax_category' => $category,
             'unit_price' => intdiv($cents * 10_000 + intdiv(10_000 + $rate, 2), 10_000 + $rate),
@@ -697,4 +698,13 @@ function taxedPlan(array $gross, array $amounts): array
     ])->all());
 
     return $plan->installments()->orderBy('sort_order')->get()->all();
+}
+
+/** bookedContactProject() for tests that need more than one. */
+function anotherBookedProject(): ClientCase
+{
+    $project = ClientCase::factory()->booked()->create();
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+
+    return $project;
 }

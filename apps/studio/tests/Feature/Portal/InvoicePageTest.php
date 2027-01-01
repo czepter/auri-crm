@@ -220,7 +220,7 @@ it('keeps Leistungszeitraum unchanged when paid_on is backfilled after issue wit
     }
 
     $before = collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])->pluck(1, 0)['Leistungszeitraum'];
-    expect($before)->toBe('15.09.2026');
+    expect($before)->toBe('20.08.2026');
 
     // Backfill a payment date lying before issued_at.
     $this->travelTo('2026-08-25 10:00:00');
@@ -229,8 +229,8 @@ it('keeps Leistungszeitraum unchanged when paid_on is backfilled after issue wit
     $after = collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])->pluck(1, 0)['Leistungszeitraum'];
     $pdfHtml = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(['items.installment', 'installments', 'contact', 'case']));
 
-    expect($after)->toBe('15.09.2026')
-        ->and($pdfHtml)->toContain('15.09.2026')
+    expect($after)->toBe('20.08.2026')
+        ->and($pdfHtml)->toContain('20.08.2026')
         ->and($pdfHtml)->not->toContain('14.07.2026');
 })->with(['without PDF' => false, 'pre-v0.9.5 PDF without snapshot' => true]);
 
@@ -297,7 +297,7 @@ it('keeps Leistungszeitraum unchanged when paid_on_changed moves a post-issue da
     app(DateTickedInstallment::class)($rate->fresh(), '2026-07-14');
 
     expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])
-        ->toBe('15.09.2026');
+        ->toBe('20.08.2026');
 
     // Case B: rate was paid BEFORE issue (08.08.2026); fixing a typo to 09.08.2026 keeps the at-issue Leistungszeitraum (08.08.2026).
     $this->travelTo('2026-08-20 10:00:00');

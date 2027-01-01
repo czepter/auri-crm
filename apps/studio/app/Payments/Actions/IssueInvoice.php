@@ -21,6 +21,7 @@ use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteLines;
+use App\Payments\Support\ServiceDate;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -169,6 +170,8 @@ class IssueInvoice
             throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
         }
 
+        $attributes['service_on'] = ServiceDate::for($project, $attributes['service_on'] ?? null, $issuedAt);
+
         return $this->issue(
             ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $issuedAt->toDateString(), ...$attributes],
             function (Invoice $invoice) use ($positions, $free, $dueOn) {
@@ -230,6 +233,10 @@ class IssueInvoice
                 }
 
                 $wasFinal = self::ensureFinalComplete($positions);
+
+                if ($wasFinal && StudioSettings::current()->taxed_since !== null) {
+                    self::ensureNoUntaxedDeposits($picked, $attributes);
+                }
                 self::ensureNonZeroRateInvoice($picked, $free, $wasFinal, $attributes);
 
                 return [
@@ -329,6 +336,26 @@ class IssueInvoice
         }
 
         return $final->isNotEmpty();
+    }
+
+    /**
+     * @param  Collection<int, array<string, mixed>>  $picked
+     * @param  Collection<int, array<string, mixed>>  $free
+     * @param  array<string, mixed>  $attributes
+     */
+    /**
+     * @param  Collection<int, array<string, mixed>>  $picked
+     * @param  array<string, mixed>  $attributes
+     */
+    private static function ensureNoUntaxedDeposits(Collection $picked, array $attributes): void
+    {
+        $probe = new Invoice;
+        $probe->setRelation('installments', $picked->pluck('installment')->values());
+
+        if (TaxContext::for($attributes['issued_at'] ?? now(), $attributes['service_on'] ?? null)->taxed
+            && InvoiceFigures::deposits($probe)->contains(fn (array $deposit) => $deposit['invoice']->vat_mode === 'small_business')) {
+            throw ValidationException::withMessages(['items' => __('payments.finalWithUntaxedDeposits')]);
+        }
     }
 
     /**
@@ -449,11 +476,19 @@ class IssueInvoice
 
         $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $settings, $quote) {
             $extra = $guard();
-            $useQuote = $quote !== null && $quote->vat_mode !== null;
-            $vatMode = $useQuote ? $quote->vat_mode : $settings->vat_mode;
-            $vatRate = $useQuote
-                ? ($vatMode === 'small_business' ? 0 : (int) $quote->vat_rate)
-                : TaxContext::for($attributes['issued_at'] ?? now())->rate(TaxCategory::Standard);
+            $context = TaxContext::for($attributes['issued_at'], $attributes['service_on']);
+            $switched = $settings->taxed_since !== null;
+            $vatMode = match (true) {
+                $switched => $context->taxed ? 'standard' : 'small_business',
+                $quote?->vat_mode !== null => $quote->vat_mode,
+                default => $settings->vat_mode,
+            };
+            $useQuote = $quote?->vat_mode === $vatMode;
+            $vatRate = match (true) {
+                $vatMode === 'small_business' => 0,
+                $useQuote => (int) $quote->vat_rate,
+                default => $context->rate(TaxCategory::Standard),
+            };
             $vatNote = $vatMode === 'small_business'
                 ? ($useQuote ? $quote->vat_note : $settings->vat_note)
                 : null;

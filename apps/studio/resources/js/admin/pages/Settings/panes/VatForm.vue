@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import FormSection from '@/ui/page/FormSection.vue'
-import { useForm } from '@inertiajs/vue3'
+import { Link, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { basisPointsToPercent, percentToBasisPoints } from '@/lib/money'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
@@ -10,7 +10,7 @@ import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { Label } from '@/ui/label'
 import { Field } from '@/ui/field'
 
-const props = defineProps<{ settings: App.Settings.Data.StudioSettingsData }>()
+const props = defineProps<{ settings: App.Settings.Data.StudioSettingsData; untaxed?: { id: string; number: string }[] }>()
 const emit = defineEmits<{ saved: [] }>()
 const { t } = useI18n()
 
@@ -79,6 +79,12 @@ defineExpose({ form, submit })
         <Field v-slot="{ id }" class="max-w-[160px]" :label="$t('settings.vatValidFrom')" :error="form.errors.vat_valid_from">
           <Input :id="id" v-model="form.vat_valid_from" lang="de" type="date" />
         </Field>
+      </div>
+    </FormSection>
+
+    <FormSection v-if="untaxed?.length" :title="$t('settings.untaxedSinceSwitch')">
+      <div class="flex flex-wrap gap-4">
+        <Link v-for="invoice in untaxed" :key="invoice.id" class="text-ring underline" :href="`/rechnungen/${invoice.id}`">{{ invoice.number }}</Link>
       </div>
     </FormSection>
 

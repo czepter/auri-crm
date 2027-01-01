@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\Support\MailPreview;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeEvent;
 use App\Payments\Support\SampleInvoiceData;
@@ -21,6 +22,7 @@ use App\Quotes\Actions\RenderQuotePdf;
 use App\Quotes\Enums\QuoteLayout;
 use App\Quotes\Support\SampleQuoteData;
 use App\Settings\Actions\AdaptClientRegister;
+use App\Settings\Actions\ChangeTaxStatus;
 use App\Settings\Actions\StoreStudioLogo;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Settings\Data\PaymentSettingsData;
@@ -84,6 +86,12 @@ class StudioSettingsController extends Controller
                 'address' => $row->mail_from_address === null,
             ]),
             'settings' => LiveUpdate::live(StudioSettingsData::current()),
+            'untaxedSinceSwitch' => LiveUpdate::live($pane === 'general' && $row->taxed_since !== null
+                ? Invoice::query()->own()->where('vat_mode', 'small_business')->whereNull('cancelled_at')
+                    ->whereRaw('coalesce(service_on, issued_at::date) >= ?', [$row->taxed_since->toDateString()])
+                    ->orderBy('id')->get()
+                    ->map(fn (Invoice $invoice) => ['id' => $invoice->public_id, 'number' => $invoice->number])->all()
+                : []),
             'mailReplyMissing' => LiveUpdate::live($pane === 'email' && $row->replyAddress() === null),
             'stripe' => LiveUpdate::live($pane === 'payment' ? PaymentSettingsData::current() : null),
             'stripeStatus' => LiveUpdate::live($pane === 'payment' ? [
@@ -246,7 +254,7 @@ class StudioSettingsController extends Controller
         ]);
 
         $actor = auth('staff')->user();
-        app(UpdateStudioSetting::class)('vat_mode', $validated['vat_mode'], $actor);
+        app(ChangeTaxStatus::class)($validated['vat_mode'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
         $this->setStandardRate($validated['vat_rate'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
         app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
 

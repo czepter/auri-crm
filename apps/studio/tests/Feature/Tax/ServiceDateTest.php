@@ -1,0 +1,87 @@
+<?php
+
+use App\Crm\Models\ClientCase;
+use App\Crm\Models\Shoot;
+use App\Enums\StaffRole;
+use App\Gallery\Models\Gallery;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Models\Invoice;
+use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\InvoiceMergeData;
+use App\Settings\Actions\UpdateStudioSetting;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Models\TaxRate;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Storage;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    Storage::fake('documents');
+    Bus::fake();
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+});
+
+function datedInvoice(ClientCase $project, array $attributes = []): Invoice
+{
+    return app(IssueInvoice::class)->positions($project->primaryContact(), $project, [
+        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 10_000],
+    ], '2026-09-01', $attributes)->fresh(['items', 'installments', 'case', 'contact']);
+}
+
+function withShoot(ClientCase $project, string $date): void
+{
+    Shoot::query()->where('case_id', $project->id)->delete();
+    Shoot::factory()->create(['case_id' => $project->id, 'date' => $date, 'is_primary' => true]);
+}
+
+function withDelivery(ClientCase $project, string $date): void
+{
+    $gallery = Gallery::factory()->create(['case_id' => $project->id, 'shoot_id' => null]);
+    $gallery->versions()->create(['version' => 1, 'assets' => [], 'published_at' => $date]);
+}
+
+it('dates the service by the delivery, then the shoot, then the invoice', function () {
+    $delivered = anotherBookedProject();
+    withShoot($delivered, '2026-07-01');
+    withDelivery($delivered, '2026-08-05 12:00:00');
+    $shot = anotherBookedProject();
+    withShoot($shot, '2026-07-02');
+    $bare = anotherBookedProject();
+    Shoot::query()->where('case_id', $bare->id)->delete();
+
+    expect(datedInvoice($delivered)->service_on->toDateString())->toBe('2026-08-05')
+        ->and(datedInvoice($shot)->service_on->toDateString())->toBe('2026-07-02')
+        ->and(datedInvoice($bare)->service_on->toDateString())->toBe('2026-08-20');
+});
+
+it('lets the studio set the date of service and prints it', function () {
+    $project = anotherBookedProject();
+    withShoot($project, '2026-07-01');
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/rechnungen', [
+        'case_id' => $project->public_id,
+        'service_on' => '2026-08-10',
+        'due_on' => '2026-09-01',
+        'items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 10_000]],
+    ])->assertSessionHasNoErrors();
+
+    $invoice = Invoice::query()->latest('id')->firstOrFail();
+
+    expect($invoice->service_on->toDateString())->toBe('2026-08-10')
+        ->and(app(InvoiceMergeData::class)->forInvoice($invoice)['invoice']['servicePeriod'])->toBe('10.08.2026');
+});
+
+it('takes the rate of the date of service, not of the shoot', function () {
+    TaxRate::create(['category' => TaxCategory::Standard, 'rate' => 1900, 'valid_from' => '1970-01-01']);
+    TaxRate::create(['category' => TaxCategory::Standard, 'rate' => 2100, 'valid_from' => '2026-08-01']);
+    $project = anotherBookedProject();
+    withShoot($project, '2026-07-01');
+    withDelivery($project, '2026-08-05 12:00:00');
+
+    expect(InvoiceFigures::forInvoice(datedInvoice($project))->rates[0]['rate'])->toBe(2100)
+        ->and(InvoiceFigures::forInvoice(datedInvoice($project, ['service_on' => '2026-07-31']))->rates[0]['rate'])->toBe(1900);
+});

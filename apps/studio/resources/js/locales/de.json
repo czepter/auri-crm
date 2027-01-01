@@ -1947,6 +1947,7 @@
     "settleOpenFreeInvoiceNote": "Rechnung {number}: {amount} ohne Zahlungsplan bleibt offen.",
     "invoice": "Rechnung",
     "invoiceDate": "Rechnungsdatum",
+    "serviceOn": "Leistungsdatum",
     "invoiceAmount": "Betrag",
     "pdfUnavailable": "PDF-Anhang nicht verfügbar"
   },
@@ -2185,6 +2186,7 @@
     "vatRateLabel": "Steuersatz",
     "vatRateHint": "Prozent, netto.",
     "vatValidFrom": "Gültig ab",
+    "untaxedSinceSwitch": "§ 19-Rechnungen ab Wechsel",
     "vatNoteLabel": "Rechnungshinweis",
     "vatNoteFieldLabel": "Hinweistext",
     "vatPreviewLabel": "Vorschau · Rechnungshinweis",

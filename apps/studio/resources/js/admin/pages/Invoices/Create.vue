@@ -43,6 +43,7 @@ type QuoteBilling = {
 type DraftPayload = {
   contact?: { name: string; email: string; street: string; postcode: string; city: string }
   issued_on?: string | null
+  service_on?: string | null
   due_on?: string | null
   discount_type?: string | null
   discount_value?: number | null
@@ -80,6 +81,7 @@ const props = defineProps<{
   packages: App.Catalog.Data.PackageData[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatSettings: VatSettings
+  serviceDates?: Record<string, string>
   intro: string
   studioSettings: App.Settings.Data.StudioSettingsData
   missingInvoiceData: string[]
@@ -97,6 +99,11 @@ const contact = ref(props.draft?.contact ?? null)
 const newContact = ref(saved?.contact ?? null)
 const isoDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const issuedOn = ref(saved?.issued_on ?? isoDate(new Date()))
+const serviceOn = ref(saved?.service_on ?? '')
+const shownServiceOn = computed({
+  get: () => serviceOn.value || props.serviceDates?.[project.value?.id ?? ''] || issuedOn.value,
+  set: (date: string) => { serviceOn.value = date },
+})
 const inDays = (days: number, from = issuedOn.value) => {
   const date = new Date(`${from || isoDate(new Date())}T00:00`)
   date.setDate(date.getDate() + days)
@@ -306,6 +313,7 @@ const payload = computed(() => {
     contact: newContact.value ?? undefined,
     case_id: project.value?.id,
     issued_on: issuedOn.value || null,
+    service_on: serviceOn.value || null,
     due_on: dueOn.value || null,
     discount_type: quote.discount_type,
     discount_value: quote.discount_value,
@@ -413,6 +421,9 @@ function saveDraft() {
             <div class="grid gap-2">
               <Field v-slot="{ id }" :label="$t('payments.invoiceDate')" :error="errors.issued_on">
                 <DatePicker :id="id" v-model="issuedOn" required />
+              </Field>
+              <Field v-slot="{ id }" :label="$t('payments.serviceOn')" :error="errors.service_on">
+                <DatePicker :id="id" v-model="shownServiceOn" />
               </Field>
               <template v-if="hasFreeRows || billsLateRate || !draft.rows.length">
                 <Field v-slot="{ id }" :label="$t('payments.dueOn')" :error="errors.due_on">

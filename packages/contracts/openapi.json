@@ -7480,6 +7480,13 @@
                                         ],
                                         "format": "date-time"
                                     },
+                                    "service_on": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "date-time"
+                                    },
                                     "due_on": {
                                         "type": [
                                             "string",

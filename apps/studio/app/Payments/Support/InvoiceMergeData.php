@@ -164,7 +164,7 @@ class InvoiceMergeData implements MergeDataProvider
         return [
             'number' => $invoice->number,
             'date' => $invoice->issued_at->format('d.m.Y'),
-            'servicePeriod' => $receivedOn?->format('d.m.Y') ?? $servicePeriod,
+            'servicePeriod' => $receivedOn?->format('d.m.Y') ?? $invoice->service_on?->format('d.m.Y') ?? $servicePeriod,
             'description' => $this->description($invoice),
             'net' => DocumentMergeData::money($figures->net),
             'vatRate' => $figures->ratePercentage(),

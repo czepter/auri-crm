@@ -110,6 +110,7 @@ class InvoiceController extends Controller
             $validated['due_on'] ?? null,
             [
                 'issued_on' => $validated['issued_on'] ?? null,
+                'service_on' => $validated['service_on'] ?? null,
                 'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
                 'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
                 'discount_type' => $validated['discount_type'] ?? null,

@@ -67,6 +67,7 @@ use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\QuoteDeviation;
 use App\Payments\Support\QuoteLines;
+use App\Payments\Support\ServiceDate;
 use App\Payments\Support\StoredPdf;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Enums\QuoteStatus;
@@ -234,6 +235,9 @@ class InvoiceController extends Controller
             'project' => $project === null ? null : CaseSuggestionData::fromModel($project),
             'packages' => PackageData::collect(Package::active()->with('items')->orderBy('name')->get()),
             'catalogItems' => CatalogItemData::collect(CatalogItem::query()->orderBy('title')->get()),
+            'serviceDates' => $billable->pluck('id')->when($project, fn ($ids) => $ids->push($project->public_id))
+                ->mapWithKeys(fn (string $id) => [$id => ServiceDate::known(ClientCase::query()->where('public_id', $id)->first())?->toDateString()])
+                ->filter(),
             'vatSettings' => [
                 'mode' => StudioSettings::current()->vat_mode,
                 'rate' => TaxContext::for(now())->rate(TaxCategory::Standard),
@@ -428,6 +432,7 @@ class InvoiceController extends Controller
             $validated['due_on'] ?? null,
             [
                 'issued_on' => $validated['issued_on'] ?? null,
+                'service_on' => $validated['service_on'] ?? null,
                 'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
                 'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
                 'discount_type' => $validated['discount_type'] ?? null,
@@ -495,6 +500,7 @@ class InvoiceController extends Controller
             'contact.city' => ['nullable', 'string', 'max:255'],
             'case_id' => ['nullable', 'string'],
             'issued_on' => ['nullable', 'date', 'before_or_equal:today'],
+            'service_on' => ['nullable', 'date'],
             'due_on' => ['nullable', 'date'],
             'intro' => ['nullable', 'string', 'max:20000'],
             'outro' => ['nullable', 'string', 'max:20000'],
@@ -563,7 +569,11 @@ class InvoiceController extends Controller
                     $item,
                     isset($item['quote_item_id']) ? $lines->get($item['quote_item_id']) : null,
                     isset($item['time_quote_id']) ? $times->get($item['time_quote_id']) : null,
-                    IssueInvoice::issuedAt($validated['issued_on'] ?? null),
+                    ServiceDate::for(
+                        isset($validated['case_id']) ? ClientCase::query()->where('public_id', $validated['case_id'])->first() : null,
+                        $validated['service_on'] ?? null,
+                        IssueInvoice::issuedAt($validated['issued_on'] ?? null),
+                    ),
                 ),
                 'installment' => isset($item['installment_id']) ? $rows[$item['installment_id']] : null,
                 'quote_item_id' => isset($item['quote_item_id']) ? $lines[$item['quote_item_id']]?->id : null,
@@ -606,6 +616,14 @@ class InvoiceController extends Controller
             'discount_value' => $validated['discount_value'] ?? null,
         ]);
         $invoice->case_id = $project?->id;
+        $invoice->service_on = ServiceDate::for($project, $validated['service_on'] ?? null, $issuedAt);
+
+        if (StudioSettings::current()->taxed_since !== null) {
+            $context = TaxContext::for($issuedAt, $invoice->service_on);
+            $invoice->vat_mode = $context->taxed ? 'standard' : 'small_business';
+            $invoice->vat_rate = $context->rate(TaxCategory::Standard);
+            $invoice->vat_note = $context->taxed ? null : StudioSettings::current()->vat_note;
+        }
 
         $items = collect($this->positions($validated, strict: false))->map(function (array $position) {
             $item = new InvoiceItem(collect($position)->except('installment')->all());

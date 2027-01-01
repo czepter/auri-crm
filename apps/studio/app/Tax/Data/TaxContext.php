@@ -16,13 +16,16 @@ final readonly class TaxContext
         public int $reduced,
     ) {}
 
-    /** The rate follows the date of the service; without a shoot, the date of issue. */
+    /** Rate and status follow the date of the service; without one, the date of issue. */
     public static function for(CarbonInterface $issuedOn, ?CarbonInterface $serviceOn = null): self
     {
         $date = $serviceOn ?? $issuedOn;
+        $settings = StudioSettings::current();
 
         return new self(
-            StudioSettings::current()->vat_mode !== 'small_business',
+            $settings->taxed_since === null
+                ? $settings->vat_mode !== 'small_business'
+                : $date->toDateString() >= $settings->taxed_since->toDateString(),
             TaxRates::at(TaxCategory::Standard, $date),
             TaxRates::at(TaxCategory::Reduced, $date),
         );
