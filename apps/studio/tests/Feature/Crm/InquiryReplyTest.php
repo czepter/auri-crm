@@ -2711,7 +2711,7 @@ it('B-1: blocks InboxController attach/close/file (Studio, API, MCP) and IngestI
     $secret = 'b1-inbound-secret';
     StudioSettings::query()->first()->forceFill(['inbound_secret' => $secret])->save();
     StudioSettings::forgetCurrent();
-    config()->set('services.inbound.domain', 'inbound.localhost');
+    config()->set('mail.inbound.domain', 'inbound.localhost');
 
     $replyTo = InboundAddress::forThread($unsentThread, $secret);
     $ingested = app(IngestInboundMessage::class)([

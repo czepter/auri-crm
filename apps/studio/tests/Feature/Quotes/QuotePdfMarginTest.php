@@ -4,6 +4,9 @@ use App\Quotes\Actions\RenderQuotePdf;
 use App\Quotes\Enums\QuoteLayout;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
 
 it('keeps payment plan and closing words inside the padded sheet', function (QuoteLayout $layout) {
     $quote = Quote::factory()->create(['outro' => '<p>Bis bald</p>']);
