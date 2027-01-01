@@ -361,7 +361,7 @@ final class InvoiceTools
                 'title' => $issue ? $schema->string()->max(255)->required() : $schema->string()->max(255)->nullable(),
                 'description' => $schema->string()->max(2000)->nullable(),
                 'quantity' => $schema->integer()->min(1)->nullable(),
-                'unit_price' => $schema->integer()->min(0)->nullable()->description('Net cents'),
+                'unit_price' => $schema->integer()->min(0)->nullable()->description("Cents in the studio's price unit (pricesIncludeVat in get_studio_settings); a position with quote_item_id takes its quote's unit"),
                 'discount_type' => $schema->string()->enum(['percentage', 'amount'])->nullable(),
                 'discount_value' => $schema->integer()->min(1)->nullable(),
                 'tax_category' => $schema->string()->enum(['standard', 'reduced', 'zero'])->description('VAT category; the percentage follows from the date. Defaults to standard. Not allowed beside installment_id.'),

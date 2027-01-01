@@ -72,7 +72,7 @@ function submit() {
 
           <div class="mt-8 first-of-type:mt-6">
             <div class="mb-2 text-small  font-semibold text-faint">{{ $t('packages.items') }}</div>
-            <PackageItemsEditor v-model="form.items" :catalog-items="catalogItems" :errors="form.errors" />
+            <PackageItemsEditor v-model="form.items" :prices-include-vat="pricesIncludeVat" :catalog-items="catalogItems" :errors="form.errors" />
           </div>
 
           <div class="mt-6 flex items-center gap-4">

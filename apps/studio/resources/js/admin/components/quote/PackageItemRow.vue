@@ -13,7 +13,9 @@ import DragHandle from '@/admin/components/quote/DragHandle.vue'
 import QuoteCard from '@/admin/components/quote/QuoteCard.vue'
 import TaxCategorySelect from '@/admin/components/quote/TaxCategorySelect.vue'
 
-const props = defineProps<{ packageId?: string; row: PackageItemRow; error?: string; unitPriceError?: string }>()
+const props = withDefaults(defineProps<{ packageId?: string; row: PackageItemRow; error?: string; unitPriceError?: string; pricesIncludeVat?: boolean }>(), {
+  pricesIncludeVat: undefined,
+})
 const { t } = useI18n()
 const priceError = computed(() => (isInvalidEuro(props.row.unitPrice) ? t('common.invalid.amount') : props.unitPriceError))
 
@@ -76,7 +78,7 @@ function upload(event: Event) {
           <Input v-model.number="row.quantity" class="tabular-nums" type="number" min="1" @blur="emit('change')" />
         </div>
         <div class="flex min-w-0 flex-col gap-2">
-          <Label>{{ $t('packages.itemPrice') }}</Label>
+          <Label>{{ $t(pricesIncludeVat === undefined ? 'packages.itemPrice' : pricesIncludeVat ? 'packages.itemPriceGross' : 'packages.itemPriceNet') }}</Label>
           <InputGroup>
             <InputGroupInput
               v-model="row.unitPrice"

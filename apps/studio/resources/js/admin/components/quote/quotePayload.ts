@@ -65,6 +65,8 @@ export type QuoteDraft = {
   timeTitle: string | null
   timeDescription: string | null
   timeSortOrder: number
+  /** The unit the prices are typed in; absent on a paper import. */
+  pricesIncludeVat?: boolean
 }
 
 export type QuotePayloadOptions = {
@@ -137,6 +139,7 @@ export function buildQuotePayload(draft: QuoteDraft, options: QuotePayloadOption
 
   return {
     pricing_mode: draft.pricingMode,
+    prices_include_vat: draft.pricesIncludeVat,
     valid_until: draft.validUntil || null,
     recipient_contact: draft.recipientContact,
     recipient_street: draft.recipientStreet,

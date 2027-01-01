@@ -17,6 +17,15 @@ final class PriceMode
         return $toIncluded ? $price + $calculator->vatFromNet($price, $rate) : $price - $calculator->vatFromGross($price, $rate);
     }
 
+    /** @return array{netPrice: ?int, endPrice: ?int} a shelf price for a document in either unit */
+    public static function both(?int $price, TaxCategory $category): array
+    {
+        $included = StudioSettings::current()->prices_include_vat;
+        $other = $price === null ? null : self::converted($price, $category, ! $included);
+
+        return $included ? ['netPrice' => $other, 'endPrice' => $price] : ['netPrice' => $price, 'endPrice' => $other];
+    }
+
     /** What the client pays for a shelf price. */
     public static function endPrice(int $price, TaxCategory $category): int
     {

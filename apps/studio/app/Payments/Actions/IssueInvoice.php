@@ -170,6 +170,9 @@ class IssueInvoice
             throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
         }
 
+        $linePriceMode = self::linePriceMode($positions, $attributes['prices_include_vat'] ?? null);
+        unset($attributes['prices_include_vat']);
+
         $attributes['service_on'] = app(ServiceDate::class)->for($project, $attributes['service_on'] ?? null)
             ?? throw ValidationException::withMessages(['service_on' => __('payments.serviceDateMissing')]);
 
@@ -244,6 +247,7 @@ class IssueInvoice
             },
             $free->isEmpty() ? ($picked->first()['installment'] ?? null)?->assignedQuote() : null,
             $dispatchRender,
+            $linePriceMode,
         );
     }
 
@@ -439,8 +443,34 @@ class IssueInvoice
             : CarbonImmutable::parse($issuedOn)->addDays(StudioSettings::current()->payment_term_days)->toDateString();
     }
 
+    /**
+     * The unit the typed prices are in: that of the quote whose lines are
+     * billed, else what the form was written in, else the studio's (null).
+     *
+     * @param  Collection<int, array<string, mixed>>  $positions
+     */
+    public static function linePriceMode(Collection $positions, ?bool $written): ?bool
+    {
+        $modes = Quote::query()
+            ->whereKey($positions->pluck('time_quote_id')->filter()->all())
+            ->orWhereHas('items', fn ($items) => $items->whereKey($positions->pluck('quote_item_id')->filter()->all()))
+            ->pluck('prices_include_vat')
+            ->map(fn ($mode) => (bool) $mode)
+            ->unique();
+
+        if ($modes->count() > 1 || ($modes->isNotEmpty() && $written !== null && $modes->first() !== $written)) {
+            throw ValidationException::withMessages(['prices_include_vat' => __('payments.priceModesMixed')]);
+        }
+
+        if ($modes->isEmpty() && $written !== null && $written !== StudioSettings::current()->prices_include_vat) {
+            throw ValidationException::withMessages(['prices_include_vat' => __('payments.priceModeChanged')]);
+        }
+
+        return $modes->first() ?? $written;
+    }
+
     /** @param  array<string, mixed>  $attributes */
-    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard, ?Quote $quote = null, bool $dispatchRender = true): Invoice
+    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard, ?Quote $quote = null, bool $dispatchRender = true, ?bool $linePriceMode = null): Invoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
@@ -457,7 +487,7 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $quote) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $quote, $linePriceMode) {
             $extra = $guard();
             // A switch of the tax status waits for this invoice, or this invoice for it.
             $settings = StudioSettings::query()->sharedLock()->firstOrFail();
@@ -483,7 +513,7 @@ class IssueInvoice
                 ...$attributes,
                 ...$extra,
                 // Lines copied from a quote keep the unit they were written in.
-                'prices_include_vat' => $quote?->prices_include_vat ?? $settings->prices_include_vat,
+                'prices_include_vat' => $linePriceMode ?? $quote?->prices_include_vat ?? $settings->prices_include_vat,
                 'vat_mode' => $vatMode,
                 'vat_rate' => $vatRate,
                 'vat_note' => $vatNote,

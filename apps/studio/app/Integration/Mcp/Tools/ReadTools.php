@@ -166,7 +166,7 @@ final class ReadTools
             new ToolDefinition(
                 name: 'propose_packages_from_website',
                 title: 'Propose packages from a website',
-                description: 'Reads a public web page of the studio and returns the packages it finds as proposals; nothing is stored. `unit_price` is net cents, `price` is the gross price as printed on the page. Have the user confirm each proposal, then pass it to create_package.',
+                description: 'Reads a public web page of the studio and returns the packages it finds as proposals; nothing is stored. `unit_price` is cents in the studio\'s price unit (pricesIncludeVat in get_studio_settings), `price` is the gross price as printed on the page. Have the user confirm each proposal, then pass it to create_package.',
                 method: 'POST',
                 path: '/packages/import-preview',
                 schema: fn (JsonSchema $schema) => [

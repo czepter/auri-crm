@@ -1,5 +1,7 @@
 <?php
 
+use App\Catalog\Data\CatalogItemData;
+use App\Catalog\Data\PackageData;
 use App\Catalog\Models\CatalogItem;
 use App\Catalog\Models\Package;
 use App\Documents\Support\DocumentMergeData;
@@ -22,6 +24,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
@@ -180,4 +183,91 @@ it('switches the price mode in the studio and lists the prices no net figure rep
     $this->get('/einstellungen/allgemein')->assertInertia(fn ($page) => $page
         ->where('settings.pricesIncludeVat', true)
         ->where('inexactNetPrices', [['title' => 'Album', 'price' => 9_999]]));
+});
+
+/** An accepted quote of one 119000-cent end price, written net, billed after the studio turned to end prices. */
+function netLineUnderGrossStudio(): array
+{
+    $project = bookedContactProject();
+    $quote = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft]);
+    $quote->items()->create(['title' => 'Paket', 'quantity' => 1, 'unit_price' => 100_000]);
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+    grossStudio();
+
+    return [$project, $quote->items()->firstOrFail()];
+}
+
+function billing(mixed $project, array $items, array $more = []): array
+{
+    return ['case_id' => $project->public_id, 'issued_on' => '2026-08-20', 'service_on' => '2026-08-20', 'due_on' => '2026-09-30', 'items' => $items, ...$more];
+}
+
+it('bills a quote line in the price mode of its quote', function () {
+    [$project, $item] = netLineUnderGrossStudio();
+
+    $this->actingAs($this->staff)->post('/rechnungen', billing($project, [
+        ['title' => 'Paket', 'quantity' => 1, 'unit_price' => $item->unit_price, 'quote_item_id' => $item->public_id],
+    ]))->assertSessionHasNoErrors();
+
+    $invoice = Invoice::query()->latest('id')->firstOrFail();
+
+    expect($invoice->prices_include_vat)->toBeFalse()->and($invoice->amount())->toBe(119_000);
+});
+
+it('refuses positions that mix price modes', function () {
+    [$project, $item] = netLineUnderGrossStudio();
+
+    $this->actingAs($this->staff)->post('/rechnungen', billing($project, [
+        ['title' => 'Paket', 'quantity' => 1, 'unit_price' => $item->unit_price, 'quote_item_id' => $item->public_id],
+        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 11_900],
+    ], ['prices_include_vat' => true]))->assertSessionHasErrors('prices_include_vat');
+
+    expect(Invoice::query()->count())->toBe(0);
+});
+
+it('converts the hourly rate of a package with its positions', function () {
+    $package = Package::factory()->create(['hourly_rate' => 10_000]);
+
+    grossStudio();
+
+    expect($package->fresh()->hourly_rate)->toBe(11_900);
+});
+
+it('calculates a saved draft in the price mode of its quote', function () {
+    $quote = priceQuote([[1, 8_403]]);
+    grossStudio();
+
+    $this->actingAs($this->staff)->postJson('/angebote/berechnen', [
+        'quote_id' => $quote->public_id, 'items' => [['title' => 'A', 'quantity' => 1, 'unit_price' => 8_403]],
+    ])->assertOk()->assertJsonPath('figures.gross', 10_000);
+});
+
+it('hands the editors catalog and package prices in both units', function () {
+    $catalog = CatalogItem::factory()->create(['unit_price' => 10_000]);
+    $package = Package::factory()->create();
+    $package->items()->create(['title' => 'Buch', 'quantity' => 1, 'tax_category' => 'reduced', 'unit_price' => 10_000]);
+
+    expect(CatalogItemData::fromModel($catalog))->netPrice->toBe(10_000)->endPrice->toBe(11_900)
+        ->and(PackageData::fromModel($package->fresh())->items[0])->netPrice->toBe(10_000)->endPrice->toBe(10_700);
+
+    grossStudio();
+
+    expect(CatalogItemData::fromModel($catalog->fresh()))->netPrice->toBe(10_000)->endPrice->toBe(11_900);
+});
+
+it('tells the invoice form the price mode of each quote line', function () {
+    netLineUnderGrossStudio();
+
+    $this->actingAs($this->staff)->get('/rechnungen/neu')
+        ->assertInertia(fn (Assert $page) => $page->where('quoteLines.'.Quote::query()->firstOrFail()->case->public_id.'.0.pricesIncludeVat', false));
+});
+
+it('previews a quote line in the price mode of its quote', function () {
+    [$project, $item] = netLineUnderGrossStudio();
+
+    $this->actingAs($this->staff)->post('/rechnungen/vorschau', billing($project, [
+        ['title' => 'Paket', 'quantity' => 1, 'unit_price' => $item->unit_price, 'quote_item_id' => $item->public_id],
+    ]))->assertOk()->assertSee('1.190,00', false);
 });

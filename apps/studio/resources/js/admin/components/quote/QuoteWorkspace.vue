@@ -82,6 +82,7 @@ function draftOf(quote: App.Quotes.Data.QuoteData): QuoteDraft {
       outcome: item.outcome ?? '',
       hasImage: item.hasImage,
     })),
+    pricesIncludeVat: quote.pricesIncludeVat,
     slider: {
       hourlyRate: centsToEuros(quote.hourlyRate),
       minHours: quote.minHours,

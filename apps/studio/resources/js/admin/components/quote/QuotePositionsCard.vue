@@ -44,7 +44,7 @@ const rate = computed(() => validCents(draft.value.slider.hourlyRate))
 const hours = computed(() => draft.value.slider.hours ?? draft.value.slider.minHours ?? 0)
 
 const calculation = useQuoteCalculation(
-  () => ({ ...calculationPayload(draft.value), paper_rate: props.importRates ? props.vatSettings.rate : undefined, service_on: props.serviceOn || undefined }),
+  () => ({ ...calculationPayload(draft.value), quote_id: props.quoteId || undefined, paper_rate: props.importRates ? props.vatSettings.rate : undefined, service_on: props.serviceOn || undefined }),
   props.initialCalculation,
 )
 const figures = computed(() => calculation.value?.figures)
@@ -207,6 +207,7 @@ function endDrag() {
         :row="entry.row"
         :amount="figures?.lines[entry.index] ?? 0"
         :vat-mode="vat.mode"
+        :prices-include-vat="draft.pricesIncludeVat"
         :invoice="invoice"
         :import-rates="importRates"
         :unit-price-error="errors?.[`items.${entry.index}.unit_price`]"
@@ -225,7 +226,7 @@ function endDrag() {
 
     <div class="flex items-baseline gap-2 pl-1">
       <div class="flex-1">
-        <QuoteInsertRow :packages="packages" :catalog-items="catalogItems" @insert="insert" />
+        <QuoteInsertRow :packages="packages" :catalog-items="catalogItems" :prices-include-vat="draft.pricesIncludeVat" @insert="insert" />
       </div>
     </div>
 

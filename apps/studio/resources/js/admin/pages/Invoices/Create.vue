@@ -50,6 +50,7 @@ type DraftPayload = {
   discount_type?: string | null
   discount_value?: number | null
   items?: InvoiceItemPayload[]
+  prices_include_vat?: boolean
   intro?: string | null
   outro?: string | null
 }
@@ -64,6 +65,7 @@ type QuoteLine = {
   discountType?: string | null
   discountValue?: number | null
   vatRate: number | null
+  pricesIncludeVat?: boolean
   taxCategory: TaxCategory
 }
 
@@ -146,6 +148,7 @@ const draft = ref<QuoteDraft>({
   timeTitle: null,
   timeDescription: null,
   timeSortOrder: 0,
+  pricesIncludeVat: saved?.prices_include_vat ?? props.studioSettings.pricesIncludeVat,
 })
 
 // IssueInvoice refuses a project without a usable primary contact (AURIC-357).
@@ -243,7 +246,24 @@ const doubleBillingWarnings = computed(() => {
   })
 })
 
+// A quote's lines bring their unit along; typed prices keep the one they were typed in.
+function priceMode(included: boolean) {
+  if (draft.value.pricesIncludeVat === included || draft.value.rows.some((row) => !row.installmentId)) return
+
+  draft.value.pricesIncludeVat = included
+  draft.value.rows = draft.value.rows.map((row) => {
+    const rate = projectRates.value.find((candidate) => candidate.id === row.installmentId)
+
+    return rate ? { ...row, unitPrice: centsToEuros(included ? rate.amount : rate.net) } : row
+  })
+}
+
+watch(() => draft.value.rows.length, (count) => {
+  if (count === 0) draft.value.pricesIncludeVat = props.studioSettings.pricesIncludeVat
+})
+
 function takeLines(lines: QuoteLine[]) {
+  if (lines[0]?.pricesIncludeVat !== undefined) priceMode(lines[0].pricesIncludeVat)
   draft.value.rows = [...draft.value.rows, ...lines.map((line) => ({
     title: line.title,
     description: line.description ?? '',
@@ -266,7 +286,7 @@ function pick(rate: Rate) {
     title: rate.label,
     description: '',
     quantity: 1,
-    unitPrice: centsToEuros(rate.net),
+    unitPrice: centsToEuros(draft.value.pricesIncludeVat ? rate.amount : rate.net),
     discount: '',
     taxCategory: 'standard',
     selectable: false,
@@ -284,6 +304,7 @@ const payload = computed(() => {
     contact_id: contact.value?.id,
     contact: newContact.value ?? undefined,
     case_id: project.value?.id,
+    prices_include_vat: quote.prices_include_vat,
     issued_on: issuedOn.value || null,
     service_on: serviceOn.value || null,
     due_on: dueOn.value || null,

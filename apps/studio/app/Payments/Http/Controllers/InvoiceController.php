@@ -439,6 +439,7 @@ class InvoiceController extends Controller
                 'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
                 'discount_type' => $validated['discount_type'] ?? null,
                 'discount_value' => $validated['discount_value'] ?? null,
+                'prices_include_vat' => isset($validated['prices_include_vat']) ? (bool) $validated['prices_include_vat'] : null,
             ],
             $request->user('staff'),
         );
@@ -501,7 +502,7 @@ class InvoiceController extends Controller
             'contact.postcode' => ['nullable', 'string', 'max:20'],
             'contact.city' => ['nullable', 'string', 'max:255'],
             'case_id' => ['nullable', 'string'],
-            'prices_include_vat' => ['sometimes', 'boolean', StudioSettings::priceModeRule()],
+            'prices_include_vat' => ['sometimes', 'boolean'],
             'issued_on' => ['nullable', 'date', 'before_or_equal:today'],
             'service_on' => ['nullable', 'date'],
             'due_on' => ['nullable', 'date'],
@@ -618,6 +619,9 @@ class InvoiceController extends Controller
             'discount_value' => $validated['discount_value'] ?? null,
         ]);
         $invoice->case_id = $project?->id;
+        $positions = collect($this->positions($validated, strict: false));
+        $invoice->prices_include_vat = IssueInvoice::linePriceMode($positions, null)
+            ?? (bool) ($validated['prices_include_vat'] ?? StudioSettings::current()->prices_include_vat);
         $invoice->service_on = app(ServiceDate::class)->for($project, $validated['service_on'] ?? null);
 
         if (StudioSettings::current()->taxed_since !== null) {
@@ -627,7 +631,7 @@ class InvoiceController extends Controller
             $invoice->vat_note = $context->taxed ? null : StudioSettings::current()->vat_note;
         }
 
-        $items = collect($this->positions($validated, strict: false))->map(function (array $position) {
+        $items = $positions->map(function (array $position) {
             $item = new InvoiceItem(collect($position)->except('installment')->all());
             $item->payment_installment_id = $position['installment']?->id;
 

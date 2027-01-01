@@ -47,7 +47,7 @@ export function catalogItemRow(item: App.Catalog.Data.CatalogItemData): PackageI
     description: item.description ?? '',
     quantity: 1,
     unitPrice: centsToEuros(item.unitPrice),
-    taxCategory: 'standard',
+    taxCategory: item.taxCategory as TaxCategory,
     selectable: false,
     selected: false,
     hasImage: false,

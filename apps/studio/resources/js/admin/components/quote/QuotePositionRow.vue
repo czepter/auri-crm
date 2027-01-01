@@ -19,18 +19,25 @@ import VatRateSelect from '@/admin/components/quote/VatRateSelect.vue'
 import TaxCategorySelect from '@/admin/components/quote/TaxCategorySelect.vue'
 import DragHandle from './DragHandle.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   mode: PricingMode
   quoteId: string
   canManageCatalog: boolean
   row: QuoteRow
   amount: number
   vatMode: string
+  pricesIncludeVat?: boolean
   invoice?: boolean
   importRates?: boolean
   unitPriceError?: string
   discountError?: string
-}>()
+}>(), {
+  invoice: false,
+  importRates: false,
+  pricesIncludeVat: undefined,
+  unitPriceError: undefined,
+  discountError: undefined,
+})
 
 const { t } = useI18n()
 const priceError = computed(() => (isInvalidEuro(props.row.unitPrice) ? t('common.invalid.amount') : props.unitPriceError))
@@ -136,7 +143,7 @@ function saveAsPackage() {
           <Input v-model.number="row.quantity" class="tabular-nums" type="number" min="1" :disabled="!!row.installmentId" @blur="emit('change')" />
         </div>
         <div class="flex min-w-0 flex-col gap-2">
-          <Label>{{ $t('quotes.itemPrice') }}</Label>
+          <Label>{{ $t(pricesIncludeVat === undefined ? 'quotes.itemPrice' : pricesIncludeVat ? 'quotes.itemPriceGross' : 'quotes.itemPriceNet') }}</Label>
           <InputGroup>
             <InputGroupInput
               v-model="row.unitPrice"

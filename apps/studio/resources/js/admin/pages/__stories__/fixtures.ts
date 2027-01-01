@@ -378,8 +378,8 @@ export const catalogPackages: App.Catalog.Data.PackageData[] = [
         isActive: true,
         itemCount: 2,
         items: [
-            { id: 'pi-1', title: 'Hochzeitsreportage Ganztag', description: 'bis 14 Std. am Hochzeitstag', quantity: 1, unitPrice: 300000, vatRate: null, taxCategory: 'standard', selectable: false, selected: true, outcome: null, hasImage: false },
-            { id: 'pi-2', title: 'Online-Galerie', description: null, quantity: 1, unitPrice: 0, vatRate: null, taxCategory: 'standard', selectable: false, selected: true, outcome: null, hasImage: false },
+            { id: 'pi-1', title: 'Hochzeitsreportage Ganztag', description: 'bis 14 Std. am Hochzeitstag', quantity: 1, unitPrice: 300000, vatRate: null, taxCategory: 'standard', netPrice: null, endPrice: null, selectable: false, selected: true, outcome: null, hasImage: false },
+            { id: 'pi-2', title: 'Online-Galerie', description: null, quantity: 1, unitPrice: 0, vatRate: null, taxCategory: 'standard', netPrice: null, endPrice: null, selectable: false, selected: true, outcome: null, hasImage: false },
         ],
         portalOffered: false,
         portalPriceMode: 'exact',
@@ -399,9 +399,9 @@ export const contacts: QuoteContact[] = [
 ]
 
 export const catalogItems: App.Catalog.Data.CatalogItemData[] = [
-    { id: 'ci-1', title: 'Zweitfotografin', description: 'ganztägig', unitPrice: 66000, taxCategory: 'standard' },
-    { id: 'ci-2', title: 'Fotobuch 30×30', description: '40 Seiten, Leinen', unitPrice: 48000, taxCategory: 'standard' },
-    { id: 'ci-3', title: 'Anreise über 50 km', description: null, unitPrice: 4500, taxCategory: 'standard' },
+    { id: 'ci-1', title: 'Zweitfotografin', description: 'ganztägig', unitPrice: 66000, taxCategory: 'standard', netPrice: null, endPrice: null },
+    { id: 'ci-2', title: 'Fotobuch 30×30', description: '40 Seiten, Leinen', unitPrice: 48000, taxCategory: 'standard', netPrice: null, endPrice: null },
+    { id: 'ci-3', title: 'Anreise über 50 km', description: null, unitPrice: 4500, taxCategory: 'standard', netPrice: null, endPrice: null },
 ]
 
 /** Der Nachrichtenreiter: ein Thread, auf den die Kundin zuletzt geschrieben hat. */

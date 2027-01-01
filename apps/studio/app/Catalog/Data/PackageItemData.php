@@ -3,6 +3,7 @@
 namespace App\Catalog\Data;
 
 use App\Catalog\Models\PackageItem;
+use App\Tax\Support\PriceMode;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -23,10 +24,14 @@ class PackageItemData extends Data
         public bool $selected = false,
         public ?string $outcome = null,
         public bool $hasImage = false,
+        public ?int $netPrice = null,
+        public ?int $endPrice = null,
     ) {}
 
     public static function fromModel(PackageItem $item): self
     {
+        $prices = PriceMode::both($item->unit_price, $item->taxCategory());
+
         return new self(
             id: $item->public_id,
             title: $item->title,
@@ -42,6 +47,8 @@ class PackageItemData extends Data
             // Formular schickt die id zurueck, und der Controller schlaegt
             // den Pfad an der eigenen Zeile nach.
             hasImage: $item->image_path !== null,
+            netPrice: $prices['netPrice'],
+            endPrice: $prices['endPrice'],
         );
     }
 }

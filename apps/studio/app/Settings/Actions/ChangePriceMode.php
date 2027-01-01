@@ -3,6 +3,7 @@
 namespace App\Settings\Actions;
 
 use App\Catalog\Models\CatalogItem;
+use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
 use App\Models\StudioSettings;
 use App\Models\User;
@@ -36,6 +37,10 @@ class ChangePriceMode
                     ])
                 );
             }
+
+            Package::query()->whereNotNull('hourly_rate')->lockForUpdate()->get()->each(
+                fn (Package $package) => $package->update(['hourly_rate' => PriceMode::converted((int) $package->hourly_rate, TaxCategory::Standard, $included)])
+            );
 
             ($this->update)('prices_include_vat', $included, $actor);
         });

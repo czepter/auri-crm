@@ -85,7 +85,6 @@ defineExpose({ form, submit })
             id="v-satz"
             class="max-w-[160px]"
             :label="$t('settings.vatRateLabel')"
-            :hint="$t('settings.vatRateHint')"
             :error="form.errors.vat_rate"
           >
             <InputGroup>

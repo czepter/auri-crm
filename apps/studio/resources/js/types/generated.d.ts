@@ -24,6 +24,8 @@ title: string,
 description: string | null,
 unitPrice: number | null,
 taxCategory: string,
+netPrice: number | null,
+endPrice: number | null,
 };
 export type PackageData = {
 id: string,
@@ -57,6 +59,8 @@ selectable: boolean,
 selected: boolean,
 outcome: string | null,
 hasImage: boolean,
+netPrice: number | null,
+endPrice: number | null,
 };
 export type PortalServiceData = {
 id: string,

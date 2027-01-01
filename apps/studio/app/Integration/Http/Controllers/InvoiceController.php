@@ -115,6 +115,7 @@ class InvoiceController extends Controller
                 'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
                 'discount_type' => $validated['discount_type'] ?? null,
                 'discount_value' => $validated['discount_value'] ?? null,
+                'prices_include_vat' => isset($validated['prices_include_vat']) ? (bool) $validated['prices_include_vat'] : null,
             ],
             $request->user('api') instanceof User ? $request->user('api') : null,
         );

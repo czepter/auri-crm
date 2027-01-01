@@ -154,6 +154,7 @@ final class QuoteLines
                 'taxCategory' => $item->taxCategory()->value,
             ];
 
+        $line['pricesIncludeVat'] = (bool) $quote->prices_include_vat;
         $discount = $line['quantity'] * $line['unitPrice'] - $share;
 
         if ($discount <= 0) {
