@@ -11,9 +11,11 @@ use App\Notifications\Enums\NotificationMode;
 use App\Notifications\Jobs\SendMailNotification;
 use App\Notifications\Support\NotificationPreferences;
 use App\Settings\Rules\ValidFormat;
+use App\Staff\Actions\RevokeAccess;
 use App\Staff\Models\Passkey;
 use App\Staff\Notifications\StaffEmailChangeConfirmation;
 use App\Staff\Support\DeviceLabel;
+use App\Staff\Support\LoginThrottle;
 use App\Staff\Support\StudioEvents;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
@@ -21,7 +23,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -165,7 +166,7 @@ class ProfileController extends Controller
         return redirect('/profil');
     }
 
-    public function updatePassword(Request $request): RedirectResponse
+    public function updatePassword(Request $request, RevokeAccess $revoke): RedirectResponse
     {
         $user = $request->user('staff');
 
@@ -174,20 +175,9 @@ class ProfileController extends Controller
             'password' => ['required', 'confirmed', Password::defaults()],
         ]);
 
-        $user->forceFill([
-            'password' => $data['password'],
-            'remember_token' => Str::random(60),
-        ])->save();
-        $user->tokens()->delete();
-
-        $otherSessionIds = $this->sessionRows($user)
-            ->pluck('id')
-            ->reject($request->session()->getId())
-            ->all();
-
-        if ($otherSessionIds !== []) {
-            DB::table(config('session.table'))->whereIn('id', $otherSessionIds)->delete();
-        }
+        $user->forceFill(['password' => $data['password']])->save();
+        $revoke($user, $request->session()->getId());
+        LoginThrottle::trustDevice($user);
 
         AuditLogger::record('staff.profile.password_changed', $user);
 
@@ -213,7 +203,7 @@ class ProfileController extends Controller
         $user = $request->user('staff');
 
         $ids = $request->validate(['ids' => ['array'], 'ids.*' => ['string']])['ids'] ?? [$id];
-        $owned = $this->sessionRows($user)->pluck('id');
+        $owned = RevokeAccess::staffSessions($user)->pluck('id');
 
         abort_if(in_array($request->session()->getId(), $ids, true), 404);
         abort_unless(collect($ids)->every(fn (string $own) => $owned->contains($own)), 404);
@@ -229,7 +219,7 @@ class ProfileController extends Controller
 
         $request->validate(['current_password' => ['required', 'current_password:staff']]);
 
-        $this->revokeSessions($user, $this->sessionRows($user)
+        $this->revokeSessions($user, RevokeAccess::staffSessions($user)
             ->pluck('id')
             ->reject($request->session()->getId())
             ->all());
@@ -265,7 +255,7 @@ class ProfileController extends Controller
      */
     private function sessionGroups(User $user, string $currentId): array
     {
-        $rows = $this->sessionRows($user)->map(fn (object $row) => [
+        $rows = RevokeAccess::staffSessions($user)->map(fn (object $row) => [
             'id' => $row->id,
             'device' => DeviceLabel::fromUserAgent($row->user_agent),
             'ip' => $row->ip_address,
@@ -281,23 +271,6 @@ class ProfileController extends Controller
             ]))
             ->values()
             ->all();
-    }
-
-    /**
-     * Portal and gallery sessions share this table and their user_id is a
-     * contact id, which can equal a staff id — the staff login key in the
-     * payload is what tells them apart.
-     */
-    private function sessionRows(User $user): Collection
-    {
-        $guardKey = Auth::guard('staff')->getName();
-
-        return DB::table(config('session.table'))
-            ->where('user_id', $user->id)
-            ->orderByDesc('last_activity')
-            ->get()
-            ->filter(fn (object $row) => str_contains((string) base64_decode($row->payload), $guardKey))
-            ->values();
     }
 
     /**

@@ -50,7 +50,7 @@ class PasskeySessionController extends Controller
 
         RateLimiter::clear($key);
 
-        $request->session()->forget(['mfa.pending_user_id', 'mfa.remember']);
+        $request->session()->forget(['mfa.pending_user_id', 'mfa.remember', 'mfa.stamp']);
 
         Auth::guard('staff')->login($passkey->user);
         $request->session()->regenerate();

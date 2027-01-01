@@ -102,6 +102,12 @@ class User extends Authenticatable
         });
     }
 
+    /** Changes with the password: whatever carries an older one stops counting. */
+    public function credentialStamp(): string
+    {
+        return hash_hmac('sha256', $this->id.'|'.$this->password, (string) config('app.key'));
+    }
+
     public static function soloStudio(): bool
     {
         return static::query()->count() === 1;

@@ -4,6 +4,7 @@ namespace App\Staff\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Staff\Support\LoginThrottle;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -60,6 +61,14 @@ class SessionController extends Controller
 
         $user = User::where('email', $credentials['email'])->first();
 
+        $wait = LoginThrottle::attempt($request, 'password', $credentials['email'], $user, LoginThrottle::PASSWORD);
+
+        if ($wait !== null) {
+            AuditLogger::record('staff.login.throttled', null, ['email' => $credentials['email'], 'scope' => 'account']);
+
+            throw ValidationException::withMessages(['email' => __('auth.throttle', ['seconds' => $wait])]);
+        }
+
         // Always hash, even for an unknown account, so response timing does
         // not reveal whether the address exists.
         $passwordMatches = Hash::check(
@@ -81,12 +90,14 @@ class SessionController extends Controller
         }
 
         RateLimiter::clear($key);
+        LoginThrottle::clear($request, 'password', $credentials['email'], $user);
 
         if ($user->hasConfirmedMfa()) {
             $request->session()->put('mfa.pending_user_id', $user->id);
             // Die Wahl gehört zur Anmeldung, nicht zum ersten Schritt davon —
             // ohne das fällt sie zwischen Passwort und Code herunter.
             $request->session()->put('mfa.remember', $remember);
+            $request->session()->put('mfa.stamp', $user->credentialStamp());
             AuditLogger::record('staff.login.mfa_required', $user);
 
             return redirect('/auth/mfa');

@@ -50,7 +50,7 @@ class OAuthTokenController extends Controller
 
         $user = User::find($payload['user_id']);
 
-        if ($user === null) {
+        if ($user === null || ! hash_equals($user->credentialStamp(), $payload['stamp'] ?? '')) {
             return response()->json(['error' => 'invalid_grant'], 400);
         }
 

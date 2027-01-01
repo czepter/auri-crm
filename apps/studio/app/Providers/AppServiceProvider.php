@@ -81,12 +81,14 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteMergeData;
 use App\Staff\Listeners\NotifyStudioOfDomainEvent;
 use App\Staff\Listeners\WithholdClientMail;
+use App\Staff\Support\LoginThrottle;
 use App\Support\DraftImprover;
 use App\Support\DropProhibitedFields;
 use App\Support\PersonalAccessToken;
 use App\Support\Surface;
 use Aws\S3\S3Client;
 use Dedoc\Scramble\Scramble;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\MigrationsEnded;
@@ -280,6 +282,12 @@ class AppServiceProvider extends ServiceProvider
         // CRM keeps its listeners beside the events they answer to.
         // The settings row sits in Redis for an hour; one cached before a migration lacks its new columns.
         Event::listen(MigrationsEnded::class, fn () => StudioSettings::forgetCurrent());
+        Event::listen(Login::class, function (Login $event) {
+            if ($event->guard === 'staff') {
+                LoginThrottle::trustDevice($event->user);
+            }
+        });
+
         Event::listen(CaseBooked::class, ApplyTemplatesOnBooking::class);
         Event::listen(CaseBooked::class, RevealCaseOnBooking::class);
         Event::listen(CaseBooked::class, CreatePaymentPlanOnBooking::class);

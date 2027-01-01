@@ -4,12 +4,13 @@ namespace App\Staff\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Staff\Actions\RevokeAccess;
+use App\Staff\Support\LoginThrottle;
 use App\Support\AuditLogger;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -53,7 +54,7 @@ class PasswordResetController extends Controller
         ]);
     }
 
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, RevokeAccess $revoke): RedirectResponse
     {
         $request->validate([
             'token' => ['required'],
@@ -63,17 +64,15 @@ class PasswordResetController extends Controller
 
         $status = Password::broker()->reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user, string $password) {
+            function (User $user, string $password) use ($revoke) {
                 // mfa_secret and mfa_confirmed_at are untouched on purpose. A
                 // reset that cleared them would turn "I forgot my password"
                 // into a way around the second factor, which is the one thing
                 // this flow must never become.
-                $user->forceFill([
-                    'password' => $password,
-                    'remember_token' => Str::random(60),
-                ])->save();
-
-                $user->tokens()->delete();
+                $user->forceFill(['password' => $password])->save();
+                $revoke($user);
+                LoginThrottle::forget($user->email);
+                LoginThrottle::trustDevice($user);
 
                 AuditLogger::record('staff.password_reset', $user);
 
