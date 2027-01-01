@@ -5,7 +5,6 @@ namespace App\Payments\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Payments\Actions\IssueCreditNote;
-use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Support\InvoiceFigures;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -64,7 +63,7 @@ class CreditNoteDraft extends Model
             ->all();
 
         $items = $invoice->items->values();
-        $grosses = InvoiceDetailData::itemGrosses($invoice);
+        $grosses = InvoiceFigures::creditGrosses($invoice);
         $hasPositionsKey = array_key_exists('positions', $payload) && is_array($payload['positions']);
         $draftPositions = $hasPositionsKey
             ? array_values(array_unique(array_filter(array_map('intval', $payload['positions']), fn (int $pos) => $pos >= 1 && $pos <= $items->count())))

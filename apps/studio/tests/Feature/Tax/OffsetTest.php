@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Inertia\Testing\AssertableInertia as Assert;
 use Stripe\ApiRequestor;
 use Tests\Support\FakeStripeHttpClient;
 
@@ -285,4 +286,18 @@ it('settles an unpaid order by voiding the Schlussrechnung before its § 19 depo
 
     expect($final->fresh()->cancelled_at)->not->toBeNull()
         ->and($deposit->fresh()->cancelled_at)->not->toBeNull();
+});
+
+it('offers the payable of a Schlussrechnung with a § 19 deduction for its Gutschrift', function () {
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    app(IssueInvoice::class)($first);
+    offsetSwitch();
+    $final = app(IssueInvoice::class)($second->fresh());
+    app(RecordInvoicePayment::class)(offsetFresh($final), SettledVia::Transfer, '2026-08-20', 'final', amount: 45_000);
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->get("/rechnungen/{$final->public_id}/gutschrift/neu")
+        ->assertOk()->assertInertia(fn (Assert $page) => $page->where('creditGrosses', [45_000]));
+
+    $this->postJson("/rechnungen/{$final->public_id}/gutschrift/berechnen", ['positions' => [1]])
+        ->assertOk()->assertJsonPath('amount', 45_000)->assertJsonPath('over', false);
 });

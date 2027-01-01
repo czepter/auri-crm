@@ -34,6 +34,7 @@ type DraftState = {
 const props = defineProps<{
   invoice: App.Payments.Data.InvoiceDetailData
   creditable: number
+  creditGrosses?: number[]
   isOrderCancelled?: boolean
   unpaidPartialAmount?: number
   unpaidFreeAmount?: number
@@ -305,7 +306,7 @@ function saveDraft() {
                   <span v-if="isCredited(positionOf(item, index))" class="block text-small text-ink-2">{{ $t('creditNoteBuilder.alreadyCredited') }}</span>
                 </td>
                 <td class="py-2 text-right tabular-nums">{{ item.quantity }}</td>
-                <td class="py-2 text-right font-semibold tabular-nums">−{{ formatEuros(item.gross) }}</td>
+                <td class="py-2 text-right font-semibold tabular-nums">−{{ formatEuros(creditGrosses?.[index] ?? item.gross) }}</td>
               </tr>
             </tbody>
           </table>

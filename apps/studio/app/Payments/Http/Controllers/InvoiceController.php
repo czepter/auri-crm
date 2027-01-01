@@ -903,9 +903,10 @@ class InvoiceController extends Controller
             ->filter(fn (CreditNote $note) => $note->credited_item_ids === null)
             ->sum('amount');
 
-        $uncreditedGross = collect($detail->items)
-            ->reject(fn (array $item) => in_array($item['position'], $creditedPositions, true))
-            ->sum('gross');
+        $creditGrosses = InvoiceFigures::creditGrosses($invoice);
+        $uncreditedGross = collect($creditGrosses)
+            ->reject(fn (int $gross, int $index) => in_array($index + 1, $creditedPositions, true))
+            ->sum();
 
         $hasMixedVat = count($detail->taxLines) > 1;
         $hasImportedCreditNote = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->isImported());
@@ -964,6 +965,7 @@ class InvoiceController extends Controller
         return Inertia::render('Invoices/CreditNote', [
             'invoice' => $detail,
             'creditable' => $creditable,
+            'creditGrosses' => $creditGrosses,
             'isOrderCancelled' => $isOrderCancelled,
             'unpaidPartialAmount' => $unpaidPartialAmount,
             'unpaidFreeAmount' => $unpaidFreeAmount,

@@ -172,6 +172,15 @@ final class InvoiceFigures
             ->toBase();
     }
 
+    /** @return list<int> what a Gutschrift can name per position, in position order */
+    public static function creditGrosses(Invoice $invoice): array
+    {
+        $invoice->loadMissing('items');
+        $breakdown = self::creditBreakdown($invoice, self::forCredit($invoice));
+
+        return $invoice->items->values()->map(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0))->all();
+    }
+
     /**
      * itemBreakdown() of forCredit(): across an offset the printed lines of a
      * position say nothing about the VAT to correct.
