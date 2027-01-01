@@ -260,7 +260,7 @@ class RenderQuotePdf
         $rows = $this->row('Netto', $this->money($quote->net));
 
         foreach ($quote->vatLines() as $line) {
-            $rows .= $this->row('USt. '.TaxRates::percent($line['rate']).' %', $this->money($line['vat']));
+            $rows .= $this->row(($quote->prices_include_vat ? 'enthaltene ' : '').'USt. '.TaxRates::percent($line['rate']).' %', $this->money($line['vat']));
         }
 
         return $rows.$this->row('Gesamt', $this->money($quote->gross()));

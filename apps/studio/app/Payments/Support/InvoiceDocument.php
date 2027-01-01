@@ -82,6 +82,7 @@ final class InvoiceDocument
         public readonly string $refundLine = '',
         public readonly string $offset = '',
         public readonly string $offsetTotal = '',
+        public readonly bool $pricesIncludeVat = false,
     ) {}
 
     /** @param array<string, mixed> $mergeData */
@@ -130,6 +131,7 @@ final class InvoiceDocument
             deviation: $invoice['deviation'] ?? '',
             offset: $invoice['offset'] ?? '',
             offsetTotal: $invoice['offsetTotal'] ?? '',
+            pricesIncludeVat: (bool) $record->prices_include_vat,
             intro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($record->intro) ?? '', $mergeData, escape: true),
             outro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($record->outro) ?? '', $mergeData, escape: true),
         );
@@ -176,6 +178,7 @@ final class InvoiceDocument
             outro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($creditNote->outro) ?? '', $mergeData, escape: true),
             reason: trim((string) ($note['reason'] ?? '')),
             refundLine: $refundLine,
+            pricesIncludeVat: (bool) $creditNote->invoice->prices_include_vat,
         );
     }
 
@@ -250,10 +253,11 @@ final class InvoiceDocument
             return [['Gesamtbetrag', $this->sign.$this->gross, true]];
         }
 
+        $label = $this->pricesIncludeVat ? 'enthaltene Umsatzsteuer ' : 'Umsatzsteuer ';
         $vat = $this->vatLines === []
-            ? [['Umsatzsteuer '.$this->vatRate, $this->sign.$this->vat, false]]
+            ? [[$label.$this->vatRate, $this->sign.$this->vat, false]]
             : array_map(
-                fn (array $line) => ['Umsatzsteuer '.$line['rate'], $this->sign.$line['vat'], false],
+                fn (array $line) => [$label.$line['rate'], $this->sign.$line['vat'], false],
                 $this->vatLines,
             );
 

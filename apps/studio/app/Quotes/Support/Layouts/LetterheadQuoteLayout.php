@@ -75,11 +75,14 @@ class LetterheadQuoteLayout implements QuoteLayoutRenderer
 
             if ($quote->discount_amount > 0) {
                 $summary .= '<tr><td>Rabatt</td><td class="doc-num">−'.$this->money($quote->discount_amount).'</td></tr>';
+            }
+
+            if ($quote->discount_amount > 0 || $quote->prices_include_vat) {
                 $summary .= '<tr><td>Netto</td><td class="doc-num">'.$this->money($quote->net).'</td></tr>';
             }
 
             foreach ($quote->vatLines() as $line) {
-                $summary .= '<tr><td>USt. '.TaxRates::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
+                $summary .= '<tr><td>'.($quote->prices_include_vat ? 'enthaltene ' : '').'USt. '.TaxRates::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
             }
             $summary .= '<tr class="dlh-total"><td>Gesamtbetrag</td><td class="doc-num">'.$this->money($quote->net + ($quote->vat_amount ?? 0)).'</td></tr>';
         }

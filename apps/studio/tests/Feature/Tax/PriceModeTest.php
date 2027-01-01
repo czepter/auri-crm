@@ -12,8 +12,12 @@ use App\Models\StudioSettings;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Models\Invoice;
+use App\Payments\Support\InvoiceDocument;
+use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Actions\CreatePackageFromQuote;
 use App\Quotes\Actions\MarkQuoteSent;
+use App\Quotes\Actions\RenderQuotePdf;
+use App\Quotes\Enums\QuoteLayout;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Settings\Actions\ChangePriceMode;
@@ -270,4 +274,27 @@ it('previews a quote line in the price mode of its quote', function () {
     $this->actingAs($this->staff)->post('/rechnungen/vorschau', billing($project, [
         ['title' => 'Paket', 'quantity' => 1, 'unit_price' => $item->unit_price, 'quote_item_id' => $item->public_id],
     ]))->assertOk()->assertSee('1.190,00', false);
+});
+
+it('states net and the contained tax on a printed end price quote', function (string $layout) {
+    grossStudio();
+    app(UpdateStudioSetting::class)('document_layout', $layout, null);
+    $quote = priceQuote([[1, 11_900]]);
+
+    expect(app(RenderQuotePdf::class)->html($quote))
+        ->toContain('>Netto<', 'enthaltene USt. 19 %', DocumentMergeData::money(10_000));
+})->with(array_column(QuoteLayout::cases(), 'value'));
+
+it('prints every position of an end price invoice gross', function () {
+    grossStudio();
+    $quote = priceQuote([[1, 23_800]]);
+    $quote->update(['status' => QuoteStatus::Accepted, 'accepted_at' => now()]);
+    $plan = app(CreatePaymentPlan::class)($quote->case, 23_800, ['2026-09-01', '2026-10-01']);
+    $invoice = app(IssueInvoice::class)($plan->installments()->orderBy('sort_order')->first());
+    $invoice->items()->create(['title' => 'Extra', 'quantity' => 1, 'unit_price' => 5_950, 'vat_rate' => 1900, 'sort_order' => 1]);
+    $invoice = $invoice->fresh(['items.installment', 'installments', 'case']);
+    $document = InvoiceDocument::forInvoice($invoice, app(InvoiceMergeData::class)->forInvoice($invoice));
+
+    expect(array_column($document->lines, 'total'))->toBe([DocumentMergeData::money(11_900), DocumentMergeData::money(5_950)])
+        ->and(array_column($document->summaryRows(), 0))->toContain('Netto', 'enthaltene Umsatzsteuer 19 %');
 });
