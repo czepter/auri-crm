@@ -259,3 +259,30 @@ it('C16 taxes a § 19 rate and a free position on one invoice alike', function (
         ->and(array_column($figures->rates, 'rate'))->toBe([1900])
         ->and($figures->vat)->toBe(8_782 + 1_900);
 });
+
+it('refuses the storno of a deducted § 19 invoice while the Schlussrechnung stands', function () {
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    offsetSwitch();
+    $final = app(IssueInvoice::class)($second->fresh());
+
+    expect(fn () => app(CancelInvoice::class)(offsetFresh($deposit), CancellationKind::Correction, 'x'))
+        ->toThrow(ValidationException::class, __('payments.cancelOffsetDeducted', ['number' => $final->number]));
+
+    app(CancelInvoice::class)(offsetFresh($final), CancellationKind::Correction, 'x');
+    app(CancelInvoice::class)(offsetFresh($deposit), CancellationKind::Correction, 'x');
+
+    expect($deposit->fresh()->cancelled_at)->not->toBeNull();
+});
+
+it('settles an unpaid order by voiding the Schlussrechnung before its § 19 deposit', function () {
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    offsetSwitch();
+    $final = app(IssueInvoice::class)($second->fresh());
+
+    app(SettlePaymentPlan::class)($first->plan->fresh(), [], staffMember(StaffRole::Admin));
+
+    expect($final->fresh()->cancelled_at)->not->toBeNull()
+        ->and($deposit->fresh()->cancelled_at)->not->toBeNull();
+});

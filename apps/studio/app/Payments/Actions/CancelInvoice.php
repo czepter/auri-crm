@@ -71,6 +71,13 @@ class CancelInvoice
                 throw ValidationException::withMessages(['kind' => __('payments.cancelNotInvoiced')]);
             }
 
+            // The Schlussrechnung deducts this one; without it the VAT would be stated twice.
+            $final = self::deductingInvoice($locked);
+
+            if ($final !== null) {
+                throw ValidationException::withMessages(['kind' => __('payments.cancelOffsetDeducted', ['number' => $final->number])]);
+            }
+
             $installments = PaymentInstallment::query()
                 ->where('invoice_id', $locked->id)
                 ->orderBy('id')
@@ -124,6 +131,20 @@ class CancelInvoice
 
             return $locked;
         }, 3);
+    }
+
+    private static function deductingInvoice(Invoice $deposit): ?Invoice
+    {
+        if ($deposit->case_id === null || $deposit->vat_mode !== 'small_business') {
+            return null;
+        }
+
+        return Invoice::query()
+            ->where('case_id', $deposit->case_id)
+            ->whereNull('cancelled_at')
+            ->where('offset_amount', '>', 0)
+            ->get()
+            ->first(fn (Invoice $final) => InvoiceFigures::offsetDeposits($final)->contains('id', $deposit->id));
     }
 
     private static function paidRefusedMessage(Invoice $invoice): string

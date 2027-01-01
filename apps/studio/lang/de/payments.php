@@ -68,6 +68,8 @@ return [
     'serviceDateMissing' => 'Leistungsdatum fehlt.',
     'taxSwitchNeedsLimit' => 'Unterjährig nur bei überschrittener Umsatzgrenze von 100.000 EUR.',
     'cancelOffsetCredited' => 'Storno nicht möglich: angerechnete Rechnung mit Gutschrift.',
+    'priceModesMixed' => 'Positionen mit und ohne MwSt. lassen sich nicht mischen.',
+    'cancelOffsetDeducted' => 'Storno nicht möglich: in Schlussrechnung :number angerechnet.',
     'zeroRateInvoiceBlocked' => 'Eine 0,00-€-Rechnung ist nur als Schlussrechnung nach einer Anzahlung möglich.',
     'doubleBillingWarning' => 'Angebot :number: bereits :billed berechnet, insgesamt :excess über dem Angebot.',
     'doubleBillingPlannedWarning' => 'Angebot :number: bereits :billed im Zahlungsplan, insgesamt :excess über dem Angebot.',

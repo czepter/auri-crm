@@ -131,7 +131,8 @@ class SettlePaymentPlan
                     $this->refuseUndatedTicks($installments);
                     $this->refusePendingRefundAttempts($installments);
 
-                    foreach ($installments as $installment) {
+                    // A Schlussrechnung is voided before the invoices it deducts.
+                    foreach ($installments->sortByDesc(fn (PaymentInstallment $row) => (int) $row->invoice?->offset_amount > 0)->values() as $installment) {
                         if ($installment->isCancelled()) {
                             continue;
                         }
