@@ -146,3 +146,23 @@ it('exports each credit note as its own row with the VAT per rate', function () 
         ->and($row[12])->toBe("Zu Rechnung {$invoice->number}; 19 %: -1.000,00 € netto / -190,00 € USt; 7 %: -700,00 € netto / -49,00 € USt")
         ->and($row[14])->toBe('-1939,00');
 });
+
+it('counts a deducted § 19 payment once in the net and gross columns', function () {
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/einstellungen/ust', ['vat_mode' => 'standard', 'vat_rate' => 1900, 'vat_valid_from' => '2026-01-01']);
+    $final = app(IssueInvoice::class)($second->fresh());
+
+    $csv = $this->get('/einstellungen/rechnungen/export?jahr=2026')->assertOk()->streamedContent();
+    $rows = collect(explode("\n", trim(substr($csv, 3))))->skip(1)
+        ->map(fn (string $line) => str_getcsv($line, ';', '"', '\\'))->keyBy(0)->all();
+    $column = fn (int $index) => round(array_sum(array_map(fn (array $row) => (float) str_replace(',', '.', $row[$index]), $rows)), 2);
+
+    // Netto, Steuer, Brutto over both rows: the whole service, once.
+    expect([$column(4), $column(6), $column(7)])->toBe([840.34, 159.66, 1000.0])
+        ->and($rows[$final->number][13])->toBe('550,00')
+        ->and($rows[$final->number][14])->toBe('450,00')
+        ->and($rows[$deposit->number][7])->toBe('550,00');
+});

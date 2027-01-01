@@ -91,10 +91,11 @@ class InvoiceExportController extends Controller
             $invoice->issued_at->format('d.m.Y'),
             StudioRecords::cell($invoice->contact?->name) ?? '',
             StudioRecords::cell($invoice->case?->name) ?? '',
-            StudioRecords::euro($figures->net),
+            // A deducted § 19 payment is revenue of its own row already.
+            StudioRecords::euro($figures->net - $figures->offset),
             $figures->rateLabel(),
             StudioRecords::euro($figures->vat),
-            StudioRecords::euro($figures->gross + $figures->offset),
+            StudioRecords::euro($figures->gross),
             $invoice->settledOn()?->format('d.m.Y') ?? '',
             __("payments.invoiceStatus.{$invoice->status()}"),
             $credited === 0 ? '' : StudioRecords::euro($credited),
