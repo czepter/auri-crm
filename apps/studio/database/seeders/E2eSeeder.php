@@ -63,6 +63,9 @@ class E2eSeeder extends Seeder
     /** The client's magic link, spelled the same way in gallery-selection.spec.ts. */
     public const ACCESS_TOKEN = 'e2e-zugang';
 
+    /** A second one for back-button.spec.ts: a magic link is spent once. */
+    public const BACK_ACCESS_TOKEN = 'e2e-zugang-zurueck';
+
     public function run(): void
     {
         // db:seed --class=E2eSeeder is directly invocable and bypasses
@@ -129,10 +132,12 @@ class E2eSeeder extends Seeder
     {
         $contact = Contact::query()->where('email', 'e2e-kundin@example.test')->firstOrFail();
 
-        ClientAccess::updateOrCreate(
-            ['token_hash' => ClientAccess::hash(self::ACCESS_TOKEN)],
-            ['contact_id' => $contact->id, 'expires_at' => now()->addDays(ClientAccess::INVITATION_VALID_FOR_DAYS)],
-        )->forceFill(['consumed_at' => null])->save();
+        foreach ([self::ACCESS_TOKEN, self::BACK_ACCESS_TOKEN] as $token) {
+            ClientAccess::updateOrCreate(
+                ['token_hash' => ClientAccess::hash($token)],
+                ['contact_id' => $contact->id, 'expires_at' => now()->addDays(ClientAccess::INVITATION_VALID_FOR_DAYS)],
+            )->forceFill(['consumed_at' => null])->save();
+        }
 
         // "Zur Liste" only stands in the selection bar once a named list exists.
         GalleryList::firstOrCreate([

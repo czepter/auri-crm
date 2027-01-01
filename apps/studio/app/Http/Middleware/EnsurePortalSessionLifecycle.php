@@ -209,6 +209,7 @@ class EnsurePortalSessionLifecycle
         Auth::guard(Surface::PORTAL)->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+        Inertia::clearHistory();
     }
 
     /**

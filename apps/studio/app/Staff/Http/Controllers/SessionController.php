@@ -26,6 +26,9 @@ class SessionController extends Controller
             return redirect('/einrichtung');
         }
 
+        // Every way a session ends leads here: logout, expiry, revocation.
+        Inertia::clearHistory();
+
         // The third of DevLoginController's three guards: false everywhere but
         // local, so the production bundle renders no path to the bypass.
         return Inertia::render('Auth/Login', [

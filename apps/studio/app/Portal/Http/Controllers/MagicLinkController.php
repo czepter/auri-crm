@@ -16,6 +16,9 @@ class MagicLinkController extends Controller
 {
     public function create(Request $request): Response
     {
+        // Logout, expiry and revocation all end here.
+        Inertia::clearHistory();
+
         return Inertia::render('Login', [
             'returnTo' => ReturnTo::sanitize($request->query(ReturnTo::PARAM)),
             // AURIC-122: set for one request after a dead link, so the page
@@ -64,6 +67,7 @@ class MagicLinkController extends Controller
         // it would carry the previous contact's `portal_preview` flag into a
         // real client's session.
         $request->session()->invalidate();
+        Inertia::clearHistory();
 
         Auth::guard('portal')->login($access->contact);
 
