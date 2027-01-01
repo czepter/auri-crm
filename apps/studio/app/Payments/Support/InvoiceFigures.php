@@ -85,6 +85,23 @@ final class InvoiceFigures
     }
 
     /**
+     * The rate lines with a deducted § 19 payment taken out of their net, so
+     * they add up to what this document books on top of that payment's own.
+     *
+     * @return list<array{rate: int, net: int, vat: int}>
+     */
+    public function ratesAfterOffset(): array
+    {
+        if ($this->offset === 0) {
+            return $this->rates;
+        }
+
+        $shares = self::allocateInteger($this->offset, array_map(fn (array $line) => $line['net'] + $line['vat'], $this->rates));
+
+        return array_map(fn (array $line, int $share) => [...$line, 'net' => $line['net'] - $share], $this->rates, $shares);
+    }
+
+    /**
      * What a Gutschrift corrects. Across an offset the VAT stands on the
      * Schlussrechnung alone, so each invoice answers for the part of it that
      * was paid on that invoice.

@@ -166,3 +166,23 @@ it('counts a deducted § 19 payment once in the net and gross columns', function
         ->and($rows[$final->number][14])->toBe('450,00')
         ->and($rows[$deposit->number][7])->toBe('550,00');
 });
+
+it('breaks a Schlussrechnung with a deduction down to its own net and VAT', function () {
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+    [$first, $second] = taxedPlan(['standard' => 60_000, 'reduced' => 40_000], [90_000, 10_000]);
+    app(IssueInvoice::class)($first);
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/einstellungen/ust', ['vat_mode' => 'standard', 'vat_rate' => 1900, 'vat_valid_from' => '2026-01-01']);
+    $final = app(IssueInvoice::class)($second->fresh());
+
+    $csv = $this->get('/einstellungen/rechnungen/export?jahr=2026')->assertOk()->streamedContent();
+    $row = collect(explode("\n", trim(substr($csv, 3))))->map(fn (string $line) => str_getcsv($line, ';', '"', '\\'))
+        ->firstWhere(0, $final->number);
+    $cents = fn (string $value) => (int) str_replace([',', '.'], '', $value);
+    preg_match_all('/(-?[\d.]+,\d\d) € netto \/ (-?[\d.]+,\d\d) € USt/', $row[12], $lines);
+
+    expect($cents($row[4]) + $cents($row[6]))->toBe($cents($row[7]))
+        ->and($row[14])->toBe($row[7])
+        ->and(array_sum(array_map($cents, $lines[1])))->toBe($cents($row[4]))
+        ->and(array_sum(array_map($cents, $lines[2])))->toBe($cents($row[6]));
+});

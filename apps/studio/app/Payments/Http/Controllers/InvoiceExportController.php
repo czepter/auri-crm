@@ -144,7 +144,7 @@ class InvoiceExportController extends Controller
     private function perRate(InvoiceFigures $figures, int $sign = 1): string
     {
         return count($figures->rates) > 1
-            ? collect($figures->rates)
+            ? collect($figures->ratesAfterOffset())
                 ->map(fn (array $line) => sprintf(
                     '%s %%: %s € netto / %s € USt',
                     TaxRates::percent($line['rate']),
