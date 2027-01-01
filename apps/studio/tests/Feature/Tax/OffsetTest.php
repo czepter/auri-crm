@@ -387,3 +387,46 @@ it('writes nothing when the § 19 deposit of an open Schlussrechnung is already 
         ->toThrow(ValidationException::class, __('payments.cancelOffsetCredited'))
         ->and(CreditNote::query()->count())->toBe(1);
 });
+
+it('writes nothing when an open rate on a paid § 19 invoice would need a Gutschrift', function () {
+    [$first, $second, $third] = taxedPlan(['standard' => 100_000], [40_000, 30_000, 30_000]);
+    $project = $first->plan->case;
+    $deposit = app(IssueInvoice::class)->positions($project->primaryContact(), $project, [
+        ['title' => '1. Rate', 'installment' => $first->fresh()],
+        ['title' => '2. Rate', 'installment' => $second->fresh()],
+    ], '2026-09-01');
+    app(RecordInvoicePayment::class)(offsetFresh($deposit), SettledVia::Transfer, '2026-08-20', 'dep', amount: 40_000);
+    offsetSwitch();
+    $final = app(IssueInvoice::class)($third->fresh());
+    $plan = $first->plan->fresh();
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan, [], staffMember()))
+        ->toThrow(ValidationException::class, __('payments.settleOffsetFinalOpen', ['number' => $final->number]))
+        ->and(CreditNote::query()->count())->toBe(0);
+
+    app(CancelInvoice::class)(offsetFresh($final), CancellationKind::Void, 'x');
+    app(SettlePaymentPlan::class)($plan->fresh(), [], staffMember());
+
+    expect($plan->fresh()->isSettled())->toBeTrue();
+});
+
+it('books no pending Stripe refund onto the § 19 deposit of an open Schlussrechnung', function () {
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_offset',
+    ]);
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    app(RecordInvoicePayment::class)(offsetFresh($deposit), SettledVia::Transfer, '2026-08-20', 'dep', amount: 55_000);
+    offsetSwitch();
+    $final = app(IssueInvoice::class)($second->fresh());
+    CreditNoteRefundAttempt::create([
+        'invoice_id' => $deposit->id, 'refund_installment_id' => $first->id, 'request_token' => 'hanging', 'amount' => 10_000, 'refund_amount' => 10_000, 'status' => 'pending',
+        'steps' => [['step_key' => 'hanging:0', 'payment_intent_id' => 'pi_0', 'amount' => 10_000, 'status' => 'succeeded', 'stripe_refund_id' => 're_0']],
+    ]);
+
+    expect(fn () => app(SettlePaymentPlan::class)($first->plan->fresh(), [], staffMember()))
+        ->toThrow(ValidationException::class, __('payments.settleOffsetFinalOpen', ['number' => $final->number]))
+        ->and(CreditNote::query()->count())->toBe(0);
+});

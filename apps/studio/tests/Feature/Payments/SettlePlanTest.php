@@ -308,3 +308,20 @@ it('turns a SettlePaymentPlan cache lock timeout into a ValidationException inst
     expect(fn () => app(SettlePaymentPlan::class)($plan, [], staffMember(StaffRole::Admin)))
         ->toThrow(ValidationException::class, __('payments.settleInProgress'));
 });
+
+it('writes no Gutschrift when an open Stripe session cannot be closed', function () {
+    [$plan, $paid, $issued] = threeStatePlan();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_settle',
+    ]);
+    $issued->forceFill(['stripe_checkout_session_id' => 'cs_test_done'])->save();
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 'cs_test_done', 'object' => 'checkout.session', 'status' => 'complete']],
+    ]));
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan, [$paid->public_id => ['action' => 'credit', 'amount' => 50_000]], staffMember(StaffRole::Admin)))
+        ->toThrow(ValidationException::class)
+        ->and(CreditNote::query()->count())->toBe(0);
+});
