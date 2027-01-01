@@ -4,6 +4,7 @@ namespace App\Payments\Http\Controllers;
 
 use App\Concerns\AuthorizesStaffSettings;
 use App\Http\Controllers\Controller;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
 use App\Settings\Support\StudioRecords;
@@ -15,7 +16,7 @@ use Throwable;
 
 /**
  * #416: the list the Steuerberater asks for. One row per issued invoice of
- * one year, in number order — Storno rows included, because an invoice that
+ * one year, in number order, then one per Gutschrift — Storno rows included, because an invoice that
  * was retired is part of the sequence and a gap in it is the question the
  * export exists to answer.
  *
@@ -45,16 +46,22 @@ class InvoiceExportController extends Controller
             ->orderBy('number')
             ->get();
 
+        $notes = CreditNote::query()
+            ->whereYear('issued_at', $year)
+            ->with(['invoice.contact', 'invoice.case'])
+            ->orderBy('number')
+            ->get();
+
         $rows = [];
 
-        foreach ($invoices as $invoice) {
+        foreach ($invoices->concat($notes) as $document) {
             try {
-                $rows[] = $this->row($invoice);
+                $rows[] = $document instanceof Invoice ? $this->row($document) : $this->creditRow($document);
             } catch (Throwable $e) {
                 report($e);
 
                 return redirect()->back(fallback: '/rechnungen')->withErrors([
-                    'export' => __('payments.exportFailed', ['number' => $invoice->number]),
+                    'export' => __('payments.exportFailed', ['number' => $document->number]),
                 ]);
             }
         }
@@ -98,6 +105,31 @@ class InvoiceExportController extends Controller
         ];
     }
 
+    /** @return list<string> */
+    private function creditRow(CreditNote $note): array
+    {
+        $figures = InvoiceFigures::forCreditNote($note);
+        $invoice = $note->invoice;
+
+        return [
+            StudioRecords::cell($note->number),
+            $note->issued_at->format('d.m.Y'),
+            StudioRecords::cell($invoice->contact?->name) ?? '',
+            StudioRecords::cell($invoice->case?->name) ?? '',
+            StudioRecords::euro(-$figures->net),
+            $figures->rateLabel(),
+            StudioRecords::euro(-$figures->vat),
+            StudioRecords::euro(-$figures->gross),
+            '',
+            __('payments.creditNote'),
+            '',
+            $note->isImported() ? 'ja' : '',
+            collect([__('payments.creditNoteFor', ['number' => $invoice->number]), $this->perRate($figures, -1)])->filter()->implode('; '),
+            '',
+            StudioRecords::euro(-$figures->gross),
+        ];
+    }
+
     private function note(Invoice $invoice, InvoiceFigures $figures): string
     {
         $ticks = collect([
@@ -105,17 +137,20 @@ class InvoiceExportController extends Controller
             $invoice->installments->contains(fn ($row) => ! $row->isUndatedTick() && $row->isAmountlessTick()) ? __('payments.tickAmountless') : null,
         ])->filter()->implode(', ');
 
-        $tax = count($figures->rates) > 1
+        return collect([$ticks, $this->perRate($figures)])->filter()->implode('; ');
+    }
+
+    private function perRate(InvoiceFigures $figures, int $sign = 1): string
+    {
+        return count($figures->rates) > 1
             ? collect($figures->rates)
                 ->map(fn (array $line) => sprintf(
                     '%s %%: %s € netto / %s € USt',
                     TaxRates::percent($line['rate']),
-                    number_format($line['net'] / 100, 2, ',', '.'),
-                    number_format($line['vat'] / 100, 2, ',', '.'),
+                    number_format($sign * $line['net'] / 100, 2, ',', '.'),
+                    number_format($sign * $line['vat'] / 100, 2, ',', '.'),
                 ))
                 ->implode('; ')
             : '';
-
-        return collect([$ticks, $tax])->filter()->implode('; ');
     }
 }

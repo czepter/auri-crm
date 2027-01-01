@@ -4,7 +4,10 @@ use App\Crm\Models\Contact;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\RecordInvoicePayment;
+use App\Payments\Enums\SettledVia;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Support\InvoiceFigures;
 use App\Settings\Actions\UpdateStudioSetting;
@@ -115,4 +118,31 @@ it('formats rateLabel, API vatRate, discounted item total and CSV export for sin
             ['rate' => 1900, 'net' => 100_000, 'vat' => 19_000],
             ['rate' => 700, 'net' => 70_000, 'vat' => 4_900],
         ]);
+});
+
+it('exports each credit note as its own row with the VAT per rate', function () {
+    $invoice = app(IssueInvoice::class)->positions(
+        Contact::factory()->create(),
+        null,
+        [
+            ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900],
+            ['title' => 'Fotobuch', 'quantity' => 1, 'unit_price' => 70_000, 'vat_rate' => 700],
+        ],
+        '2026-09-01',
+    );
+    app(RecordInvoicePayment::class)($invoice->fresh(), SettledVia::Transfer, '2026-08-20', 'ref');
+    $note = app(IssueCreditNote::class)($invoice->fresh(), 193_900, 'Absage', staffMember());
+
+    $csv = $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get('/einstellungen/rechnungen/export?jahr=2026')
+        ->assertOk()
+        ->streamedContent();
+    $row = collect(explode("\n", trim(substr($csv, 3))))
+        ->map(fn (string $line) => str_getcsv($line, ';', '"', '\\'))
+        ->firstWhere(0, $note->number);
+
+    expect($row)->not->toBeNull()
+        ->and(array_slice($row, 4, 4))->toBe(['-1700,00', '19 % / 7 %', '-239,00', '-1939,00'])
+        ->and($row[12])->toBe("Zu Rechnung {$invoice->number}; 19 %: -1.000,00 € netto / -190,00 € USt; 7 %: -700,00 € netto / -49,00 € USt")
+        ->and($row[14])->toBe('-1939,00');
 });

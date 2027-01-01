@@ -102,6 +102,8 @@ return [
     'credited' => 'Gutgeschrieben',
 
     // #409: eine unbezahlte Rechnung wird storniert, nicht gutgeschrieben.
+    'creditNote' => 'Gutschrift',
+    'creditNoteFor' => 'Zu Rechnung :number',
     'creditNoteNotPaid' => 'Nur eine bezahlte Rechnung lässt sich gutschreiben',
     'creditNoteTooLarge' => 'Höchstens :amount € gutschreibbar',
     'creditNoteNoStripePayment' => 'Keine Stripe-Zahlung zur Rückerstattung',
