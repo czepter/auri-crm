@@ -43,6 +43,7 @@ const props = defineProps<{
   requests: Request[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatRate: number | null
+  pricesIncludeVat?: boolean
 }>()
 
 function day(iso: string) {
@@ -150,6 +151,7 @@ function save() {
 
   form
     .transform((data) => ({
+      prices_include_vat: props.pricesIncludeVat,
       ...data,
       project_type_key: data.project_type_key || null,
       gallery_preset_id: data.gallery_preset_id === NO_PRESET ? null : data.gallery_preset_id,

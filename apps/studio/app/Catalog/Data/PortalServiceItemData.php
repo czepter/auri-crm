@@ -3,9 +3,8 @@
 namespace App\Catalog\Data;
 
 use App\Catalog\Models\PackageItem;
-use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
-use App\Tax\Support\TaxCalculator;
+use App\Tax\Support\PriceMode;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -35,12 +34,7 @@ class PortalServiceItemData extends Data
             selectable: $item->selectable,
             selected: $item->selected,
             // Brutto: der Kunde rechnet nicht nach.
-            addOnPrice: $item->selectable && ! $item->selected ? self::gross((int) $item->unit_price * $item->quantity) : null,
+            addOnPrice: $item->selectable && ! $item->selected ? PriceMode::endPrice((int) $item->unit_price * $item->quantity, TaxCategory::Standard) : null,
         );
-    }
-
-    private static function gross(int $net): int
-    {
-        return $net + (new TaxCalculator)->vatFromNet($net, TaxContext::for(now())->rate(TaxCategory::Standard));
     }
 }

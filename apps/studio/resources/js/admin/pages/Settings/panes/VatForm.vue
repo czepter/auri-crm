@@ -3,7 +3,7 @@ import FormSection from '@/ui/page/FormSection.vue'
 import { Link, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { computed } from 'vue'
-import { basisPointsToPercent, percentToBasisPoints } from '@/lib/money'
+import { basisPointsToPercent, formatEuros, percentToBasisPoints } from '@/lib/money'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Textarea } from '@/ui/textarea'
 import { Input } from '@/ui/input'
@@ -11,9 +11,10 @@ import { Checkbox } from '@/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { Label } from '@/ui/label'
 import { Field } from '@/ui/field'
+import { Switch } from '@/ui/switch'
 import { shortDate } from '@/admin/lib/dates'
 
-const props = defineProps<{ settings: App.Settings.Data.StudioSettingsData; untaxed?: { id: string; number: string }[] }>()
+const props = defineProps<{ settings: App.Settings.Data.StudioSettingsData; untaxed?: { id: string; number: string }[]; inexactNetPrices?: { title: string; price: number }[] }>()
 const emit = defineEmits<{ saved: [] }>()
 const { t } = useI18n()
 
@@ -24,6 +25,7 @@ const form = useForm({
   zero_rate_note: props.settings.zeroRateNote ?? '',
   vat_valid_from: '',
   vat_limit_exceeded: false,
+  prices_include_vat: props.settings.pricesIncludeVat,
 })
 
 const midYearSwitch = computed(() => props.settings.vatMode === 'small_business'
@@ -49,6 +51,7 @@ function submit() {
       zero_rate_note: data.zero_rate_note || null,
       vat_valid_from: data.vat_valid_from || null,
       vat_limit_exceeded: midYearSwitch.value && data.vat_limit_exceeded,
+      prices_include_vat: data.prices_include_vat,
     }))
     .patch('/einstellungen/ust', { preserveScroll: true, onSuccess: () => emit('saved') })
 }
@@ -93,6 +96,15 @@ defineExpose({ form, submit })
           <Input :id="id" v-model="form.vat_valid_from" lang="de" type="date" />
         </Field>
       </div>
+      <template v-if="form.vat_mode === 'standard'">
+        <div class="flex items-center gap-2">
+          <Switch id="prices-include-vat" v-model="form.prices_include_vat" />
+          <Label variant="inline" for="prices-include-vat">{{ $t('settings.pricesIncludeVat') }}</Label>
+        </div>
+        <ul v-if="!form.prices_include_vat && inexactNetPrices?.length" class="text-small text-ink-2">
+          <li v-for="(row, index) in inexactNetPrices" :key="index" class="tabular-nums">{{ row.title }} · {{ formatEuros(row.price) }}</li>
+        </ul>
+      </template>
       <Field v-if="midYearSwitch" :error="form.errors.vat_limit_exceeded">
         <div class="flex items-center gap-2">
           <Checkbox id="vat-limit" v-model="form.vat_limit_exceeded" />

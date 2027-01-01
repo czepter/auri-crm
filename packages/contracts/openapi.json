@@ -7473,6 +7473,9 @@
                                             "null"
                                         ]
                                     },
+                                    "prices_include_vat": {
+                                        "type": "boolean"
+                                    },
                                     "issued_on": {
                                         "type": [
                                             "string",
@@ -10390,6 +10393,9 @@
                                                 "minimum": 0,
                                                 "maximum": 10000000
                                             },
+                                            "prices_include_vat": {
+                                                "type": "boolean"
+                                            },
                                             "items": {
                                                 "type": "array",
                                                 "items": {
@@ -10629,6 +10635,9 @@
                                                 ],
                                                 "minimum": 0,
                                                 "maximum": 10000000
+                                            },
+                                            "prices_include_vat": {
+                                                "type": "boolean"
                                             },
                                             "items": {
                                                 "type": "array",
@@ -11802,6 +11811,9 @@
                                                     ]
                                                 }
                                             },
+                                            "prices_include_vat": {
+                                                "type": "boolean"
+                                            },
                                             "hourly_rate": {
                                                 "type": [
                                                     "integer",
@@ -12140,6 +12152,9 @@
                                                         "quantity"
                                                     ]
                                                 }
+                                            },
+                                            "prices_include_vat": {
+                                                "type": "boolean"
                                             },
                                             "hourly_rate": {
                                                 "type": [
@@ -17567,6 +17582,9 @@
                         "minimum": 0,
                         "maximum": 10000000
                     },
+                    "prices_include_vat": {
+                        "type": "boolean"
+                    },
                     "items": {
                         "type": "array",
                         "items": {
@@ -17869,6 +17887,9 @@
                                 "quantity"
                             ]
                         }
+                    },
+                    "prices_include_vat": {
+                        "type": "boolean"
                     },
                     "hourly_rate": {
                         "type": [

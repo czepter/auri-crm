@@ -33,6 +33,7 @@ const settings: App.Settings.Data.StudioSettingsData = {
   vatMode: 'regular',
   vatRate: 1900,
   vatNote: null,
+  pricesIncludeVat: false,
   taxedFrom: null,
   zeroRateNote: null,
   quoteValidityDays: 14,

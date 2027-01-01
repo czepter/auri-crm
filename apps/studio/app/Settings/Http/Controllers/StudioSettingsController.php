@@ -2,6 +2,8 @@
 
 namespace App\Settings\Http\Controllers;
 
+use App\Catalog\Models\CatalogItem;
+use App\Catalog\Models\PackageItem;
 use App\Concerns\AuthorizesStaffSettings;
 use App\Concerns\FramesPreview;
 use App\Documents\Enums\DocumentTemplateType;
@@ -22,6 +24,7 @@ use App\Quotes\Actions\RenderQuotePdf;
 use App\Quotes\Enums\QuoteLayout;
 use App\Quotes\Support\SampleQuoteData;
 use App\Settings\Actions\AdaptClientRegister;
+use App\Settings\Actions\ChangePriceMode;
 use App\Settings\Actions\ChangeTaxStatus;
 use App\Settings\Actions\StoreStudioLogo;
 use App\Settings\Actions\UpdateStudioSetting;
@@ -35,6 +38,7 @@ use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use App\Tax\Enums\TaxCategory;
 use App\Tax\Models\TaxRate;
+use App\Tax\Support\PriceMode;
 use App\Tax\Support\TaxRates;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -92,6 +96,7 @@ class StudioSettingsController extends Controller
                     ->orderBy('id')->get()
                     ->map(fn (Invoice $invoice) => ['id' => $invoice->public_id, 'number' => $invoice->number])->all()
                 : []),
+            'inexactNetPrices' => LiveUpdate::live($pane === 'general' ? self::inexactNetPrices() : []),
             'mailReplyMissing' => LiveUpdate::live($pane === 'email' && $row->replyAddress() === null),
             'stripe' => LiveUpdate::live($pane === 'payment' ? PaymentSettingsData::current() : null),
             'stripeStatus' => LiveUpdate::live($pane === 'payment' ? [
@@ -251,6 +256,7 @@ class StudioSettingsController extends Controller
             'vat_rate' => ['required', 'integer', 'min:0', 'max:10000'],
             'vat_valid_from' => ['nullable', 'date'],
             'vat_limit_exceeded' => ['sometimes', 'boolean'],
+            'prices_include_vat' => ['sometimes', 'boolean'],
             'vat_note' => ['nullable', 'string', 'max:2000'],
             'zero_rate_note' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
@@ -262,6 +268,9 @@ class StudioSettingsController extends Controller
             $actor,
             (bool) ($validated['vat_limit_exceeded'] ?? false),
         );
+        if ($validated['vat_mode'] === 'standard' && isset($validated['prices_include_vat'])) {
+            app(ChangePriceMode::class)((bool) $validated['prices_include_vat'], $actor);
+        }
         $this->setStandardRate($validated['vat_rate'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
         app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
 
@@ -270,6 +279,24 @@ class StudioSettingsController extends Controller
         }
 
         return back();
+    }
+
+    /** @return list<array{title: string, price: int}> end prices that no net price reproduces */
+    private static function inexactNetPrices(): array
+    {
+        if (! StudioSettings::current()->prices_include_vat) {
+            return [];
+        }
+
+        $priced = [
+            ...CatalogItem::query()->whereNotNull('unit_price')->get()->map(fn (CatalogItem $item) => [$item->title, (int) $item->unit_price, TaxCategory::tryFrom((string) $item->tax_category) ?? TaxCategory::Standard]),
+            ...PackageItem::query()->whereNotNull('unit_price')->get()->map(fn (PackageItem $item) => [$item->title, (int) $item->unit_price, $item->taxCategory()]),
+        ];
+
+        return array_values(array_map(
+            fn (array $row) => ['title' => $row[0], 'price' => $row[1]],
+            array_filter($priced, fn (array $row) => PriceMode::converted(PriceMode::converted($row[1], $row[2], false), $row[2], true) !== $row[1]),
+        ));
     }
 
     private function setStandardRate(int $rate, CarbonImmutable $from, ?User $actor): void

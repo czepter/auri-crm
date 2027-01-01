@@ -12,6 +12,7 @@ use App\Crm\Models\Lead;
 use App\Crm\Models\ProjectType;
 use App\Gallery\Models\GalleryPreset;
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
 use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
@@ -47,6 +48,7 @@ class PackageController extends Controller
         $this->authorize('create', Package::class);
 
         return Inertia::render('Packages/Create', [
+            'pricesIncludeVat' => StudioSettings::current()->prices_include_vat,
             'catalogItems' => self::catalogItems(),
         ]);
     }
@@ -81,7 +83,8 @@ class PackageController extends Controller
             'catalogItems' => LiveUpdate::live(self::catalogItems()),
             // Wie ServiceController::show(): ein Kleinunternehmer hat keinen
             // Satz, und dann steht unter dem Preis nichts.
-            'vatRate' => LiveUpdate::live(TaxContext::for(now())->rate(TaxCategory::Standard) ?: null),
+            'vatRate' => LiveUpdate::live(StudioSettings::current()->prices_include_vat ? null : (TaxContext::for(now())->rate(TaxCategory::Standard) ?: null)),
+            'pricesIncludeVat' => LiveUpdate::live(StudioSettings::current()->prices_include_vat),
             // Ohne Projekttyp hat eine Anfrage aus dem Portal keine Form —
             // siehe App\Portal\Actions\RequestService.
             'projectTypes' => LiveUpdate::live(ProjectType::query()->active()

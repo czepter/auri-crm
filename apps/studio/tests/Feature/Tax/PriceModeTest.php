@@ -156,3 +156,18 @@ it('converts catalog and package prices with the price mode', function () {
     app(ChangePriceMode::class)(false, null);
     expect($catalog->fresh()->unit_price)->toBe(10_000)->and($line->fresh()->unit_price)->toBe(10_000);
 });
+
+it('switches the price mode in the studio and lists the prices no net figure reproduces', function () {
+    CatalogItem::factory()->create(['title' => 'Buch', 'unit_price' => 10_000]);
+    $switch = fn (bool $included) => $this->actingAs($this->staff, 'staff')
+        ->patch('/einstellungen/ust', ['vat_mode' => 'standard', 'vat_rate' => 1900, 'prices_include_vat' => $included])
+        ->assertSessionHasNoErrors();
+
+    $switch(true);
+    // 99,99 € has no net price at 19 %.
+    CatalogItem::factory()->create(['title' => 'Album', 'unit_price' => 9_999]);
+
+    $this->get('/einstellungen/allgemein')->assertInertia(fn ($page) => $page
+        ->where('settings.pricesIncludeVat', true)
+        ->where('inexactNetPrices', [['title' => 'Album', 'price' => 9_999]]));
+});

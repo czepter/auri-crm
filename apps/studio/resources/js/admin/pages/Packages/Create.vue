@@ -12,7 +12,7 @@ import { Input } from '@/ui/input'
 import { Field } from '@/ui/field'
 import { Label } from '@/ui/label'
 
-defineProps<{ catalogItems: App.Catalog.Data.CatalogItemData[] }>()
+const props = defineProps<{ catalogItems: App.Catalog.Data.CatalogItemData[]; pricesIncludeVat?: boolean }>()
 const { t } = useI18n()
 
 const form = useForm({
@@ -48,6 +48,7 @@ function submit() {
 
   form
     .transform((data) => ({
+      prices_include_vat: props.pricesIncludeVat,
       ...data,
       items,
     }))

@@ -10,7 +10,7 @@ use App\Portal\Actions\RequestService;
 use App\Portal\Support\PortalOffers;
 use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
-use App\Tax\Support\TaxCalculator;
+use App\Tax\Support\PriceMode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -45,11 +45,10 @@ class ServiceController extends Controller
             // wurde. In der Schiene der Übersicht steht er auf drei Zeilen
             // begrenzt; wer ihm folgt, soll ihn zu Ende lesen können.
             'suggestion' => $offers->noteFor(auth('portal')->user(), $package),
-            // Paketpreise sind netto — dieselbe Rechnung, die das Angebot
-            // aufmacht. Ein Kleinunternehmer hat keinen Satz, und dann steht
+            // Dieselbe Rechnung, die das Angebot aufmacht. Ein Kleinunternehmer hat keinen Satz, und dann steht
             // unter dem Preis nichts: der Preis ist der Preis.
             'vatRate' => $rate ?: null,
-            'grossPrice' => $package->price === null ? null : $package->price + (new TaxCalculator)->vatFromNet($package->price, $rate),
+            'grossPrice' => $package->price === null ? null : PriceMode::endPrice($package->price, TaxCategory::Standard),
             'studio' => ['name' => StudioSettings::current()->display_name],
         ]);
     }

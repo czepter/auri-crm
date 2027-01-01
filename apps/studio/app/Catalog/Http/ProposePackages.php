@@ -4,6 +4,7 @@ namespace App\Catalog\Http;
 
 use App\Catalog\Support\PackageExtractor;
 use App\Catalog\Support\WebsiteFetcher;
+use App\Models\StudioSettings;
 use App\Quotes\Support\VatLines;
 use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
@@ -35,9 +36,9 @@ class ProposePackages
             'name' => $proposal['name'],
             'description' => $proposal['description'],
             'price' => $proposal['price'],
-            // A website shows end prices; package lines are net.
+            // A website shows end prices.
             'items' => [
-                ['title' => $proposal['name'], 'quantity' => 1, 'unit_price' => VatLines::fromGross($proposal['price'], $rate)['net']],
+                ['title' => $proposal['name'], 'quantity' => 1, 'unit_price' => StudioSettings::current()->prices_include_vat ? $proposal['price'] : VatLines::fromGross($proposal['price'], $rate)['net']],
                 ...array_map(fn (string $service) => ['title' => $service, 'quantity' => 1, 'unit_price' => null], $proposal['services']),
             ],
         ], ($this->extract)(($this->fetch)(str_contains($url, '://') ? $url : "https://{$url}")));

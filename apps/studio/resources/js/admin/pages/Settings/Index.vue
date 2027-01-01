@@ -26,6 +26,7 @@ const props = defineProps<{
   mailTemplates: { id: string; name: string }[]
   settings: App.Settings.Data.StudioSettingsData
   untaxedSinceSwitch?: { id: string; number: string }[]
+  inexactNetPrices?: { title: string; price: number }[]
   stripe: App.Settings.Data.PaymentSettingsData | null
   stripeStatus: { lastWebhookAt: string | null; lastPaidOn: string | null } | null
 }>()
@@ -160,7 +161,7 @@ const mailPreview = computed(() => {
 
       <template v-if="pane === 'general'">
         <ProfileForm ref="profileRef" :settings="settings" :font-pairs="fontPairs" :sections="['brand', 'legal', 'general', 'tax']" />
-        <VatForm ref="vatRef" :settings="settings" :untaxed="untaxedSinceSwitch" />
+        <VatForm ref="vatRef" :settings="settings" :untaxed="untaxedSinceSwitch" :inexact-net-prices="inexactNetPrices" />
       </template>
 
       <template v-else-if="pane === 'payment'">

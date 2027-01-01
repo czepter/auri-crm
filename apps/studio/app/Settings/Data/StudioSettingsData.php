@@ -50,6 +50,7 @@ class StudioSettingsData extends Data
         public int $vatRate,
         public ?string $vatNote,
         public ?string $taxedFrom,
+        public bool $pricesIncludeVat,
         public ?string $zeroRateNote,
         public int $quoteValidityDays,
         public int $paymentTermDays,
@@ -104,6 +105,7 @@ class StudioSettingsData extends Data
             vatMode: StudioSettings::current()->vat_mode,
             vatRate: TaxRates::at(TaxCategory::Standard, now()),
             vatNote: StudioSettings::current()->vat_note,
+            pricesIncludeVat: StudioSettings::current()->prices_include_vat,
             // Only a switch that still lies ahead; one in force shows as the mode itself.
             taxedFrom: StudioSettings::current()->taxedOn(now()) ? null : StudioSettings::current()->taxed_since?->toDateString(),
             zeroRateNote: StudioSettings::current()->zero_rate_note,

@@ -2190,6 +2190,7 @@
     "vatValidFrom": "Gültig ab",
     "untaxedSinceSwitch": "§ 19-Rechnungen ab Wechsel",
     "taxedFrom": "Regelbesteuerung ab {date}",
+    "pricesIncludeVat": "Preise inkl. USt.",
     "vatNoteLabel": "Rechnungshinweis",
     "vatNoteFieldLabel": "Hinweistext",
     "vatPreviewLabel": "Vorschau · Rechnungshinweis",
