@@ -1,0 +1,103 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest'
+import { createApp, nextTick } from 'vue'
+import { createI18n } from 'vue-i18n'
+import de from '@/locales/de.json'
+import Create from './Create.vue'
+import meta from './Create.stories'
+
+const sent = vi.hoisted(() => ({ payload: null as Record<string, unknown> | null, errors: {} as Record<string, string> }))
+
+vi.mock('@inertiajs/vue3', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@inertiajs/vue3')>()
+  const { reactive } = await import('vue')
+
+  return {
+    ...actual,
+    usePage: () => ({ props: { auth: { user: { name: 'Team Nordlicht' }, can: [] }, nav: {}, brand: 'Atelier Nordlicht', recent: [], ...meta.parameters.page } }),
+    router: { ...actual.router, on: () => () => {} },
+    useForm: () => reactive({
+      processing: false,
+      errors: sent.errors,
+      transform: (build: () => Record<string, unknown>) => {
+        const send = () => { sent.payload = build() }
+        return { post: send, put: send }
+      },
+    }),
+  }
+})
+
+const project = (meta.args as { billable: App.Crm.Data.CaseSuggestionData[] }).billable[0]
+const line = (id: string, quoteId: string, pricesIncludeVat: boolean) =>
+  ({ id, quoteId, title: id, description: null, quantity: 1, unitPrice: 100_000, vatRate: null, taxCategory: 'standard', pricesIncludeVat })
+const offer = (id: string) => ({ id, number: id, gross: 100_000, notice: null, gap: null })
+
+const freeRow = { payload: { due_on: '2027-01-15', prices_include_vat: true, items: [{ title: 'frei', description: null, quantity: 1, unit_price: 5_000 }] }, contact: null, id: 'd-1' }
+
+function mount(draft: unknown = null) {
+  const app = createApp(Create, {
+    ...(meta.args as object),
+    draft,
+    project,
+    studioSettings: { ...(meta.args as { studioSettings: object }).studioSettings, pricesIncludeVat: true },
+    quoteLines: { [project.id]: [line('net', 'N', false), line('end', 'E', true)] },
+    quoteOffers: { [project.id]: [offer('N'), offer('E')] },
+  } as never)
+  app.config.globalProperties.$page = { props: { brand: 'Atelier Nordlicht' } } as typeof app.config.globalProperties.$page
+  app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+  const root = document.createElement('div')
+  document.body.append(root)
+  app.mount(root)
+
+  const button = (text: string) => [...root.querySelectorAll('button')].find((node) => node.textContent?.includes(text))!
+  const take = async (id: string) => {
+    button(`Angebot ${id}`).click()
+    await nextTick()
+  }
+  const mode = () => {
+    button(de.invoicesCreate.saveDraft).click()
+    return sent.payload!.prices_include_vat
+  }
+
+  return { root, take, mode }
+}
+
+describe('Preismodus der Rechnung', () => {
+  it.each([['N', 'E', false], ['E', 'N', true]])('follows the first quote line on it: %s then %s', async (first, second, included) => {
+    const { take, mode } = mount()
+
+    await take(first)
+    await take(second)
+
+    expect(mode()).toBe(included)
+  })
+
+  it('follows a quote line taken after a free row', async () => {
+    const { take, mode } = mount(freeRow)
+
+    await take('N')
+
+    expect(mode()).toBe(false)
+  })
+
+  it('returns to the studio once the quote line is removed', async () => {
+    const { root, take, mode } = mount(freeRow)
+    await take('N')
+
+    const click = async (text: string) => {
+      ;[...root.querySelectorAll('button')].find((node) => node.textContent?.includes(text))!.click()
+      await nextTick()
+    }
+    await click('net')
+    await click(de.common.remove)
+
+    expect(mode()).toBe(true)
+  })
+
+  it('shows why the server refused the price mode', () => {
+    sent.errors = { prices_include_vat: 'Netto und Brutto gemischt' }
+
+    expect(mount().root.textContent).toContain('Netto und Brutto gemischt')
+    sent.errors = {}
+  })
+})

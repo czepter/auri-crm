@@ -246,9 +246,13 @@ const doubleBillingWarnings = computed(() => {
   })
 })
 
-// A quote's lines bring their unit along; typed prices keep the one they were typed in.
-function priceMode(included: boolean) {
-  if (draft.value.pricesIncludeVat === included || draft.value.rows.some((row) => !row.installmentId)) return
+// A quote's lines bring their unit along, whatever was on the invoice before them.
+const linePricesIncludeVat = computed(() => draft.value.rows
+  .map((row) => projectLines.value.find((line) => (line.id ? row.quoteItemId === line.id : row.timeQuoteId === line.timeQuoteId)))
+  .find(Boolean)?.pricesIncludeVat)
+
+watch(() => linePricesIncludeVat.value ?? props.studioSettings.pricesIncludeVat, (included) => {
+  if (draft.value.pricesIncludeVat === included) return
 
   draft.value.pricesIncludeVat = included
   draft.value.rows = draft.value.rows.map((row) => {
@@ -256,14 +260,9 @@ function priceMode(included: boolean) {
 
     return rate ? { ...row, unitPrice: centsToEuros(included ? rate.amount : rate.net) } : row
   })
-}
-
-watch(() => draft.value.rows.length, (count) => {
-  if (count === 0) draft.value.pricesIncludeVat = props.studioSettings.pricesIncludeVat
 })
 
 function takeLines(lines: QuoteLine[]) {
-  if (lines[0]?.pricesIncludeVat !== undefined) priceMode(lines[0].pricesIncludeVat)
   draft.value.rows = [...draft.value.rows, ...lines.map((line) => ({
     title: line.title,
     description: line.description ?? '',
@@ -472,7 +471,7 @@ function saveDraft() {
             <LetterField v-model="texts.intro" bare />
           </Field>
 
-          <Field :label="$t('quotes.items')" :error="errors.items ?? lineError">
+          <Field :label="$t('quotes.items')" :error="errors.items ?? errors.prices_include_vat ?? lineError">
             <QuotePositionsCard
               v-model="draft"
               mode="classic"
