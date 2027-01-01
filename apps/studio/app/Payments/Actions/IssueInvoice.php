@@ -184,7 +184,7 @@ class IssueInvoice
                         'quantity' => $row === null ? ($position['quantity'] ?? 1) : 1,
                         'unit_price' => $row === null
                             ? ($position['unit_price'] ?? 0)
-                            : InvoiceFigures::forInstallment($row, $position['vat_rate'] ?? null, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null)->net,
+                            : InvoiceFigures::forInstallment($row, $position['vat_rate'] ?? null, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null, $invoice)->net,
                         'discount_type' => $row === null ? ($position['discount_type'] ?? null) : null,
                         'discount_value' => $row === null ? ($position['discount_value'] ?? null) : null,
                         'vat_rate' => $position['vat_rate'] ?? null,
@@ -373,6 +373,20 @@ class IssueInvoice
         }
     }
 
+    private static function storePositionLines(Invoice $invoice, InvoiceFigures $figures): void
+    {
+        $breakdown = InvoiceFigures::itemBreakdown($invoice, $figures);
+
+        foreach ($invoice->items as $item) {
+            $item->update(['tax_lines' => array_map(fn (array $line) => [
+                'category' => ($invoice->vat_mode === 'small_business'
+                    ? $item->quoteItem?->taxCategory() ?? TaxCategory::Standard
+                    : TaxCategory::ofRate($line['rate']))->value,
+                ...$line,
+            ], $breakdown[$item->id]['rates'] ?? [])]);
+        }
+    }
+
     private static function ensureRecipient(?Contact $contact, ?ClientCase $project): void
     {
         $primary = $project?->primaryContact();
@@ -469,6 +483,8 @@ class IssueInvoice
             if ($figures->rates !== []) {
                 $invoice->forceFill(['tax_lines' => $figures->rates])->save();
             }
+
+            self::storePositionLines($loaded, $figures);
 
             AuditLogger::record(
                 event: 'payments.invoice.issued',

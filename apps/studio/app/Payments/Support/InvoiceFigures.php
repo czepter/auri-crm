@@ -14,6 +14,12 @@ use App\Quotes\Enums\DiscountType;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\DiscountCalculator;
 use App\Quotes\Support\VatLines;
+use App\Tax\Data\TaxContext;
+use App\Tax\Data\TaxLine;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxCalculator;
+use App\Tax\Support\TaxRates;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 /**
@@ -73,7 +79,7 @@ final class InvoiceFigures
         // Rates alone keep their plan's own split over the quote's rates (#412).
         return $invoice->items->whereNull('payment_installment_id')->isNotEmpty()
             ? self::forPositions($invoice->items, $invoice->discount_type, $invoice->discount_value, invoice: $invoice)
-            : (self::forFinal($invoice) ?? self::forGross($invoice->amount(), self::acceptedQuote($invoice), self::isSincePaymentsPerQuote($invoice), $invoice));
+            : (self::forFinal($invoice) ?? self::forGross($invoice->amount(), self::acceptedQuote($invoice), self::isSincePaymentsPerQuote($invoice), $invoice, $invoice->installments->first(), $invoice));
     }
 
     /**
@@ -1799,12 +1805,17 @@ final class InvoiceFigures
      */
     public static function deposits(Invoice $invoice): Collection
     {
-        $rate = $invoice->installments->first();
+        // An unsaved preview comes after every invoice that exists.
+        return self::standing($invoice->installments->first(), $invoice->exists ? $invoice->id : null);
+    }
+
+    /** @return Collection<int, array{invoice: Invoice, figures: self}> */
+    private static function standing(?PaymentInstallment $rate, ?int $beforeId): Collection
+    {
         $group = $rate?->quoteGroupKey();
 
         return Invoice::query()
-            // An unsaved preview comes after every invoice that exists.
-            ->when($invoice->exists, fn ($query) => $query->where('id', '<', $invoice->id))
+            ->when($beforeId !== null, fn ($query) => $query->where('id', '<', $beforeId))
             ->whereNull('cancelled_at')
             ->whereHas('installments', fn ($query) => $query->where('payment_plan_id', $rate?->payment_plan_id))
             ->with(['installments.plan.case', 'items', 'creditNotes', 'case'])
@@ -1845,28 +1856,94 @@ final class InvoiceFigures
         $remaining = QuoteLines::remainingForFinal($quote, $invoice);
         $quoteLines = $remaining !== null ? $remaining['vatLines'] : $quote->vatLines();
 
-        if ($quoteLines === []) {
+        if (array_sum(self::target($quoteLines)) <= 0) {
             return null;
         }
 
-        $deposits = self::deposits($invoice);
         $gross = $invoice->amount();
-        $rates = [];
+        $booked = self::booked(self::deposits($invoice));
+        $target = self::target($quoteLines);
 
-        foreach (VatLines::grossShares($quoteLines, $gross + $deposits->sum(fn (array $deposit) => $deposit['figures']->gross)) as $rate => $share) {
-            $rates[$rate] = VatLines::fromGross($share, $rate);
+        foreach ($booked as $line) {
+            $target[$line->category->value] ??= 0;
         }
 
-        foreach ($deposits->flatMap(fn (array $deposit) => $deposit['figures']->rates) as $line) {
-            $rates[$line['rate']] ??= ['rate' => $line['rate'], 'net' => 0, 'vat' => 0];
-            $rates[$line['rate']]['net'] -= $line['net'];
-            $rates[$line['rate']]['vat'] -= $line['vat'];
-        }
-
-        $rates = array_values(array_filter($rates, fn (array $line) => $line['net'] !== 0 || $line['vat'] !== 0)) ?: [VatLines::fromGross(0, (int) $quote->vat_rate)];
+        $context = self::context($quote, $quoteLines, $invoice);
+        $final = (new TaxCalculator)->final($gross, $target, $booked, $context);
+        $rates = self::byRate($final->lines) ?: [VatLines::fromGross(0, (int) $quote->vat_rate)];
         $net = array_sum(array_column($rates, 'net'));
 
         return new self($gross, $net, $gross - $net, count($rates) === 1 ? $rates[0]['rate'] : (int) $quote->vat_rate, $quote->vat_note, $rates);
+    }
+
+    /**
+     * @param  list<array{rate: int, net: int, vat: int}>  $quoteLines
+     * @return array<string, int> category => gross
+     */
+    private static function target(array $quoteLines): array
+    {
+        $target = [];
+
+        foreach ($quoteLines as $line) {
+            $category = TaxCategory::ofRate($line['rate'])->value;
+            $target[$category] = ($target[$category] ?? 0) + $line['net'] + $line['vat'];
+        }
+
+        return $target;
+    }
+
+    /**
+     * R6.
+     *
+     * @param  Collection<int, array{invoice: Invoice, figures: self}>  $deposits
+     * @return list<TaxLine>
+     */
+    private static function booked(Collection $deposits): array
+    {
+        return $deposits->flatMap(fn (array $deposit) => array_map(
+            fn (array $line) => new TaxLine(
+                $deposit['figures']->smallBusiness ? TaxCategory::Standard : TaxCategory::ofRate($line['rate']),
+                $line['rate'],
+                $line['net'],
+                $line['vat'],
+            ),
+            $deposit['figures']->rates,
+        ))->all();
+    }
+
+    /**
+     * A rate recorded for the date of the service wins over the quote's.
+     *
+     * @param  list<array{rate: int, net: int, vat: int}>  $quoteLines
+     */
+    private static function context(Quote $quote, array $quoteLines, ?Invoice $invoice): TaxContext
+    {
+        $date = $invoice?->case?->primaryShoot?->date ?? $invoice?->issued_at ?? now();
+        $rates = [];
+
+        foreach ($quoteLines as $line) {
+            $rates[TaxCategory::ofRate($line['rate'])->value] = $line['rate'];
+        }
+
+        return new TaxContext(
+            true,
+            TaxRates::scheduled(TaxCategory::Standard, $date) ?? $rates[TaxCategory::Standard->value] ?? (int) $quote->vat_rate,
+            TaxRates::scheduled(TaxCategory::Reduced, $date) ?? $rates[TaxCategory::Reduced->value] ?? TaxRates::at(TaxCategory::Reduced, $date),
+        );
+    }
+
+    /**
+     * @param  list<TaxLine>  $lines
+     * @return list<array{rate: int, net: int, vat: int}>
+     */
+    private static function byRate(array $lines): array
+    {
+        return collect($lines)
+            ->groupBy('rate')
+            ->map(fn (Collection $group, int $rate) => ['rate' => $rate, 'net' => $group->sum('net'), 'vat' => $group->sum('vat')])
+            ->sortByDesc(fn (array $line) => $line['net'] + $line['vat'])
+            ->values()
+            ->all();
     }
 
     /** Invoices issued before keep the figures they went out with. */
@@ -1916,7 +1993,7 @@ final class InvoiceFigures
         }
 
         foreach ($picked as $item) {
-            foreach (self::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null)->rates as $line) {
+            foreach (self::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null, $invoice)->rates as $line) {
                 $lines[] = $line;
             }
         }
@@ -1935,7 +2012,7 @@ final class InvoiceFigures
         return new self($net + $vat, $net, $vat, $rates[0]['rate'] ?? $defaultRate, $isSmallBusiness ? $vatNote : null, $rates, $isSmallBusiness);
     }
 
-    public static function forInstallment(?PaymentInstallment $installment, ?int $itemVatRate, bool $smallBusiness, int $defaultRate, ?Invoice $invoice = null): self
+    public static function forInstallment(?PaymentInstallment $installment, ?int $itemVatRate, bool $smallBusiness, int $defaultRate, ?Invoice $invoice = null, ?Invoice $before = null): self
     {
         $gross = (int) $installment?->amount;
 
@@ -1965,7 +2042,7 @@ final class InvoiceFigures
                 ? $invoice
                 : null;
 
-            return self::forGross($gross, $quote, $invoice === null || self::isSincePaymentsPerQuote($invoice), $invoiceForQuote);
+            return self::forGross($gross, $quote, $invoice === null || self::isSincePaymentsPerQuote($invoice), $invoiceForQuote, $installment, $before ?? $invoice);
         }
 
         if ($invoice !== null && $invoice->exists && $invoice->vat_mode !== null) {
@@ -2161,6 +2238,16 @@ final class InvoiceFigures
 
         if ($items->isEmpty()) {
             return [];
+        }
+
+        if ($items->every(fn (InvoiceItem $item) => $item->tax_lines !== null)) {
+            return $items->mapWithKeys(function (InvoiceItem $item) {
+                $rates = array_map(fn (array $line) => Arr::only($line, ['rate', 'net', 'vat']), $item->tax_lines);
+                $net = array_sum(array_column($rates, 'net'));
+                $vat = array_sum(array_column($rates, 'vat'));
+
+                return [$item->id => ['gross' => $net + $vat, 'net' => $net, 'vat' => $vat, 'rates' => $rates]];
+            })->all();
         }
 
         if ($items->count() === 1) {
@@ -3055,7 +3142,7 @@ final class InvoiceFigures
         return $result;
     }
 
-    private static function forGross(int $gross, ?Quote $quote, bool $byLine, ?Invoice $invoice = null): self
+    private static function forGross(int $gross, ?Quote $quote, bool $byLine, ?Invoice $invoice = null, ?PaymentInstallment $installment = null, ?Invoice $before = null): self
     {
         $frozen = $invoice !== null && $invoice->exists && $invoice->vat_mode !== null;
         $settings = ! $frozen && $quote === null ? StudioSettings::current() : null;
@@ -3089,6 +3176,18 @@ final class InvoiceFigures
             $remaining !== null && $remaining['vatLines'] !== [] => $remaining['vatLines'],
             default => $quote->vatLines(),
         };
+
+        if ($byLine && $gross > 0 && array_sum(self::target($quoteLines)) > 0 && $installment?->payment_plan_id !== null) {
+            $rates = self::byRate((new TaxCalculator)->installment(
+                $gross,
+                self::target($quoteLines),
+                self::booked(self::standing($installment, $before?->exists ? $before->id : $installment->invoice_id)),
+                self::context($quote, $quoteLines, $before),
+            ));
+            $net = array_sum(array_column($rates, 'net'));
+
+            return new self($gross, $net, $gross - $net, count($rates) === 1 ? $rates[0]['rate'] : $rate, $note, $rates);
+        }
 
         // A quote whose only line rate is not its own is taxed at the line's.
         if (count($quoteLines) === 1 && $byLine) {

@@ -580,7 +580,7 @@ class InvoiceController extends Controller
         $quote = $time ?? $line?->quote;
 
         if ($quote?->vat_mode === 'standard' && ($category === null || $category === ($line?->taxCategory() ?? TaxCategory::Standard))) {
-            return $line?->vat_rate ?? $quote->vat_rate;
+            return TaxRates::scheduled($category ?? $line?->taxCategory() ?? TaxCategory::Standard, $issuedAt) ?? $line?->vat_rate ?? $quote->vat_rate;
         }
 
         return TaxRates::column($category, $issuedAt);

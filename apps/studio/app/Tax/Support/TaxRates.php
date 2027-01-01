@@ -17,12 +17,17 @@ final class TaxRates
             return 0;
         }
 
+        return self::scheduled($category, $date)
+            ?? ($category === TaxCategory::Reduced ? self::REDUCED : StudioSettings::current()->vat_rate);
+    }
+
+    public static function scheduled(TaxCategory $category, CarbonInterface $date): ?int
+    {
         return TaxRate::query()
             ->where('category', $category)
             ->whereDate('valid_from', '<=', $date->toDateString())
             ->latest('valid_from')
-            ->value('rate')
-            ?? ($category === TaxCategory::Reduced ? self::REDUCED : StudioSettings::current()->vat_rate);
+            ->value('rate');
     }
 
     /**

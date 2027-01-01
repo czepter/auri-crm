@@ -22,12 +22,12 @@ class InvoiceItem extends Model
 
     protected $fillable = [
         'invoice_id', 'title', 'description', 'quantity', 'unit_price',
-        'discount_type', 'discount_value', 'vat_rate', 'payment_installment_id', 'quote_item_id', 'time_quote_id', 'sort_order',
+        'discount_type', 'discount_value', 'vat_rate', 'payment_installment_id', 'quote_item_id', 'time_quote_id', 'sort_order', 'tax_lines',
     ];
 
     protected function casts(): array
     {
-        return ['discount_type' => DiscountType::class];
+        return ['discount_type' => DiscountType::class, 'tax_lines' => 'array'];
     }
 
     public function invoice(): BelongsTo
