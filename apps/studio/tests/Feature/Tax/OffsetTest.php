@@ -301,3 +301,16 @@ it('offers the payable of a Schlussrechnung with a § 19 deduction for its Gutsc
     $this->postJson("/rechnungen/{$final->public_id}/gutschrift/berechnen", ['positions' => [1]])
         ->assertOk()->assertJsonPath('amount', 45_000)->assertJsonPath('over', false);
 });
+
+it('splits a § 19 deposit without moving the rates of a mixed quote', function () {
+    [$first, $second, $third] = taxedPlan(['standard' => 60_000, 'reduced' => 40_000], [30_000, 30_000, 40_000]);
+    app(IssueInvoice::class)($first);
+    offsetSwitch();
+    $middle = offsetFresh(app(IssueInvoice::class)($second->fresh()));
+    $final = offsetFresh(app(IssueInvoice::class)($third->fresh()));
+    $vat = fn (Invoice $invoice) => array_column(InvoiceFigures::forInvoice($invoice)->rates, 'vat', 'rate');
+
+    expect($vat($middle))->toBe([1900 => 2_874, 700 => 785])
+        ->and($vat($final))->toBe([1900 => 6_706, 700 => 1_832])
+        ->and(InvoiceFigures::forInvoice($final)->offset)->toBe(30_000);
+});

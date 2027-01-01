@@ -178,9 +178,13 @@ final class TaxCalculator
      */
     public function installment(int $amount, array $target, array $booked, TaxContext $context): array
     {
+        // A § 19 payment has no rate of its own, so it covers every category in proportion.
+        $paid = $this->apportion(array_sum(array_map(fn (TaxLine $line) => $this->untaxed($line, $context) ? $line->gross() : 0, $booked)), $target);
+        $booked = array_filter($booked, fn (TaxLine $line) => ! $this->untaxed($line, $context));
+
         $open = [];
         foreach ($target as $key => $gross) {
-            $open[$key] = max(0, $gross - $this->gross($booked, $key));
+            $open[$key] = max(0, $gross - $this->gross($booked, $key) - $paid[$key]);
         }
 
         $lines = [];
@@ -208,9 +212,8 @@ final class TaxCalculator
      */
     public function final(int $amount, array $target, array $booked, TaxContext $context): FinalTax
     {
-        $untaxed = fn (TaxLine $line) => $context->taxed && $line->rate === 0 && $line->category !== TaxCategory::Zero;
-        $offset = array_sum(array_map(fn (TaxLine $line) => $line->gross(), array_filter($booked, $untaxed)));
-        $deducted = array_filter($booked, fn (TaxLine $line) => ! $untaxed($line));
+        $offset = array_sum(array_map(fn (TaxLine $line) => $this->untaxed($line, $context) ? $line->gross() : 0, $booked));
+        $deducted = array_filter($booked, fn (TaxLine $line) => ! $this->untaxed($line, $context));
 
         $deviation = $amount - (array_sum($target) - array_sum(array_map(fn (TaxLine $line) => $line->gross(), $booked)));
         foreach ($this->apportion(abs($deviation), $target) as $key => $share) {
@@ -295,6 +298,11 @@ final class TaxCalculator
         }
 
         return $shares;
+    }
+
+    private function untaxed(TaxLine $line, TaxContext $context): bool
+    {
+        return $context->taxed && $line->rate === 0 && $line->category !== TaxCategory::Zero;
     }
 
     /** @param  array<TaxLine>  $lines */
