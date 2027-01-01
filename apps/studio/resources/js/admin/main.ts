@@ -5,6 +5,7 @@ import de from '../locales/de.json'
 import { focusFirstError, focusInvalid } from './lib/focusInvalid'
 import { initTheme } from './lib/theme'
 import { mercure } from '../lib/mercureLive'
+import { clearHistoryInAllTabs } from '../lib/clearHistoryInAllTabs'
 import '../../css/admin.css'
 import 'vue-sonner/style.css'
 
@@ -45,6 +46,8 @@ document.addEventListener('invalid', (event) => {
 router.on('error', () => requestAnimationFrame(focusFirstError))
 
 initTheme()
+
+clearHistoryInAllTabs()
 
 createInertiaApp({
   live: mercure(() => usePage().props.live as string | null),

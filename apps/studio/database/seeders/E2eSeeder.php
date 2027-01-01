@@ -63,8 +63,8 @@ class E2eSeeder extends Seeder
     /** The client's magic link, spelled the same way in gallery-selection.spec.ts. */
     public const ACCESS_TOKEN = 'e2e-zugang';
 
-    /** A second one for back-button.spec.ts: a magic link is spent once. */
-    public const BACK_ACCESS_TOKEN = 'e2e-zugang-zurueck';
+    /** For back-button.spec.ts, one per test: a magic link is spent once. */
+    public const BACK_ACCESS_TOKENS = ['e2e-zugang-zurueck', 'e2e-zugang-geladen', 'e2e-zugang-tabs'];
 
     public function run(): void
     {
@@ -132,7 +132,7 @@ class E2eSeeder extends Seeder
     {
         $contact = Contact::query()->where('email', 'e2e-kundin@example.test')->firstOrFail();
 
-        foreach ([self::ACCESS_TOKEN, self::BACK_ACCESS_TOKEN] as $token) {
+        foreach ([self::ACCESS_TOKEN, ...self::BACK_ACCESS_TOKENS] as $token) {
             ClientAccess::updateOrCreate(
                 ['token_hash' => ClientAccess::hash($token)],
                 ['contact_id' => $contact->id, 'expires_at' => now()->addDays(ClientAccess::INVITATION_VALID_FOR_DAYS)],

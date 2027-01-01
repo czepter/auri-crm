@@ -29,6 +29,7 @@ use App\Http\Middleware\EnsurePortalMaintenanceClosure;
 use App\Http\Middleware\EnsurePortalSessionLifecycle;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\MarkSilentWrite;
+use App\Http\Middleware\NoStoreWhenSignedIn;
 use App\Http\Middleware\RequireStudioOnboarding;
 use App\Integration\Console\Commands\CheckIntegrationsCommand;
 use App\Integration\Console\Commands\CreateApiTokenCommand;
@@ -178,6 +179,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // request logs — see App\Http\Middleware\AssignRequestId.
         $middleware->prepend(AssignRequestId::class);
 
+        // Prepended, so a 404 from route model binding passes through it too.
+        $middleware->web(prepend: [NoStoreWhenSignedIn::class]);
         $middleware->web(append: [
             EnsurePortalSessionLifecycle::class,
             HandleInertiaRequests::class,
