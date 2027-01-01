@@ -6,6 +6,8 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Support\DiscountCalculator;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxRates;
 use App\Tax\Models\Concerns\HasTaxCategory;
 use Database\Factories\Quotes\QuoteItemFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -49,6 +51,12 @@ class QuoteItem extends Model
      * recomputed from discount_type/discount_value every time the row is
      * saved, never left stale and never re-derived a second way elsewhere.
      */
+    /** A line written under § 19 stores no rate and follows its category once the studio charges VAT. */
+    public function getVatRateAttribute(?int $stored): ?int
+    {
+        return $stored ?? ($this->tax_category === TaxCategory::Reduced ? TaxRates::column($this->tax_category, now()) : null);
+    }
+
     protected static function booted(): void
     {
         static::saving(function (self $item) {

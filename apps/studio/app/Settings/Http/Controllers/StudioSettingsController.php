@@ -3,6 +3,7 @@
 namespace App\Settings\Http\Controllers;
 
 use App\Catalog\Models\CatalogItem;
+use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
 use App\Concerns\AuthorizesStaffSettings;
 use App\Concerns\FramesPreview;
@@ -44,6 +45,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -262,20 +264,28 @@ class StudioSettingsController extends Controller
         ]);
 
         $actor = auth('staff')->user();
-        app(ChangeTaxStatus::class)(
-            $validated['vat_mode'],
-            isset($validated['vat_valid_from']) ? CarbonImmutable::parse($validated['vat_valid_from']) : null,
-            $actor,
-            (bool) ($validated['vat_limit_exceeded'] ?? false),
-        );
-        if ($validated['vat_mode'] === 'standard' && isset($validated['prices_include_vat'])) {
-            app(ChangePriceMode::class)((bool) $validated['prices_include_vat'], $actor);
-        }
-        $this->setStandardRate($validated['vat_rate'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
-        app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
 
-        if (array_key_exists('zero_rate_note', $validated)) {
-            app(UpdateStudioSetting::class)('zero_rate_note', $validated['zero_rate_note'], $actor);
+        try {
+            DB::transaction(function () use ($validated, $actor) {
+                app(ChangeTaxStatus::class)(
+                    $validated['vat_mode'],
+                    isset($validated['vat_valid_from']) ? CarbonImmutable::parse($validated['vat_valid_from']) : null,
+                    $actor,
+                    (bool) ($validated['vat_limit_exceeded'] ?? false),
+                );
+                if ($validated['vat_mode'] === 'standard' && isset($validated['prices_include_vat'])) {
+                    app(ChangePriceMode::class)((bool) $validated['prices_include_vat'], $actor);
+                }
+                $this->setStandardRate($validated['vat_rate'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
+                app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
+
+                if (array_key_exists('zero_rate_note', $validated)) {
+                    app(UpdateStudioSetting::class)('zero_rate_note', $validated['zero_rate_note'], $actor);
+                }
+            });
+        } finally {
+            // A rollback must not leave the refused values in the settings cache.
+            StudioSettings::forgetCurrent();
         }
 
         return back();
@@ -291,6 +301,7 @@ class StudioSettingsController extends Controller
         $priced = [
             ...CatalogItem::query()->whereNotNull('unit_price')->get()->map(fn (CatalogItem $item) => [$item->title, (int) $item->unit_price, TaxCategory::tryFrom((string) $item->tax_category) ?? TaxCategory::Standard]),
             ...PackageItem::query()->whereNotNull('unit_price')->get()->map(fn (PackageItem $item) => [$item->title, (int) $item->unit_price, $item->taxCategory()]),
+            ...Package::query()->whereNotNull('hourly_rate')->get()->map(fn (Package $package) => [$package->name, (int) $package->hourly_rate, TaxCategory::Standard]),
         ];
 
         return array_values(array_map(

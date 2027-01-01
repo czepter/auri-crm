@@ -10,6 +10,8 @@ use App\Models\StudioSettings;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Database\QueryException;
@@ -235,3 +237,25 @@ it('calculates the invoice form at the status of the date of service', function 
     expect($response->json('vatSettings.mode'))->toBe($mode)
         ->and(array_column($response->json('figures.vatLines'), 'vat'))->toBe($mode === 'standard' ? $vat : []);
 })->with('service dates around the switch');
+
+it('taxes a pre-switch § 19 draft line at the rate of its category', function () {
+    app(UpdateStudioSetting::class)('prices_include_vat', true, null);
+    $project = bookedContactProject();
+    $quote = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft]);
+    $quote->items()->create(['title' => 'Buch', 'quantity' => 1, 'tax_category' => 'reduced', 'unit_price' => 10_700]);
+    $quote->recalculateTotal();
+    switchToTaxed('2026-01-01');
+    $quote->refresh()->snapshotVat();
+
+    expect($quote->fresh()->gross())->toBe(10_700)
+        ->and($quote->fresh()->tax_lines)->toEqual([['category' => 'reduced', 'rate' => 700, 'net' => 10_000, 'vat' => 700]]);
+});
+
+it('saves nothing of the switch when a later field is refused', function () {
+    app(UpdateStudioSetting::class)('prices_include_vat', true, null);
+    patchTaxed(['vat_valid_from' => '2027-01-01', 'prices_include_vat' => false, 'vat_note' => 'neu'])->assertSessionHasErrors('prices_include_vat');
+
+    StudioSettings::forgetCurrent();
+
+    expect(StudioSettings::current()->taxed_since)->toBeNull();
+});
