@@ -246,13 +246,18 @@ const doubleBillingWarnings = computed(() => {
   })
 })
 
-// A quote's lines bring their unit along, whatever was on the invoice before them.
-const linePricesIncludeVat = computed(() => draft.value.rows
-  .map((row) => projectLines.value.find((line) => (line.id ? row.quoteItemId === line.id : row.timeQuoteId === line.timeQuoteId)))
-  .find(Boolean)?.pricesIncludeVat)
+// A quote's lines bring their unit along, but a typed number never changes its own.
+const lineModes = computed(() => draft.value.rows
+  .map((row) => projectLines.value.find((line) => (line.id ? row.quoteItemId === line.id : row.timeQuoteId === line.timeQuoteId))?.pricesIncludeVat)
+  .filter((mode) => mode !== undefined))
+const wantedMode = computed(() => lineModes.value[0] ?? props.studioSettings.pricesIncludeVat)
+const isAmount = (discount: string) => discount !== '' && !discount.includes('%')
+const hasTyped = computed(() => isAmount(draft.value.discount) || draft.value.rows.some((row) =>
+  !row.installmentId && !row.quoteItemId && !row.timeQuoteId && (String(row.unitPrice) !== '' || isAmount(row.discount))))
+const priceModeConflict = computed(() => hasTyped.value && wantedMode.value !== draft.value.pricesIncludeVat)
 
-watch(() => linePricesIncludeVat.value ?? props.studioSettings.pricesIncludeVat, (included) => {
-  if (draft.value.pricesIncludeVat === included) return
+watch([wantedMode, () => draft.value.rows.length], ([included]) => {
+  if (hasTyped.value || draft.value.pricesIncludeVat === included) return
 
   draft.value.pricesIncludeVat = included
   draft.value.rows = draft.value.rows.map((row) => {
@@ -320,6 +325,7 @@ const clientErrors = ref<Record<string, string>>({})
 const errors = computed<Record<string, string | undefined>>(() => ({
   ...(form.errors as Record<string, string | undefined>),
   ...clientErrors.value,
+  ...(priceModeConflict.value ? { prices_include_vat: t('invoicesCreate.priceModesMixed') } : {}),
 }))
 const lineError = computed(() =>
   errors.value.discount
@@ -337,7 +343,7 @@ onUnmounted(stopLive)
 function validate(): boolean {
   clientErrors.value = validateQuoteDraft(draft.value, { amount: t('common.invalid.amount'), discount: t('common.invalid.discount') })
 
-  return Object.keys(clientErrors.value).length === 0
+  return !priceModeConflict.value && Object.keys(clientErrors.value).length === 0
 }
 
 function submit() {

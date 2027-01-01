@@ -55,8 +55,9 @@ function mount(draft: unknown = null) {
     await nextTick()
   }
   const mode = () => {
+    sent.payload = null
     button(de.invoicesCreate.saveDraft).click()
-    return sent.payload!.prices_include_vat
+    return (sent.payload as Record<string, unknown> | null)?.prices_include_vat
   }
 
   return { root, take, mode }
@@ -72,26 +73,27 @@ describe('Preismodus der Rechnung', () => {
     expect(mode()).toBe(included)
   })
 
-  it('follows a quote line taken after a free row', async () => {
-    const { take, mode } = mount(freeRow)
+  it('keeps the unit of a typed price and says so when a line of the other unit joins it', async () => {
+    const { root, take, mode } = mount(freeRow)
 
     await take('N')
 
-    expect(mode()).toBe(false)
+    expect(mode()).toBeUndefined()
+    expect(root.textContent).toContain(de.invoicesCreate.priceModesMixed)
   })
 
-  it('returns to the studio once the quote line is removed', async () => {
-    const { root, take, mode } = mount(freeRow)
-    await take('N')
-
+  it('keeps the unit of a typed price once the quote line is removed', async () => {
+    const { root, mode } = mount({ ...freeRow, payload: { ...freeRow.payload, prices_include_vat: false, items: [{ title: 'net', quantity: 1, unit_price: 100_000, quote_item_id: 'net' }, ...freeRow.payload.items] } })
     const click = async (text: string) => {
       ;[...root.querySelectorAll('button')].find((node) => node.textContent?.includes(text))!.click()
       await nextTick()
     }
+
     await click('net')
     await click(de.common.remove)
 
-    expect(mode()).toBe(true)
+    expect(root.textContent).toContain(de.invoicesCreate.priceModesMixed)
+    expect(mode()).toBeUndefined()
   })
 
   it('shows why the server refused the price mode', () => {
