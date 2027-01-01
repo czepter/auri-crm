@@ -93,7 +93,13 @@ final class DraftQuote
             'time_sort_order' => $validated['time_sort_order'] ?? 0,
         ]);
 
-        $items = collect($validated['items'] ?? [])->values()->map(function (array $item, int $index) use ($validated) {
+        $serviceOn = CarbonImmutable::parse($validated['service_on'] ?? now());
+        $columns = [];
+        $column = function (?string $category) use (&$columns, $serviceOn): ?int {
+            return $columns[$category ?? ''] ??= TaxRates::column(TaxCategory::tryFrom($category ?? ''), $serviceOn);
+        };
+
+        $items = collect($validated['items'] ?? [])->values()->map(function (array $item, int $index) use ($validated, $column) {
             $quoteItem = new QuoteItem([
                 'title' => $item['title'] ?? '',
                 'description' => $item['description'] ?? null,
@@ -102,7 +108,7 @@ final class DraftQuote
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => $item['discount_value'] ?? null,
                 'tax_category' => $item['tax_category'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? $validated['paper_rate'] ?? TaxRates::column(TaxCategory::tryFrom($item['tax_category'] ?? ''), CarbonImmutable::parse($validated['service_on'] ?? now())),
+                'vat_rate' => $item['vat_rate'] ?? $validated['paper_rate'] ?? $column($item['tax_category'] ?? null),
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,
                 'outcome' => $item['outcome'] ?? null,

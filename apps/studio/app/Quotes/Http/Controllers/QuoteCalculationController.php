@@ -2,6 +2,7 @@
 
 namespace App\Quotes\Http\Controllers;
 
+use App\Enums\Capability;
 use App\Models\StudioSettings;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Models\Quote;
@@ -17,8 +18,14 @@ class QuoteCalculationController
 {
     public function __invoke(Request $request): JsonResponse
     {
-        $validated = $request->validate(DraftQuote::rules(paperRates: true));
-        $quote = DraftQuote::from($validated);
+        $user = $request->user('staff');
+        abort_unless(collect([Capability::ManageQuotes, Capability::ManagePackages, Capability::ManageContracts])->contains(fn (Capability $needed) => $user->can($needed->value)), 403);
+
+        $validated = $request->validate([...DraftQuote::rules(paperRates: true), 'items' => ['array', 'max:500'], 'quote_id' => ['nullable', 'string']]);
+        // A saved quote keeps the unit it was written in, whatever the studio types in today.
+        $saved = isset($validated['quote_id']) ? Quote::query()->where('public_id', $validated['quote_id'])->firstOrFail() : null;
+        abort_if($saved !== null && ! $user->can('view', $saved->case), 403);
+        $quote = DraftQuote::from($saved === null ? $validated : [...$validated, 'prices_include_vat' => $saved->prices_include_vat]);
 
         // An imported document keeps the rate printed on it, whatever the studio charges today.
         $rate = $validated['paper_rate'] ?? null;

@@ -16,6 +16,8 @@ use App\Quotes\Support\QuoteFigures;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 
 uses(RefreshDatabase::class);
 
@@ -178,3 +180,31 @@ it('keeps the tax of an hourly quote accepted before hours were taxed', function
     $quote->vat_covers_time = true;
     expect($figures())->toBe(196_300);
 });
+
+it('refuses the calculation for a role that writes neither quotes, packages nor contracts', function () {
+    $this->actingAs(staffMember(StaffRole::Reader), 'staff')
+        ->postJson('/angebote/berechnen', ['items' => []])->assertForbidden();
+});
+
+it('bounds the calculated positions and asks for a rate once', function () {
+    $row = ['title' => 'A', 'quantity' => 1, 'unit_price' => 100, 'tax_category' => 'reduced'];
+    $queries = function (int $items) use ($row): int {
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+        $this->actingAs($this->staff)->postJson('/angebote/berechnen', ['items' => array_fill(0, $items, $row)])->assertOk();
+
+        return count(DB::getQueryLog());
+    };
+
+    $queries(1);
+    expect($queries(40))->toBe($queries(1));
+
+    $this->actingAs($this->staff)->postJson('/angebote/berechnen', ['items' => array_fill(0, 501, $row)])
+        ->assertJsonValidationErrors('items');
+});
+
+it('throttles the portal calculation routes', function (string $route) {
+    useSurface(Surface::PORTAL);
+
+    expect(Route::getRoutes()->getByName($route)->gatherMiddleware())->toContain('throttle:120,1');
+})->with(['portal.quote.share.calculate', 'portal.link.quote.calculate', 'portal.quote.calculate']);
