@@ -27,6 +27,12 @@ final class TaxRates
             ?? ($category === TaxCategory::Reduced ? self::REDUCED : StudioSettings::current()->vat_rate);
     }
 
+    public static function isReduced(int $rate): bool
+    {
+        return $rate === self::REDUCED
+            || TaxRate::query()->where('category', TaxCategory::Reduced)->where('rate', $rate)->exists();
+    }
+
     public static function scheduled(TaxCategory $category, CarbonInterface $date): ?int
     {
         return TaxRate::query()

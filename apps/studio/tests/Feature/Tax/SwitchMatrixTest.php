@@ -180,3 +180,15 @@ it('taxes every invoice of a § 19 quote after the switch by category', function
         ->and(matrixCents($final['totalVat']))->toBe(array_sum(array_column(matrixExpected($remaining), 1)))
         ->and(matrixCents($final['totalNet']) + matrixCents($final['totalVat']))->toBe($open);
 })->with('switched quotes');
+
+it('keeps the category of a reduced rate that changed with the switch', function () {
+    [$first, $second] = taxedPlan(['standard' => 60_000, 'reduced' => 40_000], [55_000, 45_000]);
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->patch('/einstellungen/ust', ['vat_mode' => 'standard', 'vat_rate' => 1900, 'vat_rate_reduced' => 800, 'vat_valid_from' => '2026-01-01'])
+        ->assertSessionHasNoErrors();
+
+    $invoices = [app(IssueInvoice::class)($first->fresh()), app(IssueInvoice::class)($second->fresh())];
+
+    expect(matrixByRate(collect($invoices)->flatMap(fn (Invoice $invoice) => InvoiceFigures::forInvoice($invoice->fresh(['items.installment', 'installments.plan.case', 'case']))->rates)))
+        ->toBe(matrixExpected([1900 => 60_000, 800 => 40_000]));
+});

@@ -2,6 +2,8 @@
 
 namespace App\Tax\Enums;
 
+use App\Tax\Support\TaxRates;
+
 enum TaxCategory: string
 {
     case Standard = 'standard';
@@ -10,9 +12,9 @@ enum TaxCategory: string
 
     public static function ofRate(?int $rate): self
     {
-        return match ($rate) {
-            0 => self::Zero,
-            700 => self::Reduced,
+        return match (true) {
+            $rate === 0 => self::Zero,
+            $rate !== null && TaxRates::isReduced($rate) => self::Reduced,
             default => self::Standard,
         };
     }
