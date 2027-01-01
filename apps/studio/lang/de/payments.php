@@ -111,7 +111,6 @@ return [
     'creditNoteItemsInvalid' => 'Ausgewählte Position gehört nicht zu dieser Rechnung.',
     'creditNoteItemsAmountMismatch' => 'Betrag passt nicht zu den gewählten Positionen.',
     'creditNoteItemAlreadyCredited' => 'Mindestens eine gewählte Position wurde bereits gutgeschrieben.',
-    'creditNoteMixedVatFullOnly' => 'Bei gemischten Steuersätzen ist nur die Gutschrift über den gesamten offenen Restbetrag möglich.',
     'creditNoteMixedVatPartialPaidOutsideAuri' => 'Eine Gutschrift zu dieser teilbezahlten Rechnung mit gemischten Steuersätzen ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
     'creditNoteMixedVatPartialPaidImported' => 'Für diese teilbezahlte Rechnung mit gemischten Steuersätzen kann Auri keine eigene Gutschrift ausstellen. Bitte Gutschrift extern ausstellen und importieren.',
     'creditNoteUnallocatedRemainderOnly' => 'Nach einer Gutschrift ohne Positionszuordnung ist bei gemischten Steuersätzen nur noch der komplette Restbetrag gutschreibbar.',

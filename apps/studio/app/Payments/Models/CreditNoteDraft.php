@@ -119,15 +119,13 @@ class CreditNoteDraft extends Model
             fn (int $gross, int $index) => ! in_array((int) ($items[$index]->id ?? 0), $creditedIds, true) && $gross > 0 && $gross <= $creditable,
         );
 
-        $remainderOnly = ! $isOrderCancelled && $hasMixedVat;
         $canCreditFullRemainder = $isOrderCancelled
             ? ($creditable > 0 || $openPartialUnpaid > 0 || $openFreeUnpaid > 0)
-            : ($hasMixedVat
-                ? ($creditable > 0 && $invoice->paidAmount() === $figures->gross && ! $hasSettledRetention)
-                : ($invoice->creditNotes->isNotEmpty()
-                    && $creditable > 0
-                    && $invoice->paidAmount() === $figures->gross
-                    && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable)));
+            : ($invoice->creditNotes->isNotEmpty()
+                && $creditable > 0
+                && $invoice->paidAmount() === $figures->gross
+                && ! $hasSettledRetention
+                && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable));
 
         $creditFreeOnly = $openFreeUnpaid > 0
             && ($creditable <= 0 || (bool) ($payload['credit_free_only'] ?? true));
@@ -140,13 +138,10 @@ class CreditNoteDraft extends Model
 
         $creditFullRemainder = $isOrderCancelled
             ? false
-            : ($remainderOnly
-                ? true
-                : ($canCreditFullRemainder
-                    ? (array_key_exists('credit_full_remainder', $payload)
-                        ? (bool) $payload['credit_full_remainder']
-                        : ! $hasSelectableWithinCreditable)
-                    : false));
+            : ($canCreditFullRemainder
+                && (array_key_exists('credit_full_remainder', $payload)
+                    ? (bool) $payload['credit_full_remainder']
+                    : ! $hasSelectableWithinCreditable));
 
         $resolvedPositions = null;
 

@@ -531,18 +531,11 @@ class IssueCreditNote
                     'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
                 ]);
             }
-        } elseif ($hasMixedVat) {
-            if ($normalizedItemIds !== null) {
-                throw ValidationException::withMessages([
-                    'positions' => self::mixedVatBlockedMessage($invoice, $existingCreditNotes),
-                ]);
-            }
-
-            if (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($invoice, $existingCreditNotes)) {
-                throw ValidationException::withMessages([
-                    'amount' => self::mixedVatBlockedMessage($invoice, $existingCreditNotes),
-                ]);
-            }
+        } elseif ($hasMixedVat && ($invoice->paidAmount() < $invoiceFigures->gross && ! $isCompletingInvoiceCredit
+            || self::hasSettledPlanRetention($invoice, $existingCreditNotes))) {
+            throw ValidationException::withMessages([
+                $normalizedItemIds === null ? 'amount' : 'positions' => self::mixedVatBlockedMessage($invoice, $existingCreditNotes),
+            ]);
         }
 
         if ($normalizedItemIds !== null && $refundInstallment === null) {
@@ -698,11 +691,7 @@ class IssueCreditNote
                 : __('payments.creditNoteMixedVatPartialPaidOutsideAuri');
         }
 
-        if (self::hasSettledPlanRetention($invoice, $existingCreditNotes)) {
-            return __('payments.creditNoteItemAlreadyCredited');
-        }
-
-        return __('payments.creditNoteMixedVatFullOnly');
+        return __('payments.creditNoteItemAlreadyCredited');
     }
 
     /**
@@ -1615,18 +1604,11 @@ class IssueCreditNote
                         'positions' => __('payments.creditNoteUnallocatedRemainderOnly'),
                     ]);
                 }
-            } elseif ($hasMixedVat) {
-                if ($itemIds !== null) {
-                    throw ValidationException::withMessages([
-                        'positions' => self::mixedVatBlockedMessage($locked, $existingCreditNotes),
-                    ]);
-                }
-
-                if (! $isCompletingInvoiceCredit || self::hasSettledPlanRetention($locked, $existingCreditNotes)) {
-                    throw ValidationException::withMessages([
-                        'amount' => self::mixedVatBlockedMessage($locked, $existingCreditNotes),
-                    ]);
-                }
+            } elseif ($hasMixedVat && ($locked->paidAmount() < $invoiceFigures->gross && ! $isCompletingInvoiceCredit
+                || self::hasSettledPlanRetention($locked, $existingCreditNotes))) {
+                throw ValidationException::withMessages([
+                    $itemIds === null ? 'amount' : 'positions' => self::mixedVatBlockedMessage($locked, $existingCreditNotes),
+                ]);
             }
 
             if ($itemIds !== null && $refundInstallment === null) {

@@ -13,7 +13,6 @@ use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Jobs\RenderCreditNoteJob;
 use App\Payments\Models\CreditNote;
-use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
 use App\Payments\Support\MergeDataSnapshot;
 use App\Quotes\Enums\DiscountType;
@@ -277,15 +276,8 @@ it('M-01: rejects invalid, duplicate, already-credited item_ids and amount misma
         ->and(CreditNote::query()->where('invoice_id', $invoice->id)->count())->toBe(1);
 });
 
-it('M-01 (Greta): refuses partial scalar AND positions credit notes on mixed-VAT invoices across UI, REST API and MCP (even with without_stripe_refund), while allowing full credit and single-rate invoices', function () {
+it('M-01 (Greta): takes a partial credit on single-rate and a full one on mixed-VAT invoices without positions', function () {
     $admin = staffMember(StaffRole::Admin);
-    $mixed = paidPositionsInvoice(
-        positions: [
-            ['title' => 'Reportage 19', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
-            ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
-        ],
-        via: SettledVia::Stripe,
-    );
     $single = paidPositionsInvoice(
         positions: [
             ['title' => 'Reportage A', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
@@ -297,91 +289,9 @@ it('M-01 (Greta): refuses partial scalar AND positions credit notes on mixed-VAT
         ['title' => 'Fotobuch 7', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
     ]);
 
-    $fake = new FakeStripeHttpClient([]);
-    ApiRequestor::setHttpClient($fake);
-
-    // 1. UI: partial scalar AND positions on mixed-VAT -> 422 (with and without without_stripe_refund)
-    $this->actingAs($admin, 'staff')
-        ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
-        ->post("/rechnungen/{$mixed->public_id}/gutschrift", [
-            'amount' => 10_700,
-            'reason' => 'Reiner Teilbetrag UI',
-        ])
-        ->assertSessionHasErrors('amount');
-
-    $this->actingAs($admin, 'staff')
-        ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
-        ->post("/rechnungen/{$mixed->public_id}/gutschrift", [
-            'amount' => 10_700,
-            'reason' => 'Reiner Teilbetrag UI ohne Stripe',
-            'without_stripe_refund' => true,
-        ])
-        ->assertSessionHasErrors('amount');
-
-    $this->actingAs($admin, 'staff')
-        ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
-        ->post("/rechnungen/{$mixed->public_id}/gutschrift", [
-            'positions' => [2],
-            'amount' => 10_700,
-            'reason' => 'Position UI auf Mischsatz',
-        ])
-        ->assertSessionHasErrors('positions');
-
-    // 2. REST API: partial scalar AND positions on mixed-VAT -> 422 (with and without without_stripe_refund)
     useSurface(Surface::API);
     Auth::forgetGuards();
     $bearer = 'Bearer '.$admin->createToken('m01-api', [Capability::ManageContracts->value])->plainTextToken;
-
-    $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'm01-scalar-mixed-1')
-        ->postJson("/api/invoices/{$mixed->public_id}/credit-notes", [
-            'amount' => 10_700,
-            'reason' => 'Reiner Teilbetrag API',
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('amount');
-
-    $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'm01-scalar-mixed-skip')
-        ->postJson("/api/invoices/{$mixed->public_id}/credit-notes", [
-            'amount' => 10_700,
-            'reason' => 'Reiner Teilbetrag API ohne Stripe',
-            'without_stripe_refund' => true,
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('amount');
-
-    $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'm01-positions-mixed-1')
-        ->postJson("/api/invoices/{$mixed->public_id}/credit-notes", [
-            'positions' => [2],
-            'reason' => 'Position API auf Mischsatz',
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('positions');
-
-    // 3. MCP (HTTP & stdio share CrmServer/ApiTool): partial scalar and positions on mixed-VAT -> error
-    request()->headers->set('Authorization', $bearer);
-    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
-
-    $mcpMixedScalar = app()->call([$tool, 'handle'], ['request' => new McpRequest([
-        'invoice' => $mixed->public_id,
-        'amount' => 10_700,
-        'reason' => 'Reiner Teilbetrag MCP',
-        'without_stripe_refund' => true,
-    ])]);
-    expect($mcpMixedScalar->isError())->toBeTrue();
-
-    $mcpMixedPositions = app()->call([$tool, 'handle'], ['request' => new McpRequest([
-        'invoice' => $mixed->public_id,
-        'positions' => [2],
-        'reason' => 'Position MCP auf Mischsatz',
-    ])]);
-    expect($mcpMixedPositions->isError())->toBeTrue();
-
-    expect($fake->requests)->toBeEmpty()
-        ->and(CreditNote::query()->where('invoice_id', $mixed->id)->count())->toBe(0)
-        ->and(CreditNoteRefundAttempt::query()->where('invoice_id', $mixed->id)->count())->toBe(0);
 
     // 4. Unchanged: single-VAT invoice still accepts scalar partial credit without item_ids
     $this->withHeader('Authorization', $bearer)

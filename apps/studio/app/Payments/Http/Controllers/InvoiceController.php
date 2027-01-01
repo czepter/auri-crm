@@ -885,17 +885,15 @@ class InvoiceController extends Controller
 
         $hasMixedVat = count($detail->taxLines) > 1;
         $hasImportedCreditNote = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->isImported());
-        $remainderOnly = ! $isOrderCancelled && $hasMixedVat;
         $hasSettledRetention = ! $isOrderCancelled && $hasMixedVat && IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes);
 
         $canCreditFullRemainder = $isOrderCancelled
             ? ($creditable > 0 || $unpaidPartialAmount > 0 || $unpaidFreeAmount > 0)
-            : ($hasMixedVat
-                ? ($creditable > 0 && $invoice->paidAmount() === $detail->gross && ! $hasSettledRetention)
-                : ($invoice->creditNotes->isNotEmpty()
-                    && $creditable > 0
-                    && $invoice->paidAmount() === $detail->gross
-                    && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable)));
+            : ($invoice->creditNotes->isNotEmpty()
+                && $creditable > 0
+                && $invoice->paidAmount() === $detail->gross
+                && ! $hasSettledRetention
+                && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable));
 
         $unpaidFreeItemIds = $unpaidFreeAmount > 0
             ? IssueCreditNote::filterItemsWithRemainingGross(
@@ -926,7 +924,7 @@ class InvoiceController extends Controller
         } elseif ($hasMixedVat && $invoice->creditNotes->isNotEmpty()
             && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
             $ownCreditBlockedMessage = IssueCreditNote::remainderTaxUnclearMessage($invoice);
-        } elseif (! $isOrderCancelled && $hasMixedVat && ! $canCreditFullRemainder) {
+        } elseif (! $isOrderCancelled && $hasMixedVat && ($invoice->paidAmount() < $detail->gross || $hasSettledRetention)) {
             $ownCreditBlockedMessage = IssueCreditNote::mixedVatBlockedMessage($invoice, $invoice->creditNotes);
         }
 
@@ -951,7 +949,6 @@ class InvoiceController extends Controller
             'pendingPositions' => $pendingPositions,
             'unallocatedCreditAmount' => $unallocatedCreditAmount,
             'canCreditFullRemainder' => $canCreditFullRemainder,
-            'remainderOnly' => $remainderOnly,
             'ownCreditBlockedMessage' => $ownCreditBlockedMessage,
             'draft' => $sanitizedDraft,
             'draftState' => $draftState,

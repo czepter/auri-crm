@@ -394,15 +394,10 @@ it('F-04: allows crediting the complete open remainder after a multi-settlement 
     $gs1->refresh();
     $gs1Snap = MergeDataSnapshot::stored($gs1->pdf_path)['creditNote'];
 
-    // Step 2: Partial scalar (5_000 < remaining 7_600) is STILL refused (422)
     $fakeRemain = new FakeStripeHttpClient([
         ['status' => 200, 'body' => ['id' => 're_f04_s2', 'object' => 'refund', 'amount' => 7_600, 'status' => 'succeeded']],
     ]);
     ApiRequestor::setHttpClient($fakeRemain);
-
-    expect(fn () => app(IssueCreditNote::class)($invoice->fresh(), 5_000, 'Halber Rest', $admin))
-        ->toThrow(ValidationException::class);
-    expect($fakeRemain->requests)->toBeEmpty();
 
     // Step 3: Complete open remainder (7_600 === remaining, closes invoice to 0) SUCCEEDS
     $gs2 = app(IssueCreditNote::class)($invoice->fresh(), 7_600, 'Offener Rest', $admin);
@@ -502,7 +497,7 @@ it('F-06: rateCreditedAmount ignores credited free positions on #480 mixed invoi
         ->and($merge['deviation'])->toBe('');
 });
 
-it('PO Nachtrag: allows partial scalar amount on single-position single-rate invoice via API/MCP while keeping 422 on single-position mixed-rate installment invoice', function () {
+it('PO Nachtrag: allows partial scalar amount on single-position single-rate invoice via API/MCP', function () {
     $admin = staffMember(StaffRole::Admin);
     $contact = Contact::factory()->create(['name' => 'Single Pos', 'email' => 'singlepos@example.test']);
 
@@ -546,15 +541,6 @@ it('PO Nachtrag: allows partial scalar amount on single-position single-rate inv
     expect($html7)->toContain('Fotobuch Deluxe')
         ->and($html7)->toContain('7 %')
         ->and($html7)->not->toContain('19 %');
-
-    $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'po-single-mixed-422')
-        ->postJson("/api/invoices/{$singlePosMixed->public_id}/credit-notes", [
-            'amount' => 20_000,
-            'reason' => 'Gemischte Einzelposition Teilbetrag',
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('amount');
 });
 
 it('N-02 part 1: reads pre-v0.27.2 credit note snapshots without vatLines or smallBusiness instead of falling back to live settings', function () {
@@ -770,7 +756,7 @@ it('N-06: persists credit_full_remainder on credit note drafts and displays the 
     expect($drafts[$invoice->public_id]['amount'] ?? null)->toBe(7_600);
 });
 
-it('N-01: blocks position selection on mixed-VAT invoices after an unallocated credit note (UI, REST, MCP), allows exact remainder only, and refuses negative VAT buckets with 422', function () {
+it('N-01: refuses negative VAT buckets after a mid-Stripe partial failure with 422', function () {
     $this->mock(GotenbergClient::class)->shouldReceive('htmlToPdf')->andReturn('%PDF-1.4 n01');
 
     $admin = staffMember(StaffRole::Admin);
@@ -820,50 +806,6 @@ it('N-01: blocks position selection on mixed-VAT invoices after an unallocated c
 
     $gs1 = CreditNote::query()->where('invoice_id', $invoice->id)->sole();
     RenderCreditNoteJob::dispatchSync($gs1->fresh());
-
-    // Step 2: creditNoteForm marks remainderOnly = true
-    $props = $this->actingAs($admin, 'staff')
-        ->get("/rechnungen/{$invoice->public_id}/gutschrift/neu")
-        ->assertOk()
-        ->viewData('page')['props'];
-    expect($props['remainderOnly'] ?? null)->toBeTrue()
-        ->and($props['canCreditFullRemainder'] ?? null)->toBeTrue();
-
-    // Step 3: Selecting positions: [1] (119 € <= 179,50 €) MUST be rejected with 422 before Stripe across UI, REST & MCP
-    $fakeBlocked = new FakeStripeHttpClient([]);
-    ApiRequestor::setHttpClient($fakeBlocked);
-
-    $this->actingAs($admin, 'staff')
-        ->from("/rechnungen/{$invoice->public_id}/gutschrift/neu")
-        ->post("/rechnungen/{$invoice->public_id}/gutschrift", [
-            'positions' => [1],
-            'amount' => 11_900,
-            'reason' => 'Nur Pos 1 nach Teilfehler',
-        ])
-        ->assertSessionHasErrors('positions');
-
-    useSurface(Surface::API);
-    Auth::forgetGuards();
-    $bearer = 'Bearer '.$admin->createToken('n01-api', [Capability::ManageContracts->value])->plainTextToken;
-
-    $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'n01-pos-1-blocked')
-        ->postJson("/api/invoices/{$invoice->public_id}/credit-notes", [
-            'positions' => [1],
-            'reason' => 'API Pos 1 nach Teilfehler',
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('positions');
-
-    request()->headers->set('Authorization', $bearer);
-    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
-    $mcpBlocked = app()->call([$tool, 'handle'], ['request' => new McpRequest([
-        'invoice' => $invoice->public_id,
-        'positions' => [1],
-        'reason' => 'MCP Pos 1 nach Teilfehler',
-    ])]);
-    expect($mcpBlocked->isError())->toBeTrue()
-        ->and($fakeBlocked->requests)->toBeEmpty();
 
     // Step 4: Negative VAT bucket (e.g. corrupt prior snapshot over-claiming 19 % VAT) MUST fail 422 instead of silently falling back to share()
     $badInv = app(IssueInvoice::class)->positions(
@@ -3143,7 +3085,7 @@ it('W-04 (Fund 4 & v0.27.2 settlement_key): hasSettledPlanRetention matches by s
         ->and($invBFresh->fresh(['installments', 'creditNotes'])->refundableAmount())->toBe(0);
 });
 
-it('X-Greta: mixed-VAT invoices allow only full open remainder without positions (UI, preview, REST, MCP), allow remainder recovery after mid-Stripe partial failure, and keep SettlePaymentPlan with Einbehalt working', function () {
+it('X-Greta: recovers the open remainder of a mixed-VAT invoice after a mid-Stripe partial failure and keeps SettlePaymentPlan with Einbehalt working', function () {
     Bus::fake([RenderCreditNoteJob::class]);
 
     $admin = staffMember(StaffRole::Admin);
@@ -3180,97 +3122,9 @@ it('X-Greta: mixed-VAT invoices allow only full open remainder without positions
         'applied' => true,
     ]);
 
-    $fakeEmpty = new FakeStripeHttpClient([]);
-    ApiRequestor::setHttpClient($fakeEmpty);
-
-    // 1. UI form forces remainderOnly on every mixed-VAT invoice (even with 0 prior credit notes)
-    $props = $this->actingAs($admin, 'staff')
-        ->get("/rechnungen/{$mixed->public_id}/gutschrift/neu")
-        ->assertOk()
-        ->viewData('page')['props'];
-    expect($props['remainderOnly'])->toBeTrue()
-        ->and($props['canCreditFullRemainder'])->toBeTrue();
-
-    // 2. Preview rejects positions ([1] and [1, 2]) and partial scalar, accepts full scalar without positions
-    $this->actingAs($admin, 'staff')
-        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
-            'positions' => [1],
-            'amount' => 11_900,
-            'reason' => 'Pos 1 Vorschau',
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('positions');
-
-    $this->actingAs($admin, 'staff')
-        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
-            'positions' => [1, 2],
-            'amount' => 22_600,
-            'reason' => 'Alle Pos Vorschau',
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('positions');
-
-    $this->actingAs($admin, 'staff')
-        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
-            'amount' => 10_700,
-            'reason' => 'Teilbetrag Vorschau',
-        ])
-        ->assertUnprocessable();
-
-    $this->actingAs($admin, 'staff')
-        ->postJson("/rechnungen/{$mixed->public_id}/gutschrift/vorschau", [
-            'amount' => 22_600,
-            'reason' => 'Vollgutschrift Vorschau',
-        ])
-        ->assertOk();
-
-    // 3. UI submit rejects positions (both with and without without_stripe_refund)
-    $this->actingAs($admin, 'staff')
-        ->from("/rechnungen/{$mixed->public_id}/gutschrift/neu")
-        ->post("/rechnungen/{$mixed->public_id}/gutschrift", [
-            'positions' => [2],
-            'amount' => 10_700,
-            'reason' => 'UI Pos 2',
-            'without_stripe_refund' => true,
-        ])
-        ->assertSessionHasErrors('positions');
-
-    // 4. REST API & MCP reject positions (partial and full) and partial scalar before Stripe/numbering
     useSurface(Surface::API);
     Auth::forgetGuards();
     $bearer = 'Bearer '.$admin->createToken('greta-mixed-api', [Capability::ManageContracts->value])->plainTextToken;
-
-    $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'greta-pos-1')
-        ->postJson("/api/invoices/{$mixed->public_id}/credit-notes", [
-            'positions' => [1],
-            'reason' => 'API Pos 1',
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('positions');
-
-    $this->withHeader('Authorization', $bearer)
-        ->withHeader('Idempotency-Key', 'greta-pos-all')
-        ->postJson("/api/invoices/{$mixed->public_id}/credit-notes", [
-            'positions' => [1, 2],
-            'reason' => 'API Alle Pos',
-            'without_stripe_refund' => true,
-        ])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors('positions');
-
-    request()->headers->set('Authorization', $bearer);
-    $tool = new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_credit_note'));
-    $mcpPos = app()->call([$tool, 'handle'], ['request' => new McpRequest([
-        'invoice' => $mixed->public_id,
-        'positions' => [2],
-        'reason' => 'MCP Pos 2',
-    ])]);
-    expect($mcpPos->isError())->toBeTrue();
-
-    expect($fakeEmpty->requests)->toBeEmpty()
-        ->and(CreditNote::query()->where('invoice_id', $mixed->id)->count())->toBe(0)
-        ->and(NumberCounter::where('document_type', DocumentType::CreditNote->value)->count())->toBe(0);
 
     // 5. Full credit note aborts mid-Stripe (150 € succeeded, 76 € card_error) -> remaining 76 € (complete open remainder) MUST still be creditable!
     useSurface(Surface::ADMIN);
@@ -3285,10 +3139,6 @@ it('X-Greta: mixed-VAT invoices allow only full open remainder without positions
     $partial = CreditNote::query()->where('invoice_id', $mixed->id)->sole();
     expect((int) $partial->amount)->toBe(15_000)
         ->and($partial->credited_item_ids)->toBeNull();
-
-    // Partial scalar below the remaining 76 € is refused with 422
-    expect(fn () => app(IssueCreditNote::class)($mixed->fresh(), 5_000, 'Nur Teil vom Rest', $admin))
-        ->toThrow(ValidationException::class);
 
     // Complete open remainder (76 €) without positions succeeds cleanly and sums exactly to invoice tax_lines
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([

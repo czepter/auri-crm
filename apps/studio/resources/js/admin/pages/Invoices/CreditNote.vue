@@ -43,7 +43,6 @@ const props = defineProps<{
   pendingPositions?: number[] | null
   unallocatedCreditAmount?: number
   canCreditFullRemainder?: boolean
-  remainderOnly?: boolean
   ownCreditBlockedMessage?: string | null
   draft: Draft | null
   draftState?: DraftState
@@ -63,7 +62,7 @@ const serverState = ref<DraftState>(
         refundAmount: props.draft?.credit_free_only && (props.draft?.refund_amount ?? 0) === 0
           ? props.creditable
           : (props.draft?.refund_amount ?? props.creditable),
-        creditFullRemainder: Boolean(props.remainderOnly || props.draft?.credit_full_remainder),
+        creditFullRemainder: Boolean(props.draft?.credit_full_remainder),
         positions: props.pendingPositions ?? props.draft?.positions ?? null,
         amount: props.creditable,
         effectiveRefundAmount: props.creditable,
@@ -81,7 +80,7 @@ const refundCents = computed(() => {
 const creditedSet = computed(() => new Set(props.creditedPositions ?? []))
 const positionOf = (item: App.Payments.Data.InvoiceDetailData['items'][number], index: number) => item.position ?? index + 1
 const isCredited = (position: number) => creditedSet.value.has(position)
-const selectable = computed(() => !cancelledMode.value && !props.remainderOnly && props.invoice.items.length > 1)
+const selectable = computed(() => !cancelledMode.value && props.invoice.items.length > 1)
 const creditFullRemainder = ref(serverState.value.creditFullRemainder)
 const initialPositions = props.draftState?.positions !== undefined
   ? props.draftState.positions
@@ -173,7 +172,6 @@ const cannotSubmit = computed(() =>
   || calculating.value
   || Boolean(props.ownCreditBlockedMessage)
   || invalidCancelledRefund.value
-  || (!cancelledMode.value && Boolean(props.remainderOnly) && !props.canCreditFullRemainder)
   || (!cancelledMode.value && !creditFullRemainder.value && selectedPositions.value.length === 0)
   || amount.value <= 0
   || over.value,
@@ -264,15 +262,6 @@ function saveDraft() {
         <AlertDescription>{{ ownCreditBlockedMessage }}</AlertDescription>
       </Alert>
 
-      <Alert v-else-if="remainderOnly" variant="warning" class="mb-4">
-        <AlertTitle>{{ $t('creditNoteBuilder.remainderOnlyTitle') }}</AlertTitle>
-        <AlertDescription>
-          {{ (unallocatedCreditAmount ?? 0) > 0
-            ? $t('creditNoteBuilder.remainderOnlyBody', { amount: formatEuros(unallocatedCreditAmount ?? 0) })
-            : $t('creditNoteBuilder.mixedVatRemainderOnlyBody') }}
-        </AlertDescription>
-      </Alert>
-
       <Alert v-else-if="(unallocatedCreditAmount ?? 0) > 0" variant="warning" class="mb-4">
         <AlertTitle>{{ $t('creditNoteBuilder.unallocatedCreditTitle') }}</AlertTitle>
         <AlertDescription>{{ $t('creditNoteBuilder.unallocatedCreditBody', { amount: formatEuros(unallocatedCreditAmount ?? 0) }) }}</AlertDescription>
@@ -321,7 +310,7 @@ function saveDraft() {
             </tbody>
           </table>
           <p v-if="!cancelledMode && !creditFullRemainder" class="m-0 text-small text-ink-2">{{ $t('creditNoteBuilder.wholePositionsOnly') }}</p>
-          <label v-if="!cancelledMode && canCreditFullRemainder && !remainderOnly" class="flex items-center gap-2">
+          <label v-if="!cancelledMode && canCreditFullRemainder" class="flex items-center gap-2">
             <Checkbox v-model="creditFullRemainder" />
             {{ $t('creditNoteBuilder.creditFullRemainder', { amount: formatEuros(creditable) }) }}
           </label>
