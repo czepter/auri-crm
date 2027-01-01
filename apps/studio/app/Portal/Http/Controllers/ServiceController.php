@@ -10,6 +10,7 @@ use App\Portal\Actions\RequestService;
 use App\Portal\Support\PortalOffers;
 use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -36,6 +37,8 @@ class ServiceController extends Controller
     {
         abort_unless($package->portal_offered, 404);
 
+        $rate = TaxContext::for(now())->rate(TaxCategory::Standard);
+
         return Inertia::render('Services/Show', [
             'service' => PortalServiceData::fromModel($package->load('items')),
             // Der ganze Satz, wenn diese Leistung diesem Kunden vorgeschlagen
@@ -45,7 +48,8 @@ class ServiceController extends Controller
             // Paketpreise sind netto — dieselbe Rechnung, die das Angebot
             // aufmacht. Ein Kleinunternehmer hat keinen Satz, und dann steht
             // unter dem Preis nichts: der Preis ist der Preis.
-            'vatRate' => TaxContext::for(now())->rate(TaxCategory::Standard) ?: null,
+            'vatRate' => $rate ?: null,
+            'grossPrice' => $package->price === null ? null : $package->price + (new TaxCalculator)->vatFromNet($package->price, $rate),
             'studio' => ['name' => StudioSettings::current()->display_name],
         ]);
     }

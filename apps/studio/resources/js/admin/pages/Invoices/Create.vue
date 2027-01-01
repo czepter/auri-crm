@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { categoryRate, type TaxCategory } from '@/lib/taxCategory'
+import { useQuoteCalculation } from '@/admin/lib/useQuoteFigures'
+import { type TaxCategory } from '@/lib/taxCategory'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
@@ -10,7 +11,7 @@ import InvoicePreviewPane from '@/admin/components/payments/InvoicePreviewPane.v
 import DocumentPaper from '@/admin/components/document/DocumentPaper.vue'
 import LetterField from '@/admin/components/quote/LetterField.vue'
 import QuotePositionsCard from '@/admin/components/quote/QuotePositionsCard.vue'
-import { buildQuotePayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
+import { buildQuotePayload, calculationPayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
 import InvoiceDataGate from '@/admin/pages/Settings/panes/InvoiceDataGate.vue'
 import { Alert, AlertDescription } from '@/ui/alert'
 import { Button } from '@/ui/button'
@@ -25,6 +26,7 @@ type Rate = {
   id: string
   label: string
   amount: number
+  net: number
   dueOn: string
   unclear?: boolean
   quoteId?: string | null
@@ -193,10 +195,8 @@ const quoteOffers = computed(() => (project.value ? props.quoteOffers[project.va
   return { ...offer, open: lines.filter((line) => !rowOf(line)), gap: offer.gap && asTaken(lines) ? offer.gap : null }
 }))
 
-const doubleBillingWarnings = computed(() => {
-  if (!project.value) return []
-
-  const billing = props.quoteBilling?.[project.value.id] ?? []
+// The accepted quote each row bills a line of; null for a rate and for a free position.
+const rowQuotes = computed(() => {
   const quoteByItem = new Map<string, string>()
   const quoteByTime = new Map<string, string>()
 
@@ -206,56 +206,32 @@ const doubleBillingWarnings = computed(() => {
     if (line.timeQuoteId) quoteByTime.set(line.timeQuoteId, line.quoteId)
   }
 
-  const built = buildQuotePayload(draft.value, { canManageCatalog: false })
-  const netByQuoteAndRate = new Map<string, Map<number, number>>()
-  const pickedQuotes = new Set<string>()
+  return draft.value.rows.map((row) => row.installmentId
+    ? null
+    : (row.quoteItemId ? quoteByItem.get(row.quoteItemId) : undefined) ?? (row.timeQuoteId ? quoteByTime.get(row.timeQuoteId) : undefined) ?? null)
+})
 
-  draft.value.rows.forEach((row, index) => {
-    if (row.installmentId) {
-      const rate = projectRates.value.find((candidate) => candidate.id === row.installmentId)
-      if (rate?.quoteId) pickedQuotes.add(rate.quoteId)
-      return
-    }
+const addedFree = useQuoteCalculation(() => (rowQuotes.value.some(Boolean) ? calculationPayload(draft.value, rowQuotes.value) : { items: [] }))
 
-    const quoteId = (row.quoteItemId ? quoteByItem.get(row.quoteItemId) : undefined)
-      ?? (row.timeQuoteId ? quoteByTime.get(row.timeQuoteId) : undefined)
-    if (!quoteId) return
+const doubleBillingWarnings = computed(() => {
+  if (!project.value) return []
 
-    const item = built.items[index]
-    const raw = (item?.quantity ?? 1) * (item?.unit_price ?? 0)
-    const discount = item?.discount_type === 'percentage'
-      ? Math.round(raw * (item.discount_value ?? 0) / 10_000)
-      : item?.discount_type === 'amount'
-        ? Math.min(raw, item.discount_value ?? 0)
-        : 0
-    const net = raw - discount
-    const rateBp = props.vatSettings.mode === 'small_business' ? 0 : (categoryRate(item?.tax_category) ?? props.vatSettings.rate)
+  const billing = props.quoteBilling?.[project.value.id] ?? []
+  const pickedQuotes = new Set(draft.value.rows.flatMap((row) => {
+    const quoteId = row.installmentId ? projectRates.value.find((candidate) => candidate.id === row.installmentId)?.quoteId : null
 
-    let byRate = netByQuoteAndRate.get(quoteId)
-    if (!byRate) {
-      byRate = new Map<number, number>()
-      netByQuoteAndRate.set(quoteId, byRate)
-    }
-    byRate.set(rateBp, (byRate.get(rateBp) ?? 0) + net)
-  })
-
-  const addedFreeByQuote = new Map<string, number>()
-  for (const [quoteId, byRate] of netByQuoteAndRate) {
-    let gross = 0
-    for (const [rateBp, net] of byRate) {
-      gross += net + Math.round(net * rateBp / 10_000)
-    }
-    addedFreeByQuote.set(quoteId, gross)
-  }
+    return quoteId ? [quoteId] : []
+  }))
+  const addedFreeByQuote = addedFree.value?.figures.groups ?? {}
 
   return billing.flatMap((summary) => {
-    const addedFree = addedFreeByQuote.get(summary.id) ?? 0
-    const touches = addedFree > 0 || pickedQuotes.has(summary.id)
+    const added = addedFreeByQuote[summary.id] ?? 0
+    const touches = added > 0 || pickedQuotes.has(summary.id)
     if (!touches || summary.gross <= 0) return []
 
-    const endTotal = summary.freeBilled + addedFree + summary.planTotal
+    const endTotal = summary.freeBilled + added + summary.planTotal
     const excess = endTotal - summary.gross
-    if (excess <= 1 || summary.freeBilled + addedFree <= 0) return []
+    if (excess <= 1 || summary.freeBilled + added <= 0) return []
 
     return [{
       id: summary.id,
@@ -286,15 +262,11 @@ function takeLines(lines: QuoteLine[]) {
 
 // The row shows the rate's net at the studio's rate; the server bills the gross itself.
 function pick(rate: Rate) {
-  const net = props.vatSettings.mode === 'small_business'
-    ? rate.amount
-    : Math.floor((rate.amount * 10_000 + Math.floor((10_000 + props.vatSettings.rate) / 2)) / (10_000 + props.vatSettings.rate))
-
   draft.value.rows = [...draft.value.rows, {
     title: rate.label,
     description: '',
     quantity: 1,
-    unitPrice: centsToEuros(net),
+    unitPrice: centsToEuros(rate.net),
     discount: '',
     taxCategory: 'standard',
     selectable: false,

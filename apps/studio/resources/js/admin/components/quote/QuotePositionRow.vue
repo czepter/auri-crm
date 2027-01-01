@@ -4,8 +4,6 @@ import { useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Ellipsis } from 'lucide-vue-next'
 import type { PricingMode, QuoteRow } from './quotePayload'
-import { quoteRowToLine } from './quotePayload'
-import { lineAmount } from '@/lib/quoteTotals'
 import { eurosToCents, formatEuros, isInvalidEuro } from '@/lib/money'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -26,6 +24,7 @@ const props = defineProps<{
   quoteId: string
   canManageCatalog: boolean
   row: QuoteRow
+  amount: number
   vatMode: string
   invoice?: boolean
   importRates?: boolean
@@ -61,8 +60,6 @@ function setOptional(value: boolean | 'indeterminate') {
   props.row.selected = false
   emit('change')
 }
-
-const amount = computed(() => lineAmount(quoteRowToLine(props.row)))
 
 const packageOpen = ref(false)
 const packageForm = useForm({ name: '' })

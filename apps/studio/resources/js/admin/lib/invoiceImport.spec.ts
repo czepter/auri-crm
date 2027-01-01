@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { importPayload, vatOf, type ImportState } from './invoiceImport'
+import { importPayload, type ImportState } from './invoiceImport'
 
 const state = (override: Partial<ImportState> = {}): ImportState => ({
   number: '2019-0114',
@@ -7,6 +7,7 @@ const state = (override: Partial<ImportState> = {}): ImportState => ({
   dueOn: '',
   mode: 'total',
   gross: '1190,00',
+  vatEdited: false,
   rate: 1900,
   vat: '190,00',
   items: [],
@@ -18,22 +19,13 @@ const state = (override: Partial<ImportState> = {}): ImportState => ({
   ...override,
 })
 
-describe('vatOf', () => {
-  it('takes the VAT out of the gross the way the server does', () => {
-    expect(vatOf(119_000, 1900)).toBe(19_000)
-    expect(vatOf(119_001, 1900)).toBe(19_000)
-    expect(vatOf(107_000, 700)).toBe(7_000)
-    expect(vatOf(50_000, 0)).toBe(0)
-  })
-})
-
 describe('importPayload', () => {
   it('sends the gross and the rate, and leaves the VAT to the server while it matches', () => {
     expect(importPayload(state())).toEqual({ number: '2019-0114', issued_on: '2019-06-21', due_on: null, total: 119_000, vat_rate: 1900 })
   })
 
   it('sends one tax line for a VAT amount that was edited', () => {
-    expect(importPayload(state({ vat: '190,01' })).tax_lines).toEqual([{ rate: 1900, net: 99_999, vat: 19_001 }])
+    expect(importPayload(state({ vat: '190,01', vatEdited: true })).tax_lines).toEqual([{ rate: 1900, net: 99_999, vat: 19_001 }])
   })
 
   it('books a paid invoice on the day of payment', () => {

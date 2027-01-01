@@ -67,6 +67,7 @@ final class QuoteFigures
             vatAmount: $vatAmount,
             gross: $gross,
             timeAmount: $show($timeAmount),
+            hourlyRate: $show((int) $quote->hourly_rate),
             stages: array_map(
                 fn (array $row) => ['label' => $row['label'], 'amount' => $row['amount']],
                 PaymentStageSplitter::split($gross, $quote->paymentStages),

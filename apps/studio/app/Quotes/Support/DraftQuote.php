@@ -18,7 +18,9 @@ final class DraftQuote
     public static function rules(bool $paperRates = false): array
     {
         return [
+            ...($paperRates ? ['paper_rate' => ['nullable', 'integer', 'min:0', 'max:10000'], 'paper_gross' => ['nullable', 'integer', 'min:0']] : []),
             'pricing_mode' => ['nullable', Rule::enum(PricingMode::class)],
+            'valid_until' => ['nullable', 'date'],
             'recipient_street' => ['nullable', 'string', 'max:255'],
             'recipient_postcode' => ['nullable', 'string', 'max:32'],
             'recipient_city' => ['nullable', 'string', 'max:255'],
@@ -66,6 +68,7 @@ final class DraftQuote
         $preview->setRelation('recipientContact', $context?->recipientContact);
         $preview->fill([
             'pricing_mode' => $validated['pricing_mode'] ?? PricingMode::Classic->value,
+            'valid_until' => $validated['valid_until'] ?? null,
             'recipient_street' => $validated['recipient_street'] ?? null,
             'recipient_postcode' => $validated['recipient_postcode'] ?? null,
             'recipient_city' => $validated['recipient_city'] ?? null,
@@ -84,7 +87,7 @@ final class DraftQuote
             'time_sort_order' => $validated['time_sort_order'] ?? 0,
         ]);
 
-        $items = collect($validated['items'] ?? [])->values()->map(function (array $item, int $index) {
+        $items = collect($validated['items'] ?? [])->values()->map(function (array $item, int $index) use ($validated) {
             $quoteItem = new QuoteItem([
                 'title' => $item['title'] ?? '',
                 'description' => $item['description'] ?? null,
@@ -93,7 +96,7 @@ final class DraftQuote
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => $item['discount_value'] ?? null,
                 'tax_category' => $item['tax_category'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? TaxRates::column(TaxCategory::tryFrom($item['tax_category'] ?? ''), now()),
+                'vat_rate' => $item['vat_rate'] ?? $validated['paper_rate'] ?? TaxRates::column(TaxCategory::tryFrom($item['tax_category'] ?? ''), now()),
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,
                 'outcome' => $item['outcome'] ?? null,

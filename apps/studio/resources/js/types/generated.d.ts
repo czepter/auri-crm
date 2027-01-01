@@ -1456,6 +1456,7 @@ vat: number,
 vatAmount: number,
 gross: number,
 timeAmount: number,
+hourlyRate: number,
 stages: {
 label: string,
 amount: number,

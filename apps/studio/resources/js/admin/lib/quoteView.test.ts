@@ -29,6 +29,7 @@ const baseQuote = (over: Partial<App.Quotes.Data.QuoteData> = {}): App.Quotes.Da
   acceptedAt: null,
   acceptedVia: null,
   net: 64000,
+  figures: { gross: 64000 } as App.Quotes.Data.QuoteFiguresData,
   total: 64000,
   discountType: null,
   discountValue: null,

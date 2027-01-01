@@ -8,17 +8,16 @@
  * stehen immer im DOM und blenden zurück, statt entfernt zu werden. Das
  * Wachsen ist eine Blende und kein Umbau.
  */
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useDebounceFn } from '@vueuse/core'
 import { useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { formatEuros, formatPercent } from '@/lib/money'
-import { applyDiscount, payable, quoteDiscount, vatTime } from '@/lib/quoteTotals'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalField from '@/portal/components/PortalField.vue'
 import ValueFlash from '@/portal/components/ValueFlash.vue'
 import { useAcceptChecks } from '@/portal/lib/acceptChecks'
 import { dayDate, daysUntil, shortDate } from '@/portal/lib/dates'
-import { splitStages } from '@/portal/lib/paymentStages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
@@ -38,6 +37,8 @@ const props = defineProps<{
   imageUrlBase?: string
   // Für die Vorschau im Editor, deren Zeilenbilder unter Admin-Routen liegen.
   imageSrc?: (itemId: string) => string
+  // The editor preview calculates its unsaved draft; a sent quote asks its own route.
+  calculate?: (hours: number, items: string[]) => Promise<App.Quotes.Data.QuoteFiguresData | null>
   expired: boolean
   acceptedAt: string | null
 }>()
@@ -83,34 +84,40 @@ const fixed = computed(() => props.quote.items.filter((item) => !item.isIncluded
 const covered = computed(() => props.quote.items.filter((item) => !item.selectable))
 const charged = computed(() => [...fixed.value, ...blocks.value.filter((item) => chosen.value.has(item.id))])
 
-// Mit timeAmount sind die Preise schon rabattiert: es gilt der gespeicherte Betrag, nicht die Summe gerundeter Zeilen.
-const folded = computed(() => props.quote.timeAmount != null)
-const subtotal = computed(() =>
-  folded.value ? props.quote.net : hours.value * (props.quote.hourlyRate ?? 0) + charged.value.reduce((sum, item) => sum + item.netTotal, 0)
-)
-const total = computed(() => applyDiscount(subtotal.value, quoteDiscount(props.quote.discountType, props.quote.discountValue)))
-const vat = computed(() =>
-  folded.value
-    ? { lines: props.quote.vatLines, gross: total.value + props.quote.vatLines.reduce((sum, line) => sum + line.vat, 0) }
-    : payable(charged.value, total.value, props.quote, vatTime(props.quote, hours.value))
-)
-const gross = computed(() => vat.value.gross)
-const vatIncluded = computed(() =>
-  vat.value.lines.length === 1 ? t('quotes.vatIncluded', { rate: formatPercent(vat.value.lines[0].rate) }) : vat.value.lines.length ? t('quotes.vatIncludedRates') : null
-)
-const hidden = computed(() => props.quote.discountHidden && total.value < subtotal.value)
+const figures = shallowRef(props.quote.figures!)
+watch(() => props.quote.figures, (value) => (figures.value = value!))
 
-// Verborgen steckt der Rabatt anteilig in jedem Preis, den der Kunde liest.
-function price(amount: number) {
-  return hidden.value && subtotal.value > 0 ? Math.round((amount * total.value) / subtotal.value) : amount
+async function askServer(hours: number, items: string[]): Promise<App.Quotes.Data.QuoteFiguresData | null> {
+  const url = (props.acceptUrl ?? `/projekte/${props.project.id}/angebot/annehmen`).replace(/annehmen$/, 'berechnen')
+  const response = await fetch(`${url}?${new URLSearchParams({ hours: String(hours), items: items.join(',') })}`, { headers: { Accept: 'application/json' } })
+
+  return response.ok ? response.json() : null
 }
 
-const stages = computed(() =>
-  splitStages(
-    gross.value,
-    props.quote.paymentStages.map((stage) => ({ label: stage.label, percent: stage.percent, minimum: stage.minimum }))
-  )
-)
+let latest = 0
+const recalculate = useDebounceFn(async () => {
+  const id = ++latest
+  const result = await (props.calculate ?? askServer)(hours.value, [...chosen.value]).catch(() => null)
+
+  if (result && id === latest) figures.value = result
+}, 100)
+watch([hours, chosen], recalculate)
+
+const gross = computed(() => figures.value.gross)
+const total = computed(() => figures.value.net)
+const subtotal = computed(() => figures.value.subtotal)
+const vatIncluded = computed(() => {
+  const lines = figures.value.vatLines
+
+  return lines.length === 1 ? t('quotes.vatIncluded', { rate: formatPercent(lines[0].rate) }) : lines.length ? t('quotes.vatIncludedRates') : null
+})
+
+// Verborgen steckt der Rabatt anteilig in jedem Preis, den der Kunde liest.
+function price(item: Item) {
+  return figures.value.shown[props.quote.items.indexOf(item)]
+}
+
+const stages = computed(() => figures.value.stages)
 
 const timeDetail = computed(() =>
   [
@@ -126,14 +133,14 @@ const timeDetail = computed(() =>
 // Positionen stehen auf jeder Breite links.
 const breakdown = computed(() => {
   const rows: { label: string; amount: number | null; lead: boolean }[] = [
-    ...(timed.value ? [{ label: props.quote.timeTitle ?? t('quotes.hoursCount', hours.value), amount: price(props.quote.timeAmount ?? hours.value * (props.quote.hourlyRate ?? 0)), lead: true }] : []),
+    ...(timed.value ? [{ label: props.quote.timeTitle ?? t('quotes.hoursCount', hours.value), amount: figures.value.timeAmount, lead: true }] : []),
     ...(timed.value && props.quote.timeTitle ? [{ label: timeDetail.value, amount: null, lead: false }] : []),
     ...(!timed.value || props.quote.timeTitle ? [] : [{ label: t('quotes.editedImages', { count: images.value }), amount: null, lead: false }]),
-    ...blocks.value.filter((item) => chosen.value.has(item.id)).map((item) => ({ label: item.title, amount: price(item.netTotal), lead: false })),
+    ...blocks.value.filter((item) => chosen.value.has(item.id)).map((item) => ({ label: item.title, amount: price(item), lead: false })),
   ]
 
-  if (!hidden.value && total.value < subtotal.value) {
-    rows.push({ label: t('quotes.discount'), amount: total.value - subtotal.value, lead: false })
+  if (!props.quote.discountHidden && figures.value.discountAmount > 0) {
+    rows.push({ label: t('quotes.discount'), amount: -figures.value.discountAmount, lead: false })
   }
 
   return rows
@@ -141,8 +148,8 @@ const breakdown = computed(() => {
 
 // Die festen Positionen stehen links, nicht in der Aufstellung; Netto ist daher ein eigener Block.
 const taxRows = computed(() =>
-  vat.value.lines.length
-    ? [{ label: t('quotes.net'), amount: total.value }, ...vat.value.lines.map((line) => ({ label: t('quotes.vat', { rate: formatPercent(line.rate) }), amount: line.vat }))]
+  figures.value.vatLines.length
+    ? [{ label: t('quotes.net'), amount: total.value }, ...figures.value.vatLines.map((line) => ({ label: t('quotes.vat', { rate: formatPercent(line.rate) }), amount: line.vat }))]
     : []
 )
 
@@ -223,7 +230,7 @@ function accept() {
 
       <div v-if="timed" class="mt-2 flex items-baseline justify-between gap-4">
         <span class="text-small  text-muted-foreground">
-          {{ $t('quotes.perHour', { amount: formatEuros(price(quote.hourlyRate ?? 0)) }) }}
+          {{ $t('quotes.perHour', { amount: formatEuros(figures.hourlyRate) }) }}
         </span>
         <span class="hidden text-body  font-semibold text-[var(--accent)] tabular-nums lg:inline">
           <ValueFlash :value="images">{{ $t('quotes.imageCount', { count: images }) }}</ValueFlash>
@@ -240,7 +247,7 @@ function accept() {
             </span>
             <span class="text-small font-semibold whitespace-nowrap tabular-nums">
               <template v-if="item.isIncluded">{{ $t('quotes.includedPrice') }}</template>
-              <ValueFlash v-else :value="price(item.netTotal)">{{ formatEuros(price(item.netTotal)) }}</ValueFlash>
+              <ValueFlash v-else :value="price(item)">{{ formatEuros(price(item)) }}</ValueFlash>
             </span>
           </div>
         </div>
@@ -284,7 +291,7 @@ function accept() {
                   <span v-if="item.outcome" class="block text-small text-muted-foreground">{{ item.outcome }}</span>
                 </span>
                 <span class="text-small font-semibold whitespace-nowrap tabular-nums" :class="withImages && 'pt-2'">
-                  + <ValueFlash :value="price(item.netTotal)">{{ formatEuros(price(item.netTotal)) }}</ValueFlash>
+                  + <ValueFlash :value="price(item)">{{ formatEuros(price(item)) }}</ValueFlash>
                 </span>
               </span>
             </span>

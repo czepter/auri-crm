@@ -11,8 +11,13 @@ use App\Quotes\Data\QuoteData;
 use App\Quotes\Enums\PricingMode;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
+use App\Quotes\Support\QuoteFigures;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
 
 beforeEach(function () {
     app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
@@ -114,4 +119,62 @@ it('calculates the client choice behind the share link and for the signed-in cli
         ->assertOk()->assertJsonPath('gross', 142_800);
     $this->actingAs($contact, 'portal')->getJson("/projekte/{$project->public_id}/angebot/berechnen")
         ->assertOk()->assertJsonPath('gross', 119_000);
+});
+
+it('keeps the rate printed on an imported document and splits its gross', function () {
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+
+    $response = $this->actingAs($this->staff)->postJson('/angebote/berechnen', [
+        'paper_rate' => 1600, 'paper_gross' => 11_600,
+        'items' => [figuresItem(['unit_price' => 10_000])],
+    ])->assertOk();
+
+    expect($response->json('figures.gross'))->toBe(11_600)
+        ->and($response->json('grossVat'))->toBe(1_600);
+});
+
+it('prices included lines, line discounts and the chosen optional line', function () {
+    $ask = fn (array $body) => $this->actingAs($this->staff)->postJson('/angebote/berechnen', $body)->assertOk();
+
+    $included = $ask(['items' => [figuresItem(['unit_price' => null])]]);
+    expect($included->json('quote.items.0.isIncluded'))->toBeTrue()->and($included->json('figures.lines'))->toBe([0]);
+
+    $discounted = $ask(['items' => [figuresItem(['quantity' => 2, 'unit_price' => 69_000, 'discount_type' => 'percentage', 'discount_value' => 1000])]]);
+    expect($discounted->json('figures.lines'))->toBe([124_200])
+        ->and($discounted->json('figures.vatAmount'))->toBe(23_598)
+        ->and($discounted->json('quote.hourlyRate'))->toBeNull();
+
+    $choice = fn (bool $selected) => $ask(['pricing_mode' => 'choice', 'hourly_rate' => 25_000, 'hours' => 5, 'items' => [figuresItem(['unit_price' => 124_200, 'selectable' => true, 'selected' => $selected])]])->json('figures.subtotal');
+    expect($choice(false))->toBe(125_000)->and($choice(true))->toBe(249_200);
+
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+    app(UpdateStudioSetting::class)('vat_note', 'Kleinunternehmer nach § 19 UStG', null);
+    $small = $ask(['items' => [figuresItem([])]]);
+    expect($small->json('quote.vatAmount'))->toBe(0)->and($small->json('quote.vatNote'))->toBe('Kleinunternehmer nach § 19 UStG');
+});
+
+it('shows the same totals for item discount, quote discount, hidden discount and mixed rates', function () {
+    $rows = [figuresItem(['discount_type' => 'percentage', 'discount_value' => 1000]), figuresItem(['unit_price' => 50_000])];
+    $ask = fn (array $body) => $this->actingAs($this->staff)->postJson('/angebote/berechnen', ['items' => $rows, ...$body])->assertOk()->json('figures');
+
+    expect($ask([]))->toMatchArray(['net' => 140_000, 'vatAmount' => 26_600, 'gross' => 166_600])
+        ->and($ask(['discount_type' => 'percentage', 'discount_value' => 500]))->toMatchArray(['discountAmount' => 7_000, 'net' => 133_000, 'vatAmount' => 25_270, 'gross' => 158_270]);
+
+    $rows[1]['tax_category'] = 'reduced';
+    expect($ask(['items' => $rows])['vatLines'])->toBe([['rate' => 1900, 'net' => 90_000, 'vat' => 17_100], ['rate' => 700, 'net' => 50_000, 'vat' => 3_500]]);
+});
+
+it('keeps the tax of an hourly quote accepted before hours were taxed', function () {
+    $quote = Quote::factory()->slider()->make([
+        'status' => QuoteStatus::Accepted, 'hourly_rate' => 20_000, 'hours' => 6, 'min_hours' => 4, 'max_hours' => 10,
+        'vat_mode' => 'standard', 'vat_rate' => 1900, 'vat_covers_time' => false, 'discount_type' => null, 'discount_value' => null,
+    ]);
+    $item = new QuoteItem(['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700]);
+    $item->discount_amount = 0;
+    $quote->setRelation('items', collect([$item]))->setRelation('paymentStages', collect());
+    $figures = fn () => QuoteFigures::of($quote, ['vat_mode' => 'standard', 'vat_rate' => 1900])->gross;
+
+    expect($figures())->toBe(181_900);
+    $quote->vat_covers_time = true;
+    expect($figures())->toBe(196_300);
 });

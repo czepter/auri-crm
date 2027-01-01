@@ -13,7 +13,7 @@ describe('QuoteSlider mit vatCoversTime', () => {
   it.each([
     [false, '1.819,00'],
     [true, '1.963,00'],
-  ])('totals an accepted quote, vatCoversTime %s', (vatCoversTime, gross) => {
+  ])('shows the total of an accepted quote, vatCoversTime %s', (vatCoversTime, gross) => {
     setPage({})
     const quote = {
       status: 'accepted',
@@ -34,6 +34,7 @@ describe('QuoteSlider mit vatCoversTime', () => {
       vatRate: 1900,
       net: 170_000,
       timeAmount: null,
+      figures: { lines: [50_000], shown: [50_000], subtotal: 170_000, discountAmount: 0, net: 170_000, vatLines: [], vatAmount: 0, gross: gross === '1.963,00' ? 196_300 : 181_900, timeAmount: 120_000, hourlyRate: 20_000, stages: [] },
       items: [{ id: 'album', title: 'Album', netTotal: 50_000, vatRate: 700, selectable: false, selected: false, isIncluded: false, hasImage: false }],
     } as unknown as App.Quotes.Data.QuoteData
     const root = document.createElement('div')

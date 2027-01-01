@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useQuoteCalculation } from '@/admin/lib/useQuoteFigures'
 import { computed, ref, watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
@@ -6,7 +7,7 @@ import AdminLayout from '@/admin/layouts/AdminLayout.vue'
 import FormShell from '@/ui/page/FormShell.vue'
 import InvoiceTargetTypeahead from '@/admin/components/payments/InvoiceTargetTypeahead.vue'
 import QuotePositionsCard from '@/admin/components/quote/QuotePositionsCard.vue'
-import { buildPreviewQuote, buildQuotePayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft } from '@/admin/components/quote/quotePayload'
+import { buildQuotePayload, calculationPayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft } from '@/admin/components/quote/quotePayload'
 import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { DatePicker } from '@/ui/date-picker'
@@ -17,7 +18,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { centsToEuros, eurosToCents, formatDiscount, formatPercent } from '@/lib/money'
 import { MAX_FILE_BYTES } from '@/admin/lib/legacyDocument'
-import { importPayload, RATES, vatOf, type PaidState } from '@/admin/lib/invoiceImport'
+import { importPayload, RATES, type PaidState } from '@/admin/lib/invoiceImport'
 
 type Stored = {
   id: string
@@ -28,6 +29,7 @@ type Stored = {
   total: number
   rate: number
   vat: number
+  vatEdited: boolean
   discountType: string | null
   discountValue: number | null
   items: InvoiceItemPayload[]
@@ -80,21 +82,16 @@ const draft = ref<QuoteDraft>({
 })
 
 const vatSettings = computed(() => ({ mode: 'standard', rate: Number(rate.value), note: null }))
-const computedGross = computed(() => {
-  const quote = buildPreviewQuote(draft.value, vatSettings.value)
-
-  return quote.net + quote.vatAmount
-})
+const calculation = useQuoteCalculation(() => ({ ...calculationPayload(draft.value), paper_rate: vatSettings.value.rate, paper_gross: mode.value === 'total' ? eurosToCents(gross.value) || undefined : undefined }))
+const computedGross = computed(() => calculation.value?.figures.gross)
 
 // The VAT follows the gross until someone types into it.
-const vatTouched = ref(stored !== null && stored.mode === 'total' && stored.vat !== vatOf(stored.total, stored.rate))
-watch([gross, rate], () => {
-  const cents = eurosToCents(gross.value)
-
-  if (!vatTouched.value && cents !== null && !Number.isNaN(cents)) vat.value = centsToEuros(vatOf(cents, Number(rate.value)))
+const vatTouched = ref(stored?.mode === 'total' && stored.vatEdited)
+watch(() => calculation.value?.grossVat, (value) => {
+  if (value !== null && value !== undefined && !vatTouched.value) vat.value = centsToEuros(value)
 })
 watch(computedGross, (value) => {
-  if (!totalTouched.value && Number.isFinite(value)) total.value = centsToEuros(value)
+  if (!totalTouched.value && value !== undefined) total.value = centsToEuros(value)
 }, { immediate: !stored })
 
 const file = ref<File | null>(null)
@@ -126,6 +123,7 @@ const body = computed(() => {
       gross: gross.value,
       rate: Number(rate.value),
       vat: vat.value,
+    vatEdited: vatTouched.value,
       items: built.items.map((item, index) => ({ ...item, tax_category: undefined, vat_rate: draft.value.rows[index].vatRate ?? null })),
       discount: { type: built.discount_type, value: built.discount_value },
       total: total.value,

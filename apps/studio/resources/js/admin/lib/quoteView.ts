@@ -60,7 +60,7 @@ export function extendValidityPreset(
 }
 
 export function quoteHeadline(
-  quote: Pick<App.Quotes.Data.QuoteData, 'status' | 'validUntil' | 'net' | 'vatAmount' | 'vatMode' | 'isAddendum' | 'predecessorNumber' | 'number'>,
+  quote: Pick<App.Quotes.Data.QuoteData, 'status' | 'validUntil' | 'figures' | 'isAddendum' | 'predecessorNumber' | 'number'>,
   t: Translate,
   today = isoDate(new Date()),
 ): string {

@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Link, useForm, usePage } from '@inertiajs/vue3'
 import { formatEuros, formatPercent } from '@/lib/money'
-import { clientChooses } from '@/lib/quoteTotals'
+import { clientChooses } from '@/lib/quoteChoice'
 import PortalBack from '@/portal/components/PortalBack.vue'
 import PortalDot from '@/portal/components/PortalDot.vue'
 import PortalFooter from '@/portal/components/PortalFooter.vue'
@@ -16,7 +16,6 @@ import { useAcceptChecks } from '@/portal/lib/acceptChecks'
 import PortalChip from '@/portal/components/PortalChip.vue'
 import PortalField from '@/portal/components/PortalField.vue'
 import { dayDate, daysUntil } from '@/portal/lib/dates'
-import { splitStages } from '@/portal/lib/paymentStages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
@@ -48,6 +47,7 @@ type Quote = {
   vatRate: number | null
   vatNote: string | null
   vatAmount: number | null
+  figures: App.Quotes.Data.QuoteFiguresData
   vatLines: { rate: number; net: number; vat: number }[]
   items: QuoteItem[]
   intro: string | null
@@ -128,16 +128,8 @@ function accept() {
 
 const messaging = computed(() => (usePage().props.portalNav as { messaging: boolean } | null | undefined)?.messaging === true)
 
-// Choice mode already gets its own breakdown from QuoteSlider's own
-// `stages`; this is the classic-table half of the same split, against the
-// same gross total the table above already prints.
-const gross = computed(() => {
-  const quote = props.quote
-
-  return quote ? quote.net + (quote.vatMode === 'standard' ? (quote.vatAmount ?? 0) : 0) : 0
-})
-
-const stages = computed(() => (props.quote ? splitStages(gross.value, props.quote.paymentStages) : []))
+const gross = computed(() => props.quote?.figures.gross ?? 0)
+const stages = computed(() => props.quote?.figures.stages ?? [])
 const stagePaid = (index: number) => !!props.quote?.acceptedAt && props.stagePaid?.[index] === true
 
 const expiring = computed(() => {
@@ -257,7 +249,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td:first-child]:pr
 
             <tr :class="[ROW, '[&>td]:border-t [&>td]:border-border [&>td]:pt-3! [&>td]:font-semibold']">
               <td>{{ $t(quote.discountAmount ? 'quotes.subtotal' : quote.vatMode === 'standard' ? 'quotes.net' : 'quotes.total') }}</td>
-              <td>{{ formatEuros(quote.net + quote.discountAmount) }}</td>
+              <td>{{ formatEuros(quote.figures.subtotal) }}</td>
             </tr>
             <template v-if="quote.discountAmount">
               <tr :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">
@@ -281,7 +273,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td:first-child]:pr
               </tr>
               <tr :class="[ROW, '[&>td]:pt-2! [&>td]:font-serif [&>td]:text-title!']">
                 <td>{{ $t('quotes.total') }}</td>
-                <td>{{ formatEuros(quote.net + (quote.vatAmount ?? 0)) }}</td>
+                <td>{{ formatEuros(quote.figures.gross) }}</td>
               </tr>
             </template>
           </table>

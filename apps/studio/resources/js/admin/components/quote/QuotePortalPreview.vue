@@ -1,45 +1,50 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { formatEuros, formatPercent } from '@/lib/money'
-import { clientChooses } from '@/lib/quoteTotals'
+import { clientChooses } from '@/lib/quoteChoice'
 import PortalWrap from '@/portal/components/PortalWrap.vue'
 import QuoteSlider from '@/portal/components/QuoteSlider.vue'
 import { shortDate } from '@/portal/lib/dates'
-import { splitStages } from '@/portal/lib/paymentStages'
 import type { QuoteDraft, VatSettings } from './quotePayload'
-import { buildPreviewQuote } from './quotePayload'
+import { calculationPayload } from './quotePayload'
+import { calculateQuote, useQuoteCalculation, type QuoteCalculation } from '@/admin/lib/useQuoteFigures'
 
 // Was ein Kunde unter seinem Teilen-Link sieht — siehe
 // portal/pages/Quotes/Show.vue, dessen Kopf, Fuß und Statuszeile hier fehlen:
 // die Vorschau steckt schon im Editor, sie hat weder eigene Navigation noch
 // einen Entwurfsstatus, den der Kunde nie sieht.
-const props = defineProps<{ quoteId: string; draft: QuoteDraft; projectName: string; vatSettings: VatSettings }>()
+const props = defineProps<{ quoteId: string; draft: QuoteDraft; projectName: string; vatSettings: VatSettings; initialCalculation?: QuoteCalculation }>()
 
-const quote = computed(() => buildPreviewQuote(props.draft, props.vatSettings))
+const calculation = useQuoteCalculation(() => calculationPayload(props.draft), props.initialCalculation)
+const quote = computed(() => calculation.value?.quote)
+
+// QuoteData numbers unsaved positions draft-0, draft-1, as the calculation payload carries no id for them.
+async function calculate(hours: number, items: string[]) {
+  const payload = calculationPayload(props.draft)
+  const chosen = new Set(items)
+
+  return (await calculateQuote({
+    ...payload,
+    hours: hours || null,
+    items: payload.items.map((item, index) => (item.selectable ? { ...item, selected: chosen.has(item.id ?? `draft-${index}`) } : item)),
+  }))?.figures ?? null
+}
 
 // Vorschauzeilen und Entwurfszeilen stehen 1:1 nebeneinander.
 function imageSrc(itemId: string) {
-  const row = props.draft.rows[quote.value.items.findIndex((item) => item.id === itemId)]
+  const row = props.draft.rows[quote.value!.items.findIndex((item) => item.id === itemId)]
 
   return row.id
     ? `/angebote/${props.quoteId}/positionen/${row.id}/bild`
     : `/pakete/${row.packageId}/positionen/${row.packageItemId}/bild`
 }
 
-// Choice-Modus zeigt seine eigene Aufstellung schon in QuoteSlider — das
-// hier ist nur die klassische Tabelle gegen denselben Bruttobetrag.
-const stages = computed(() => {
-  const gross = quote.value.net + (quote.value.vatMode === 'standard' ? quote.value.vatAmount : 0)
-
-  return splitStages(gross, quote.value.paymentStages)
-})
-
 const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td:first-child]:pr-4 [&>td:first-child]:[overflow-wrap:anywhere] [&>td:last-child]:text-right [&>td:last-child]:tabular-nums [&>td:last-child]:whitespace-nowrap'
 </script>
 
 <template>
   <div data-tokens data-theme="portal" class="bg-background text-body  text-foreground">
-    <PortalWrap class="py-8">
+    <PortalWrap v-if="quote" class="py-8">
       <section>
         <p class="mb-4 text-small  font-semibold  uppercase text-muted-foreground">{{ projectName }}</p>
         <h1 class="font-serif text-display  font-normal ">
@@ -59,6 +64,7 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td:first-child]:pr
         :accepted-at="null"
         :showcase-count="0"
         :image-src="imageSrc"
+        :calculate="calculate"
       />
 
       <div v-else class="mt-8 max-w-[680px] border-t border-border pt-8">
@@ -98,16 +104,16 @@ const ROW = '[&>td]:py-2 [&>td]:align-top [&>td]:text-body [&>td:first-child]:pr
             </tr>
             <tr :class="[ROW, '[&>td]:pt-2! [&>td]:font-serif [&>td]:text-heading!']">
               <td>{{ $t('quotes.total') }}</td>
-              <td>{{ formatEuros(quote.net + quote.vatAmount) }}</td>
+              <td>{{ formatEuros(quote.figures!.gross) }}</td>
             </tr>
           </template>
         </table>
 
-        <table v-if="stages.length" class="mt-8 w-full max-w-[420px] border-collapse">
+        <table v-if="quote.figures!.stages.length" class="mt-8 w-full max-w-[420px] border-collapse">
           <caption class="pb-2 text-left text-small  font-semibold  uppercase text-muted-foreground">
             {{ $t('quotes.payment') }}
           </caption>
-          <tr v-for="(stage, index) in stages" :key="index" :class="[ROW, '[&>td]:text-muted-foreground']">
+          <tr v-for="(stage, index) in quote.figures!.stages" :key="index" :class="[ROW, '[&>td]:text-muted-foreground']">
             <td>{{ stage.label }}</td>
             <td>{{ formatEuros(stage.amount) }}</td>
           </tr>

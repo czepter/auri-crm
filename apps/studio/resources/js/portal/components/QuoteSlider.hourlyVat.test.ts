@@ -10,7 +10,7 @@ vi.mock('@inertiajs/vue3', async () => import('../../../../.storybook/inertia'))
 
 // AURIC-409: 6 h zu 200 € zum Satz des Studios (19 %), ein Album zu 500 € mit 7 %.
 describe('QuoteSlider mit Stundensatz und eigenem Satz einer Position', () => {
-  it('adds the VAT of the hours at the studio rate', () => {
+  it('shows the total the server computed', () => {
     setPage({})
     const quote = {
       status: 'sent',
@@ -30,6 +30,7 @@ describe('QuoteSlider mit Stundensatz und eigenem Satz einer Position', () => {
       vatRate: 1900,
       net: 170_000,
       timeAmount: null,
+      figures: { lines: [50_000], shown: [50_000], subtotal: 170_000, discountAmount: 0, net: 170_000, vatLines: [], vatAmount: 0, gross: 196_300, timeAmount: 120_000, hourlyRate: 20_000, stages: [] },
       items: [{ id: 'album', title: 'Album', netTotal: 50_000, vatRate: 700, selectable: false, selected: false, isIncluded: false, hasImage: false }],
     } as unknown as App.Quotes.Data.QuoteData
     const root = document.createElement('div')

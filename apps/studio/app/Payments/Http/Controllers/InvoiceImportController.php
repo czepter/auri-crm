@@ -20,6 +20,7 @@ use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\ImportNumberTaken;
 use App\Support\AuditLogger;
+use App\Tax\Support\TaxCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -267,6 +268,7 @@ class InvoiceImportController extends Controller
             'total' => $invoice->amount(),
             'rate' => $invoice->tax_lines[0]['rate'],
             'vat' => array_sum(array_column($invoice->tax_lines, 'vat')),
+            'vatEdited' => array_sum(array_column($invoice->tax_lines, 'vat')) !== app(TaxCalculator::class)->vatFromGross($invoice->amount(), (int) $invoice->tax_lines[0]['rate']),
             'taxLines' => $invoice->tax_lines,
             'discountType' => $invoice->discount_type?->value,
             'discountValue' => $invoice->discount_value,

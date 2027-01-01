@@ -79,6 +79,7 @@ use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxCalculator;
 use App\Tax\Support\TaxRates;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
@@ -207,6 +208,7 @@ class InvoiceController extends Controller
                         'id' => $row->id,
                         'label' => $row->label,
                         'amount' => $row->amount,
+                        'net' => $row->amount - (new TaxCalculator)->vatFromGross($row->amount, TaxContext::for(now())->rate(TaxCategory::Standard)),
                         'dueOn' => $row->dueOn,
                         'unclear' => $row->unclear,
                         'quoteId' => $model?->assignedQuote()?->public_id,

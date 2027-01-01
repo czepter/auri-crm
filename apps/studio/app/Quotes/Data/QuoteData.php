@@ -111,7 +111,7 @@ class QuoteData extends Data
         $data->recipientCity = null;
 
         // asSeenByClient() has folded the lines; the choice is still counted from the quote itself.
-        if ($quote->isConfigurable()) {
+        if ($quote->isConfigurable() && ($quote->status !== QuoteStatus::Accepted || $quote->hasSlider())) {
             $data->figures = QuoteFigures::of($quote, ['vat_mode' => $data->vatMode, 'vat_rate' => $data->vatRate]);
         }
 

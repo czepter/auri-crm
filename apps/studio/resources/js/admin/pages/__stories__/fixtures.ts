@@ -262,6 +262,28 @@ const brandtItems: App.Quotes.Data.QuoteItemData[] = [
     quoteItem({ id: 'qi-b2', title: 'Fotobuch 30×30', quantity: 1, lineTotal: 48000 }),
 ]
 
+function figuresOf(row: Partial<App.Quotes.Data.QuoteData> & Pick<App.Quotes.Data.QuoteData, 'net'>): App.Quotes.Data.QuoteFiguresData {
+    const vatLines = row.vatLines ?? []
+    const vatAmount = row.vatAmount ?? 0
+    const gross = row.net + (row.vatMode === 'small_business' ? 0 : vatAmount)
+
+    return {
+        lines: (row.items ?? []).map((item) => item.netTotal),
+        shown: (row.items ?? []).map((item) => item.netTotal),
+        subtotal: row.net + (row.discountAmount ?? 0),
+        discountAmount: row.discountAmount ?? 0,
+        net: row.net,
+        vatLines,
+        vatAmount,
+        gross,
+        timeAmount: 0,
+        hourlyRate: row.hourlyRate ?? 0,
+        stages: [],
+        span: { min: row.net, preselected: row.net, max: row.net },
+        groups: {},
+    }
+}
+
 export function quoteOf(
     row: Partial<App.Quotes.Data.QuoteData> & Pick<App.Quotes.Data.QuoteData, 'id' | 'number' | 'net' | 'items'>,
 ): App.Quotes.Data.QuoteData {
@@ -270,6 +292,7 @@ export function quoteOf(
         imported: false,
         fileName: null,
         vatCoversTime: true,
+        figures: figuresOf(row),
         timeAmount: null,
         acceptedVia: null,
         showcaseCount: 0,

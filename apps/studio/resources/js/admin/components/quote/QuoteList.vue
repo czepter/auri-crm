@@ -25,7 +25,7 @@ const props = defineProps<{
   } | null
 }>()
 
-const gross = (quote: App.Quotes.Data.QuoteData) => quote.net + (quote.vatMode === 'standard' ? quote.vatAmount : 0)
+const gross = (quote: App.Quotes.Data.QuoteData) => quote.figures!.gross
 
 const hasAccepted = computed(() => props.quotes.some((quote) => quote.status === 'accepted' && !quote.imported))
 

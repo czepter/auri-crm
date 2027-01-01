@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import PortalField from '@/portal/components/PortalField.vue'
 import PortalLabel from '@/portal/components/PortalLabel.vue'
 import PortalWrap from '@/portal/components/PortalWrap.vue'
-import { vatAmount } from '@/lib/quoteTotals'
+import { useQuoteCalculation, type QuoteCalculation } from '@/admin/lib/useQuoteFigures'
 import { formatEuros, formatPercent } from '@/lib/money'
 import { Button } from '@/ui/button'
 import { DatePicker } from '@/ui/date-picker'
@@ -26,21 +26,30 @@ const props = defineProps<{
   requiresDate: boolean
   items: PreviewItem[]
   vatRate?: number | null
+  initialCalculation?: QuoteCalculation
 }>()
 
 const { t } = useI18n()
 
-// Ein Kunde sieht einen Preis, der schon feststeht — brutto, nicht "zzgl.
-// Umsatzsteuer" wie eine Rechnung an ein anderes Unternehmen. Das gilt B2C
-// wie B2B: das Portal stellt hier aus, es rechnet nicht ab.
-function gross(net: number): number {
-  return props.vatRate ? net + vatAmount(net, props.vatRate) : net
+// Der Kunde liest brutto.
+const calculation = useQuoteCalculation(
+  () => ({
+    items: [
+      ...(props.price === null ? [] : [{ quantity: 1, unit_price: props.price, group: 'price' }]),
+      ...props.items.flatMap((item, index) => (item.addOnPrice === null ? [] : [{ quantity: 1, unit_price: item.addOnPrice, group: `add-${index}` }])),
+    ],
+  }),
+  props.initialCalculation,
+)
+
+function grossAddOn(item: PreviewItem): number {
+  return calculation.value?.figures.groups[`add-${props.items.indexOf(item)}`] ?? item.addOnPrice ?? 0
 }
 
 const price = computed(() => {
   if (props.price === null) return t('portal.priceOnRequest')
 
-  const amount = gross(props.price)
+  const amount = calculation.value?.figures.groups.price ?? props.price
 
   return props.priceMode === 'from' ? t('portal.priceFrom', { price: formatEuros(amount) }) : formatEuros(amount)
 })
@@ -80,7 +89,7 @@ const optional = computed(() => props.items.filter((item) => item.selectable && 
             <div class="border-t border-border">
               <p v-for="(item, index) in optional" :key="index" class="flex gap-4 border-b border-border py-4 text-body">
                 <span class="flex-1">{{ [item.title, item.description].filter(Boolean).join(' · ') }}</span>
-                <span class="flex-none tabular-nums text-muted-foreground">{{ $t('portal.addOnPrice', { price: formatEuros(gross(item.addOnPrice ?? 0)) }) }}</span>
+                <span class="flex-none tabular-nums text-muted-foreground">{{ $t('portal.addOnPrice', { price: formatEuros(grossAddOn(item)) }) }}</span>
               </p>
             </div>
           </section>

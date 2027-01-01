@@ -17,6 +17,7 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\ImportedQuoteNumberTaken;
 use App\Support\AuditLogger;
+use App\Tax\Support\TaxCalculator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -188,6 +189,7 @@ class QuoteImportController extends Controller
             'total' => $quote->gross(),
             'rate' => $quote->tax_lines[0]['rate'],
             'vat' => (int) $quote->vat_amount,
+            'vatEdited' => (int) $quote->vat_amount !== app(TaxCalculator::class)->vatFromGross($quote->gross(), (int) $quote->tax_lines[0]['rate']),
             'taxLines' => $quote->tax_lines,
             'discountType' => $quote->discount_type?->value,
             'discountValue' => $quote->discount_value,

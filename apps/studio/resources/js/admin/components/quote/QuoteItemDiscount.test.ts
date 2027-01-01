@@ -69,13 +69,14 @@ const smallBusinessVat: VatSettings = {
   note: 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',
 }
 
-const renderPreview = (draft: QuoteDraft, vatSettings: VatSettings = standardVat) =>
+const renderPreview = (draft: QuoteDraft, quote: Record<string, unknown>, vatSettings: VatSettings = standardVat) =>
   renderToString(
     createSSRApp(QuotePortalPreview, {
       quoteId: 'q-1',
       draft,
       projectName: 'Hochzeit',
       vatSettings,
+      initialCalculation: { quote } as never,
     }).use(i18n()),
   )
 
@@ -102,6 +103,7 @@ describe('quote item discount totals', () => {
         status: 'sent',
         vatMode: 'standard',
         total: 150_000,
+        figures: { subtotal: 140_000, gross: 166_600 },
         discountAmount: 0,
         net: 140_000,
         vatAmount: 26_600,
@@ -118,6 +120,7 @@ describe('quote item discount totals', () => {
     expect(
       summaryRows(
         makeQuote({
+          figures: { subtotal: 140_000, gross: 158_270 } as App.Quotes.Data.QuoteFiguresData,
           discountAmount: 7_000,
           net: 133_000,
           vatAmount: 25_270,
@@ -159,36 +162,36 @@ describe('quote item discount totals', () => {
     ])
   })
 
-  it('renders identical totals in QuotePortalPreview across item discount, quote discount, hidden discount, mixed VAT and § 19', async () => {
-    const itemOnly = await renderPreview(baseDraft())
-    expect(itemOnly).toContain(formatEuros(90_000))
-    expect(itemOnly).toContain(formatEuros(50_000))
-    expect(itemOnly).toContain(formatEuros(140_000))
-    expect(itemOnly).toContain(formatEuros(26_600))
-    expect(itemOnly).toContain(formatEuros(166_600))
+  // The amounts are the server's: tests/Feature/Tax/QuoteFiguresTest.php computes the same numbers.
+  it('renders the server totals in QuotePortalPreview', async () => {
+    const quote = (overrides: Partial<App.Quotes.Data.QuoteData>, gross: number) => ({
+      pricingMode: 'classic',
+      hourlyRate: null,
+      intro: null,
+      outro: null,
+      validUntil: null,
+      vatMode: 'standard',
+      vatNote: null,
+      net: 140_000,
+      discountAmount: 0,
+      vatLines: [{ rate: 1900, net: 140_000, vat: 26_600 }],
+      items: [
+        { id: '1', title: 'Reportage', netTotal: 90_000, selectable: false, selected: false, isIncluded: false },
+        { id: '2', title: 'Album', netTotal: 50_000, selectable: false, selected: false, isIncluded: false },
+      ],
+      figures: { subtotal: 140_000, gross, stages: [] },
+      ...overrides,
+    })
+
+    const itemOnly = await renderPreview(baseDraft(), quote({}, 166_600))
+    for (const amount of [90_000, 50_000, 140_000, 26_600, 166_600]) expect(itemOnly).toContain(formatEuros(amount))
     expect(itemOnly).not.toContain(formatEuros(150_000))
 
-    const combined = await renderPreview(baseDraft({ discount: '5%' }))
-    expect(combined).toContain(formatEuros(140_000))
+    const combined = await renderPreview(baseDraft({ discount: '5%' }), quote({ discountAmount: 7_000, net: 133_000, vatLines: [{ rate: 1900, net: 133_000, vat: 25_270 }] }, 158_270))
+    for (const amount of [140_000, 133_000, 25_270, 158_270]) expect(combined).toContain(formatEuros(amount))
     expect(combined).toContain(`−${formatEuros(7_000)}`)
-    expect(combined).toContain(formatEuros(133_000))
-    expect(combined).toContain(formatEuros(25_270))
-    expect(combined).toContain(formatEuros(158_270))
 
-    const hidden = await renderPreview(baseDraft({ discount: '5%', discountHidden: true }))
-    expect(hidden).not.toContain('Rabatt')
-    expect(hidden).toContain(formatEuros(133_000))
-    expect(hidden).toContain(formatEuros(25_270))
-    expect(hidden).toContain(formatEuros(158_270))
-
-    const mixedRows = baseDraft().rows.map((row, idx) => ({ ...row, vatRate: idx === 0 ? 1900 : 700 }))
-    const mixed = await renderPreview(baseDraft({ rows: mixedRows }))
-    expect(mixed).toContain(formatEuros(140_000))
-    expect(mixed).toContain(formatEuros(17_100))
-    expect(mixed).toContain(formatEuros(3_500))
-    expect(mixed).toContain(formatEuros(160_600))
-
-    const smallBusiness = await renderPreview(baseDraft(), smallBusinessVat)
+    const smallBusiness = await renderPreview(baseDraft(), quote({ vatMode: 'small_business', vatNote: smallBusinessVat.note, vatLines: [] }, 140_000), smallBusinessVat)
     expect(smallBusiness).toContain(formatEuros(140_000))
     expect(smallBusiness).not.toContain('USt.')
     const vatRow = smallBusiness.match(/<tr[^>]*>\s*<td[^>]*colspan="2"[^>]*>Gemäß § 19 UStG[^<]*<\/td>\s*<\/tr>/)

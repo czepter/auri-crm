@@ -12,6 +12,7 @@ const state = (override: Partial<QuoteImportState> = {}): QuoteImportState => ({
   gross: '1190,00',
   rate: 1900,
   vat: '190,00',
+  vatEdited: false,
   items: [],
   discount: { type: null, value: null },
   total: '',
@@ -33,7 +34,7 @@ describe('quoteImportPayload', () => {
   })
 
   it('sends one tax line for a VAT amount that was edited', () => {
-    expect(quoteImportPayload(state({ vat: '190,01' })).tax_lines).toEqual([{ rate: 1900, net: 99_999, vat: 19_001 }])
+    expect(quoteImportPayload(state({ vat: '190,01', vatEdited: true })).tax_lines).toEqual([{ rate: 1900, net: 99_999, vat: 19_001 }])
   })
 
   it('sends the items and the total on the paper in items mode', () => {

@@ -27,6 +27,7 @@ class QuoteFiguresData extends Data
         public int $vatAmount,
         public int $gross,
         public int $timeAmount,
+        public int $hourlyRate,
         public array $stages,
         public array $span,
         public array $groups = [],
