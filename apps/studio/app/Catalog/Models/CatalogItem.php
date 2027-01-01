@@ -25,7 +25,7 @@ class CatalogItem extends Model
     use HasFactory;
     use HasPublicId;
 
-    protected $fillable = ['title', 'description', 'unit_price'];
+    protected $fillable = ['title', 'description', 'unit_price', 'tax_category'];
 
     protected static function newFactory(): Factory
     {

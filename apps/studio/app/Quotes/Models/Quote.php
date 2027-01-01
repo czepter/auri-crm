@@ -19,6 +19,8 @@ use App\Quotes\Support\DiscountCalculator;
 use App\Quotes\Support\PaymentStageSplitter;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 use Carbon\CarbonInterface;
 use Database\Factories\Quotes\QuoteFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -439,7 +441,7 @@ class Quote extends Model
     public static function computeVat(int $net, iterable $items = [], int $time = 0): array
     {
         $mode = StudioSettings::current()->vat_mode;
-        $rate = StudioSettings::current()->effectiveVatRate();
+        $rate = TaxContext::for(now())->rate(TaxCategory::Standard);
 
         return [
             'vat_mode' => $mode,

@@ -38,7 +38,7 @@ function submit() {
       description: item.description || null,
       quantity: item.quantity,
       unit_price: unitPrice,
-      vat_rate: item.vatRate,
+      tax_category: item.taxCategory,
       selectable: item.selectable,
       selected: item.selected,
     }

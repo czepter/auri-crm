@@ -28,6 +28,8 @@ use App\Portal\Support\LegalTexts;
 use App\Privacy\Models\StudioExport;
 use App\Settings\Support\StudioReadiness;
 use App\Support\LiveUpdate;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -75,7 +77,7 @@ class SettingsOverviewController extends Controller
                     'displayName' => $settings->display_name,
                     'city' => $settings->city,
                     'vatMode' => $settings->vat_mode,
-                    'vatRate' => $settings->effectiveVatRate(),
+                    'vatRate' => TaxContext::for($attributes['issued_at'] ?? now())->rate(TaxCategory::Standard),
                 ],
                 'email' => [
                     'href' => '/einstellungen/email',

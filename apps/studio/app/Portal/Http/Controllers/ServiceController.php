@@ -8,6 +8,8 @@ use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Portal\Actions\RequestService;
 use App\Portal\Support\PortalOffers;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -43,7 +45,7 @@ class ServiceController extends Controller
             // Paketpreise sind netto — dieselbe Rechnung, die das Angebot
             // aufmacht. Ein Kleinunternehmer hat keinen Satz, und dann steht
             // unter dem Preis nichts: der Preis ist der Preis.
-            'vatRate' => StudioSettings::current()->effectiveVatRate() ?: null,
+            'vatRate' => TaxContext::for(now())->rate(TaxCategory::Standard) ?: null,
             'studio' => ['name' => StudioSettings::current()->display_name],
         ]);
     }

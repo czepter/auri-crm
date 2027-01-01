@@ -23,6 +23,7 @@ id: string,
 title: string,
 description: string | null,
 unitPrice: number | null,
+taxCategory: string,
 };
 export type PackageData = {
 id: string,
@@ -51,6 +52,7 @@ description: string | null,
 quantity: number,
 unitPrice: number | null,
 vatRate: number | null,
+taxCategory: string | null,
 selectable: boolean,
 selected: boolean,
 outcome: string | null,
@@ -1449,6 +1451,7 @@ discountValue: number | null,
 discountAmount: number,
 netTotal: number,
 vatRate: number | null,
+taxCategory: string | null,
 selectable: boolean,
 selected: boolean,
 outcome: string | null,
@@ -1605,6 +1608,11 @@ mailFooterExtra: string | null,
 namespace Enums {
 export type FontPair = 'hanken' | 'fraunces' | 'cormorant' | 'grotesk';
 export type StudioExportKind = 'daten' | 'galerie';
+}
+}
+namespace Tax {
+namespace Enums {
+export type TaxCategory = 'standard' | 'reduced' | 'zero';
 }
 }
 }

@@ -42,9 +42,9 @@ function quoteWithVatItems(QuoteStatus $status = QuoteStatus::Draft): Quote
     ]);
 
     $quote->items()->createMany([
-        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 40_000, 'vat_rate' => 700, 'sort_order' => 0],
-        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900, 'sort_order' => 1],
-        ['title' => 'Standard', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => null, 'sort_order' => 2],
+        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 40_000, 'tax_category' => 'reduced', 'sort_order' => 0],
+        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'tax_category' => 'standard', 'sort_order' => 1],
+        ['title' => 'Standard', 'quantity' => 1, 'unit_price' => 20_000, 'tax_category' => 'standard', 'sort_order' => 2],
     ]);
 
     return $quote->fresh('items');
@@ -52,7 +52,7 @@ function quoteWithVatItems(QuoteStatus $status = QuoteStatus::Draft): Quote
 
 // --- AURIC-658: DuplicateQuote (Board, API, MCP) ---------------------------
 
-it('preserves item vat_rate when duplicating a quote via board, api and mcp', function () {
+it('preserves the item tax category when duplicating a quote via board, api and mcp', function () {
     $user = staffMember();
     $source = quoteWithVatItems();
 
@@ -61,7 +61,7 @@ it('preserves item vat_rate when duplicating a quote via board, api and mcp', fu
         ->assertRedirect();
 
     $boardCopy = $source->case->quotes()->whereKeyNot($source->id)->sole()->load('items');
-    expect($boardCopy->items->pluck('vat_rate')->all())->toBe([700, 1900, null]);
+    expect($boardCopy->items->pluck('vat_rate')->all())->toBe([700, null, null]);
 
     useSurface(Surface::API);
 
@@ -71,19 +71,19 @@ it('preserves item vat_rate when duplicating a quote via board, api and mcp', fu
         ->json('data.id');
 
     $apiCopy = Quote::where('public_id', $apiCopyId)->with('items')->sole();
-    expect($apiCopy->items->pluck('vat_rate')->all())->toBe([700, 1900, null]);
+    expect($apiCopy->items->pluck('vat_rate')->all())->toBe([700, null, null]);
 
     quoteVatMcpBearer(Capability::ManageQuotes);
     $mcpResponse = CrmServer::tool(quoteVatMcpTool('duplicate_quote'), ['quote' => $source->public_id])
         ->assertOk();
 
     $mcpCopy = $source->case->quotes()->whereNotIn('id', [$source->id, $boardCopy->id, $apiCopy->id])->with('items')->sole();
-    expect($mcpCopy->items->pluck('vat_rate')->all())->toBe([700, 1900, null]);
+    expect($mcpCopy->items->pluck('vat_rate')->all())->toBe([700, null, null]);
 });
 
 // --- AURIC-658: ReviseQuote (API, MCP) -------------------------------------
 
-it('preserves item vat_rate when revising a sent quote via api and mcp', function () {
+it('preserves the item tax category when revising a sent quote via api and mcp', function () {
     useSurface(Surface::API);
 
     $apiSource = quoteWithVatItems(QuoteStatus::Sent);
@@ -93,7 +93,7 @@ it('preserves item vat_rate when revising a sent quote via api and mcp', functio
         ->json('data.id');
 
     expect(Quote::where('public_id', $apiRevisionId)->with('items')->sole()->items->pluck('vat_rate')->all())
-        ->toBe([700, 1900, null]);
+        ->toBe([700, null, null]);
 
     $mcpSource = quoteWithVatItems(QuoteStatus::Sent);
     quoteVatMcpBearer(Capability::ManageQuotes);
@@ -101,20 +101,20 @@ it('preserves item vat_rate when revising a sent quote via api and mcp', functio
         ->assertOk();
 
     $mcpRevision = Quote::where('predecessor_id', $mcpSource->id)->with('items')->sole();
-    expect($mcpRevision->items->pluck('vat_rate')->all())->toBe([700, 1900, null]);
+    expect($mcpRevision->items->pluck('vat_rate')->all())->toBe([700, null, null]);
 });
 
 // --- AURIC-535: MCP update_quote / create_quote schema & API/MCP items -----
 
-it('exposes vat_rate in create_quote and update_quote mcp tool schemas', function () {
+it('exposes tax_category and no vat_rate in create_quote and update_quote mcp tool schemas', function () {
     foreach (['create_quote', 'update_quote'] as $tool) {
         $itemProps = quoteVatMcpTool($tool)->toArray()['inputSchema']['properties']['items']['items']['properties'] ?? [];
 
-        expect($itemProps)->toHaveKey('vat_rate');
+        expect($itemProps)->toHaveKey('tax_category')->not->toHaveKey('vat_rate');
     }
 });
 
-it('keeps existing vat_rate on partial item updates and persists explicit vat_rate via api', function () {
+it('keeps the tax category on partial item updates and persists an explicit one via api', function () {
     useSurface(Surface::API);
     $quote = quoteWithVatItems();
     [$album, $reportage] = $quote->items->all();
@@ -123,13 +123,13 @@ it('keeps existing vat_rate on partial item updates and persists explicit vat_ra
         ->patchJson("/api/quotes/{$quote->public_id}", ['intro' => 'Neuer Text'])
         ->assertOk();
 
-    expect($quote->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, 1900, null]);
+    expect($quote->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, null, null]);
 
     quoteVatApi('patch-quote-items-omit-vat')
         ->patchJson("/api/quotes/{$quote->public_id}", [
             'items' => [
                 ['id' => $album->public_id, 'title' => 'Album neu', 'quantity' => 2, 'unit_price' => 40_000],
-                ['id' => $reportage->public_id, 'title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => null],
+                ['id' => $reportage->public_id, 'title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'tax_category' => 'standard'],
             ],
         ])
         ->assertOk();
@@ -137,7 +137,7 @@ it('keeps existing vat_rate on partial item updates and persists explicit vat_ra
     expect($quote->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, null]);
 });
 
-it('keeps existing vat_rate when mcp update_quote sends items without vat_rate and accepts explicit vat_rate', function () {
+it('keeps the tax category when mcp update_quote omits it and accepts an explicit one', function () {
     useSurface(Surface::API);
     $quote = quoteWithVatItems();
     [$album, $reportage] = $quote->items->all();
@@ -148,15 +148,15 @@ it('keeps existing vat_rate when mcp update_quote sends items without vat_rate a
         'quote' => $quote->public_id,
         'items' => [
             ['id' => $album->public_id, 'title' => 'Album überarbeitet', 'quantity' => 1, 'unit_price' => 42_000],
-            ['id' => $reportage->public_id, 'title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900],
-            ['title' => 'Zusatzbuch', 'quantity' => 1, 'unit_price' => 15_000, 'vat_rate' => 700],
+            ['id' => $reportage->public_id, 'title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'tax_category' => 'standard'],
+            ['title' => 'Zusatzbuch', 'quantity' => 1, 'unit_price' => 15_000, 'tax_category' => 'reduced'],
         ],
     ])->assertOk();
 
-    expect($quote->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, 1900, 700]);
+    expect($quote->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, null, 700]);
 });
 
-it('preserves item vat_rate when saving a single quote line as a package via api and mcp', function () {
+it('preserves the item tax category when saving a single quote line as a package via api and mcp', function () {
     useSurface(Surface::API);
     $quote = quoteWithVatItems();
     $album = $quote->items->first();

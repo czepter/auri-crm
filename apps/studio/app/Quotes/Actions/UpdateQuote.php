@@ -7,6 +7,7 @@ use App\Documents\Support\InlineHtmlSanitizer;
 use App\Quotes\Enums\PricingMode;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
+use App\Tax\Enums\TaxCategory;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -46,7 +47,8 @@ class UpdateQuote
             'items.*.discount_value' => ['nullable', 'integer', 'min:1', 'required_with:items.*.discount_type'],
             // #412: Basispunkte, leer = der Satz des Angebots. 0 waere ein
             // eigener Satz von null Prozent und ist etwas anderes.
-            'items.*.vat_rate' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'items.*.vat_rate' => ['prohibited'],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)->except(TaxCategory::Zero)],
             // Q-08/Q-09/Q-11: der Reglerteil, optional, damit ein Entwurf ohne Stundensatz speichert.
             'hourly_rate' => ['nullable', 'integer', 'min:1'],
             'min_hours' => ['nullable', 'integer', 'min:1', 'max:2000'],
@@ -165,7 +167,7 @@ class UpdateQuote
                 'sort_order' => $index,
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => $item['discount_value'] ?? null,
-                'vat_rate' => array_key_exists('vat_rate', $item) ? $item['vat_rate'] : $line->vat_rate,
+                'tax_category' => array_key_exists('tax_category', $item) ? ($item['tax_category'] ?? TaxCategory::Standard) : $line->tax_category,
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,
                 'outcome' => $item['outcome'] ?? null,

@@ -6,6 +6,7 @@ use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Support\DiscountCalculator;
+use App\Tax\Models\Concerns\HasTaxCategory;
 use Database\Factories\Quotes\QuoteItemFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -27,6 +28,7 @@ class QuoteItem extends Model
     use BelongsToTenant;
     use HasFactory;
     use HasPublicId;
+    use HasTaxCategory;
 
     protected $fillable = ['title', 'description', 'quantity', 'unit_price', 'sort_order', 'discount_type', 'discount_value', 'selectable', 'selected', 'outcome', 'image_path', 'vat_rate'];
 

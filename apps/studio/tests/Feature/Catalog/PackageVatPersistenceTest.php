@@ -36,23 +36,23 @@ function packageWithVatItems(): Package
 {
     $package = Package::factory()->create(['name' => 'Hochzeit']);
     $package->items()->createMany([
-        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 40_000, 'vat_rate' => 700, 'sort_order' => 0],
-        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900, 'sort_order' => 1],
-        ['title' => 'Standard', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => null, 'sort_order' => 2],
+        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 40_000, 'tax_category' => 'reduced', 'sort_order' => 0],
+        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'tax_category' => 'standard', 'sort_order' => 1],
+        ['title' => 'Standard', 'quantity' => 1, 'unit_price' => 20_000, 'tax_category' => 'standard', 'sort_order' => 2],
     ]);
 
     return $package->fresh('items');
 }
 
-it('exposes vat_rate in create_package and update_package mcp tool schemas', function () {
+it('exposes tax_category and no vat_rate in the package tool schemas', function () {
     foreach (['create_package', 'update_package'] as $tool) {
         $itemProps = packageVatMcpTool($tool)->toArray()['inputSchema']['properties']['items']['items']['properties'] ?? [];
 
-        expect($itemProps)->toHaveKey('vat_rate');
+        expect($itemProps)->toHaveKey('tax_category')->not->toHaveKey('vat_rate');
     }
 });
 
-it('keeps item vat_rate on api PATCH without items and on partial item updates without vat_rate', function () {
+it('keeps item vat_rate on api PATCH without items and on partial item updates without tax_category', function () {
     $package = packageWithVatItems();
     [$album, $reportage] = $package->items->all();
 
@@ -60,13 +60,13 @@ it('keeps item vat_rate on api PATCH without items and on partial item updates w
         ->patchJson("/api/packages/{$package->public_id}", ['name' => 'Hochzeit Plus'])
         ->assertOk();
 
-    expect($package->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, 1900, null]);
+    expect($package->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, null, null]);
 
     packageVatApi('patch-pkg-items-omit-vat')
         ->patchJson("/api/packages/{$package->public_id}", [
             'items' => [
                 ['id' => $album->public_id, 'title' => 'Album neu', 'quantity' => 1, 'unit_price' => 45_000],
-                ['id' => $reportage->public_id, 'title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => null],
+                ['id' => $reportage->public_id, 'title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'tax_category' => 'standard'],
             ],
         ])
         ->assertOk();
@@ -74,7 +74,7 @@ it('keeps item vat_rate on api PATCH without items and on partial item updates w
     expect($package->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, null]);
 });
 
-it('keeps item vat_rate on mcp update_package without items and supports explicit vat_rate on create and update', function () {
+it('keeps item vat_rate on mcp update_package without items and supports an explicit tax_category', function () {
     $package = packageWithVatItems();
     [$album, $reportage] = $package->items->all();
 
@@ -85,27 +85,27 @@ it('keeps item vat_rate on mcp update_package without items and supports explici
         'description' => 'Aktualisiert',
     ])->assertOk();
 
-    expect($package->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, 1900, null]);
+    expect($package->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, null, null]);
 
     CrmServer::tool(packageVatMcpTool('update_package'), [
         'package' => $package->public_id,
         'items' => [
             ['id' => $album->public_id, 'title' => 'Album neu', 'quantity' => 1, 'unit_price' => 45_000],
-            ['id' => $reportage->public_id, 'title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900],
-            ['title' => 'Bildband', 'quantity' => 1, 'unit_price' => 12_000, 'vat_rate' => 700],
+            ['id' => $reportage->public_id, 'title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'tax_category' => 'standard'],
+            ['title' => 'Bildband', 'quantity' => 1, 'unit_price' => 12_000, 'tax_category' => 'reduced'],
         ],
     ])->assertOk();
 
-    expect($package->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, 1900, 700]);
+    expect($package->fresh('items')->items->pluck('vat_rate')->all())->toBe([700, null, 700]);
 
     CrmServer::tool(packageVatMcpTool('create_package'), [
         'name' => 'Album-Paket',
         'items' => [
-            ['title' => 'Buch', 'quantity' => 1, 'unit_price' => 30_000, 'vat_rate' => 700],
-            ['title' => 'Shooting', 'quantity' => 1, 'unit_price' => 80_000, 'vat_rate' => 1900],
+            ['title' => 'Buch', 'quantity' => 1, 'unit_price' => 30_000, 'tax_category' => 'reduced'],
+            ['title' => 'Shooting', 'quantity' => 1, 'unit_price' => 80_000, 'tax_category' => 'standard'],
         ],
     ])->assertOk();
 
     $created = Package::where('name', 'Album-Paket')->with('items')->sole();
-    expect($created->items->pluck('vat_rate')->all())->toBe([700, 1900]);
+    expect($created->items->pluck('vat_rate')->all())->toBe([700, null]);
 });

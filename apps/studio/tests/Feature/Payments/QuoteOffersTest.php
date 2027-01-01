@@ -52,7 +52,7 @@ function auric444fIssue(ClientCase $project, array $quotes): Invoice
             'title' => $line['title'],
             'quantity' => $line['quantity'],
             'unit_price' => $line['unitPrice'],
-            'vat_rate' => $line['vatRate'],
+            'tax_category' => $line['taxCategory'],
             'quote_item_id' => $line['id'],
         ])->values()->all(),
     ])->assertSessionHasNoErrors()->assertRedirect();

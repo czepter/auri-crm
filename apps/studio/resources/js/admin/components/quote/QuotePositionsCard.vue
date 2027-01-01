@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { categoryRate } from '@/lib/taxCategory'
 import { computed, ref } from 'vue'
 import type { PricingMode, QuoteDraft, QuoteRow, VatSettings } from './quotePayload'
 import { quoteRowToLine } from './quotePayload'
@@ -20,6 +21,7 @@ const props = defineProps<{
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatSettings: VatSettings
   invoice?: boolean
+  importRates?: boolean
   errors?: Record<string, string | undefined>
 }>()
 
@@ -190,7 +192,7 @@ const total = computed(() => applyDiscount(quoteSubtotal.value, discountArg.valu
 // die hier immer stand.
 const vatRows = computed(() =>
   vatLines(
-    chargedRows.value.map((row) => ({ netTotal: lineAmount(quoteRowToLine(row)), vatRate: row.vatRate })),
+    chargedRows.value.map((row) => ({ netTotal: lineAmount(quoteRowToLine(row)), vatRate: row.vatRate ?? categoryRate(row.taxCategory) })),
     props.vatSettings.rate,
     total.value,
     props.mode === 'choice' ? timeTotal.value : 0,
@@ -246,6 +248,7 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
         :row="entry.row"
         :vat-mode="vatSettings.mode"
         :invoice="invoice"
+        :import-rates="importRates"
         :unit-price-error="errors?.[`items.${entry.index}.unit_price`]"
         :discount-error="errors?.[`items.${entry.index}.discount`] ?? errors?.[`items.${entry.index}.discount_value`]"
         :open="isOpen(entry.index)"

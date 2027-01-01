@@ -11,7 +11,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Label } from '@/ui/label'
 import DragHandle from '@/admin/components/quote/DragHandle.vue'
 import QuoteCard from '@/admin/components/quote/QuoteCard.vue'
-import VatRateSelect from '@/admin/components/quote/VatRateSelect.vue'
+import TaxCategorySelect from '@/admin/components/quote/TaxCategorySelect.vue'
 
 const props = defineProps<{ packageId?: string; row: PackageItemRow; error?: string; unitPriceError?: string }>()
 const { t } = useI18n()
@@ -94,10 +94,9 @@ function upload(event: Event) {
       </div>
 
       <div class="flex min-w-0 max-w-[200px] flex-col gap-2">
-        <Label>{{ $t('packages.itemVatRate') }}</Label>
-        <VatRateSelect
-          v-model="row.vatRate"
-          :placeholder="$t('packages.itemVatRateDefault')"
+        <Label>{{ $t('quotes.itemTaxCategory') }}</Label>
+        <TaxCategorySelect
+          v-model="row.taxCategory"
           @update:model-value="emit('change')"
         />
       </div>

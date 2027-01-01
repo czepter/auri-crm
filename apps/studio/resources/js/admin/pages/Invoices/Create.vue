@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { categoryRate, type TaxCategory } from '@/lib/taxCategory'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
@@ -60,6 +61,7 @@ type QuoteLine = {
   discountType?: string | null
   discountValue?: number | null
   vatRate: number | null
+  taxCategory: TaxCategory
 }
 
 type QuoteGap = { quote: number; invoice: number }
@@ -168,7 +170,7 @@ function asTaken(lines: QuoteLine[]) {
         && row.quantity === line.quantity
         && eurosToCents(row.unitPrice) === line.unitPrice
         && row.discount === formatDiscount(line.discountType ?? null, line.discountValue ?? null)
-        && row.vatRate === line.vatRate
+        && row.taxCategory === line.taxCategory
     })
 }
 
@@ -220,7 +222,7 @@ const doubleBillingWarnings = computed(() => {
         ? Math.min(raw, item.discount_value ?? 0)
         : 0
     const net = raw - discount
-    const rateBp = props.vatSettings.mode === 'small_business' ? 0 : (item?.vat_rate ?? props.vatSettings.rate)
+    const rateBp = props.vatSettings.mode === 'small_business' ? 0 : (categoryRate(item?.tax_category) ?? props.vatSettings.rate)
 
     let byRate = netByQuoteAndRate.get(quoteId)
     if (!byRate) {
@@ -265,7 +267,7 @@ function takeLines(lines: QuoteLine[]) {
     quantity: line.quantity,
     unitPrice: centsToEuros(line.unitPrice),
     discount: formatDiscount(line.discountType ?? null, line.discountValue ?? null),
-    vatRate: line.vatRate,
+    taxCategory: line.taxCategory,
     selectable: false,
     selected: false,
     outcome: '',
@@ -287,7 +289,7 @@ function pick(rate: Rate) {
     quantity: 1,
     unitPrice: centsToEuros(net),
     discount: '',
-    vatRate: null,
+    taxCategory: 'standard',
     selectable: false,
     selected: false,
     outcome: '',
@@ -307,7 +309,7 @@ const payload = computed(() => {
     due_on: dueOn.value || null,
     discount_type: quote.discount_type,
     discount_value: quote.discount_value,
-    items: quote.items.map((item, index) => ({ ...item, installment_id: draft.value.rows[index].installmentId, quote_item_id: draft.value.rows[index].quoteItemId, time_quote_id: draft.value.rows[index].timeQuoteId })),
+    items: quote.items.map((item, index) => ({ ...item, tax_category: draft.value.rows[index].installmentId ? undefined : item.tax_category, installment_id: draft.value.rows[index].installmentId, quote_item_id: draft.value.rows[index].quoteItemId, time_quote_id: draft.value.rows[index].timeQuoteId })),
     ...texts.value,
   }
 })

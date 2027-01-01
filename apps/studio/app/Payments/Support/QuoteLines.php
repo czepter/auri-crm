@@ -137,6 +137,7 @@ final class QuoteLines
                 'discountType' => null,
                 'discountValue' => null,
                 'vatRate' => (int) $quote->vat_rate,
+                'taxCategory' => 'standard',
             ]
             : [
                 'id' => $item->public_id,
@@ -148,6 +149,7 @@ final class QuoteLines
                 'discountType' => null,
                 'discountValue' => null,
                 'vatRate' => $item->vat_rate,
+                'taxCategory' => $item->taxCategory()->value,
             ];
 
         $discount = $line['quantity'] * $line['unitPrice'] - $share;

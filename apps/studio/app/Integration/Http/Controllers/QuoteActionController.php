@@ -100,7 +100,7 @@ class QuoteActionController extends Controller
 
             $package = $save(new Package, [
                 'name' => $validated['name'],
-                'items' => [$item->only(['title', 'description', 'quantity', 'unit_price', 'vat_rate', 'selectable', 'selected', 'outcome'])],
+                'items' => [[...$item->only(['title', 'description', 'quantity', 'unit_price', 'selectable', 'selected', 'outcome']), 'tax_category' => $item->taxCategory()->value]],
             ]);
         } else {
             if ($quote->items->isEmpty()) {

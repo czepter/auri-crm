@@ -7568,12 +7568,17 @@
                                                     "minimum": 1
                                                 },
                                                 "vat_rate": {
-                                                    "type": [
-                                                        "integer",
-                                                        "null"
-                                                    ],
-                                                    "minimum": 0,
-                                                    "maximum": 10000
+                                                    "type": "string"
+                                                },
+                                                "tax_category": {
+                                                    "anyOf": [
+                                                        {
+                                                            "$ref": "#/components/schemas/TaxCategory"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
                                                 },
                                                 "installment_id": {
                                                     "type": [
@@ -10406,13 +10411,19 @@
                                                             "minimum": 0
                                                         },
                                                         "vat_rate": {
+                                                            "type": "string",
+                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
+                                                        },
+                                                        "tax_category": {
                                                             "type": [
-                                                                "integer",
+                                                                "string",
                                                                 "null"
                                                             ],
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen.",
-                                                            "minimum": 1,
-                                                            "maximum": 10000
+                                                            "enum": [
+                                                                "standard",
+                                                                "reduced",
+                                                                null
+                                                            ]
                                                         },
                                                         "id": {
                                                             "type": [
@@ -10641,13 +10652,19 @@
                                                             "minimum": 0
                                                         },
                                                         "vat_rate": {
+                                                            "type": "string",
+                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
+                                                        },
+                                                        "tax_category": {
                                                             "type": [
-                                                                "integer",
+                                                                "string",
                                                                 "null"
                                                             ],
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen.",
-                                                            "minimum": 1,
-                                                            "maximum": 10000
+                                                            "enum": [
+                                                                "standard",
+                                                                "reduced",
+                                                                null
+                                                            ]
                                                         },
                                                         "id": {
                                                             "type": [
@@ -11712,13 +11729,19 @@
                                                             "minimum": 1
                                                         },
                                                         "vat_rate": {
+                                                            "type": "string",
+                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
+                                                        },
+                                                        "tax_category": {
                                                             "type": [
-                                                                "integer",
+                                                                "string",
                                                                 "null"
                                                             ],
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes.",
-                                                            "minimum": 1,
-                                                            "maximum": 10000
+                                                            "enum": [
+                                                                "standard",
+                                                                "reduced",
+                                                                null
+                                                            ]
                                                         },
                                                         "id": {
                                                             "type": [
@@ -12046,13 +12069,19 @@
                                                             "minimum": 1
                                                         },
                                                         "vat_rate": {
+                                                            "type": "string",
+                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
+                                                        },
+                                                        "tax_category": {
                                                             "type": [
-                                                                "integer",
+                                                                "string",
                                                                 "null"
                                                             ],
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes.",
-                                                            "minimum": 1,
-                                                            "maximum": 10000
+                                                            "enum": [
+                                                                "standard",
+                                                                "reduced",
+                                                                null
+                                                            ]
                                                         },
                                                         "id": {
                                                             "type": [
@@ -17542,13 +17571,19 @@
                                     "minimum": 0
                                 },
                                 "vat_rate": {
+                                    "type": "string",
+                                    "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
+                                },
+                                "tax_category": {
                                     "type": [
-                                        "integer",
+                                        "string",
                                         "null"
                                     ],
-                                    "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen.",
-                                    "minimum": 1,
-                                    "maximum": 10000
+                                    "enum": [
+                                        "standard",
+                                        "reduced",
+                                        null
+                                    ]
                                 },
                                 "id": {
                                     "type": [
@@ -17628,6 +17663,15 @@
                 "type": "object",
                 "additionalProperties": {},
                 "title": "TaskReadData"
+            },
+            "TaxCategory": {
+                "type": "string",
+                "enum": [
+                    "standard",
+                    "reduced",
+                    "zero"
+                ],
+                "title": "TaxCategory"
             },
             "TimelineEntryReadData": {
                 "type": "object",
@@ -17756,13 +17800,19 @@
                                     "minimum": 1
                                 },
                                 "vat_rate": {
+                                    "type": "string",
+                                    "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
+                                },
+                                "tax_category": {
                                     "type": [
-                                        "integer",
+                                        "string",
                                         "null"
                                     ],
-                                    "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes.",
-                                    "minimum": 1,
-                                    "maximum": 10000
+                                    "enum": [
+                                        "standard",
+                                        "reduced",
+                                        null
+                                    ]
                                 },
                                 "id": {
                                     "type": [

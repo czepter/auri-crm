@@ -71,11 +71,16 @@ use App\Payments\Support\StoredPdf;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxRates;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
@@ -231,7 +236,7 @@ class InvoiceController extends Controller
             'catalogItems' => CatalogItemData::collect(CatalogItem::query()->orderBy('title')->get()),
             'vatSettings' => [
                 'mode' => StudioSettings::current()->vat_mode,
-                'rate' => StudioSettings::current()->effectiveVatRate(),
+                'rate' => TaxContext::for(now())->rate(TaxCategory::Standard),
                 'note' => StudioSettings::current()->vat_note,
             ],
             // The invoice template's prose: the starting point for this
@@ -502,7 +507,8 @@ class InvoiceController extends Controller
             'items.*.unit_price' => ['nullable', 'integer', 'min:0'],
             'items.*.discount_type' => ['nullable', 'in:percentage,amount'],
             'items.*.discount_value' => ['nullable', 'integer', 'min:1'],
-            'items.*.vat_rate' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'items.*.vat_rate' => ['prohibited'],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class), 'prohibits:items.*.installment_id'],
             'items.*.installment_id' => ['nullable', 'string'],
             'items.*.quote_item_id' => ['nullable', 'string', 'prohibits:items.*.installment_id'],
             'items.*.time_quote_id' => ['nullable', 'string', 'prohibits:items.*.installment_id,items.*.quote_item_id'],
@@ -553,13 +559,31 @@ class InvoiceController extends Controller
                 'unit_price' => $item['unit_price'] ?? 0,
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => $item['discount_value'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? null,
+                'vat_rate' => self::rateOf(
+                    $item,
+                    isset($item['quote_item_id']) ? $lines->get($item['quote_item_id']) : null,
+                    isset($item['time_quote_id']) ? $times->get($item['time_quote_id']) : null,
+                    IssueInvoice::issuedAt($validated['issued_on'] ?? null),
+                ),
                 'installment' => isset($item['installment_id']) ? $rows[$item['installment_id']] : null,
                 'quote_item_id' => isset($item['quote_item_id']) ? $lines[$item['quote_item_id']]?->id : null,
                 'time_quote_id' => isset($item['time_quote_id']) ? $times->get($item['time_quote_id'])?->id : null,
             ])
             ->values()
             ->all();
+    }
+
+    /** A position billing a quote line keeps that quote's rate until it names another category. */
+    private static function rateOf(array $item, ?QuoteItem $line, ?Quote $time, CarbonImmutable $issuedAt): ?int
+    {
+        $category = TaxCategory::tryFrom($item['tax_category'] ?? '');
+        $quote = $time ?? $line?->quote;
+
+        if ($quote?->vat_mode === 'standard' && ($category === null || $category === ($line?->taxCategory() ?? TaxCategory::Standard))) {
+            return $line?->vat_rate ?? $quote->vat_rate;
+        }
+
+        return TaxRates::column($category, $issuedAt);
     }
 
     /**

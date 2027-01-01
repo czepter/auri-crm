@@ -17,7 +17,7 @@ function hourlyDraft(): QuoteDraft {
     discountHidden: false,
     intro: '',
     outro: '',
-    rows: [{ title: 'Album', description: '', quantity: 1, unitPrice: '500,00', discount: '', vatRate: 700, selectable: false, selected: false, outcome: '', hasImage: false }],
+    rows: [{ title: 'Album', description: '', quantity: 1, unitPrice: '500,00', discount: '', vatRate: 700, taxCategory: 'standard', selectable: false, selected: false, outcome: '', hasImage: false }],
     slider: { hourlyRate: '200,00', minHours: 4, maxHours: 10, imagesPerHour: null, hours: 6, stages: [] },
     recipientContact: null,
     recipientStreet: null,

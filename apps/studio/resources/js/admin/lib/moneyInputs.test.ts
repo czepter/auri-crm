@@ -257,6 +257,7 @@ describe('QuoteTermsCard, QuoteTimeCard, QuotePositionRow and DiscountInput', ()
       unitPrice: '-1.500,50',
       discount: '',
       vatRate: null,
+      taxCategory: 'standard' as const,
       selectable: false,
       selected: false,
       outcome: '',

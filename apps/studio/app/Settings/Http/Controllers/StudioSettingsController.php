@@ -9,6 +9,7 @@ use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\MailDefaults;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
+use App\Models\User;
 use App\Notifications\Support\MailPreview;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Enums\SettledVia;
@@ -30,6 +31,10 @@ use App\Settings\Rules\ValidIban;
 use App\Settings\Support\LogoResponse;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Models\TaxRate;
+use App\Tax\Support\TaxRates;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -236,15 +241,37 @@ class StudioSettingsController extends Controller
         $validated = $request->validate([
             'vat_mode' => ['required', 'in:standard,small_business'],
             'vat_rate' => ['required', 'integer', 'min:0', 'max:10000'],
+            'vat_valid_from' => ['nullable', 'date'],
             'vat_note' => ['nullable', 'string', 'max:2000'],
         ]);
 
         $actor = auth('staff')->user();
         app(UpdateStudioSetting::class)('vat_mode', $validated['vat_mode'], $actor);
-        app(UpdateStudioSetting::class)('vat_rate', $validated['vat_rate'], $actor);
+        $this->setStandardRate($validated['vat_rate'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
         app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
 
         return back();
+    }
+
+    private function setStandardRate(int $rate, CarbonImmutable $from, ?User $actor): void
+    {
+        $current = TaxRates::at(TaxCategory::Standard, $from);
+
+        if ($rate !== $current) {
+            TaxRate::query()->firstOrCreate(
+                ['category' => TaxCategory::Standard, 'valid_from' => '1970-01-01'],
+                ['rate' => StudioSettings::current()->vat_rate],
+            );
+            TaxRate::query()->updateOrCreate(['category' => TaxCategory::Standard, 'valid_from' => $from->toDateString()], ['rate' => $rate]);
+            AuditLogger::record(
+                event: 'studio_settings.updated',
+                actor: $actor,
+                context: ['key' => 'vat_rate', 'old' => $current, 'new' => $rate, 'valid_from' => $from->toDateString()],
+                subject: StudioSettings::current()->public_id,
+            );
+        }
+
+        app(UpdateStudioSetting::class)('vat_rate', TaxRates::at(TaxCategory::Standard, now()), $actor);
     }
 
     /**

@@ -56,6 +56,9 @@ use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxRates;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterval;
 use DomainException;
@@ -307,7 +310,7 @@ class QuoteController extends Controller
                 ? Arr::except($workspace($case, $viewer), 'paymentPlan')
                 : [
                     'quotes' => [], 'packages' => [], 'catalogItems' => [], 'contacts' => [], 'canManageCatalog' => false,
-                    'vatSettings' => ['mode' => StudioSettings::current()->vat_mode, 'rate' => StudioSettings::current()->effectiveVatRate(), 'note' => StudioSettings::current()->vat_note],
+                    'vatSettings' => ['mode' => StudioSettings::current()->vat_mode, 'rate' => TaxContext::for(now())->rate(TaxCategory::Standard), 'note' => StudioSettings::current()->vat_note],
                 ]),
         ]);
     }
@@ -639,7 +642,7 @@ class QuoteController extends Controller
             if ($item['remember']) {
                 CatalogItem::updateOrCreate(
                     ['title' => $item['title']],
-                    ['description' => $item['description'] ?? null, 'unit_price' => $item['unit_price'] ?? null],
+                    ['description' => $item['description'] ?? null, 'unit_price' => $item['unit_price'] ?? null, 'tax_category' => $item['tax_category'] ?? TaxCategory::Standard],
                 );
 
                 continue;
@@ -717,7 +720,8 @@ class QuoteController extends Controller
             'items.*.unit_price' => ['nullable', 'integer'],
             'items.*.discount_type' => ['nullable', 'in:percentage,amount'],
             'items.*.discount_value' => ['nullable', 'integer', 'min:1'],
-            'items.*.vat_rate' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'items.*.vat_rate' => ['prohibited'],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)->except(TaxCategory::Zero)],
             'items.*.selectable' => ['sometimes', 'boolean'],
             'items.*.selected' => ['sometimes', 'boolean'],
             'items.*.outcome' => ['nullable', 'string', 'max:255'],
@@ -768,7 +772,8 @@ class QuoteController extends Controller
                 'unit_price' => $item['unit_price'] ?? null,
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => $item['discount_value'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? null,
+                'tax_category' => $item['tax_category'] ?? null,
+                'vat_rate' => TaxRates::column(TaxCategory::tryFrom($item['tax_category'] ?? ''), now()),
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,
                 'outcome' => $item['outcome'] ?? null,

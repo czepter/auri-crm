@@ -305,7 +305,7 @@ it('plans only the open amount across multiple free invoices, mixed VAT rates an
                 'title' => $item->title,
                 'quantity' => 1,
                 'unit_price' => $item->unit_price,
-                'vat_rate' => $item->vat_rate,
+                'tax_category' => $item->taxCategory()->value,
                 'quote_item_id' => $item->public_id,
             ]],
         ])->assertSessionHasNoErrors();
@@ -366,7 +366,7 @@ it('excludes cancelled free invoices and credit notes from billed amount and cre
                 'title' => $item->title,
                 'quantity' => 1,
                 'unit_price' => $item->unit_price,
-                'vat_rate' => 700,
+                'tax_category' => 'reduced',
                 'quote_item_id' => $item->public_id,
             ]],
         ])->assertSessionHasNoErrors();
@@ -414,8 +414,8 @@ it('allocates a flat amount invoice discount proportionally across quote and non
         'discount_type' => 'amount',
         'discount_value' => 10_000,
         'items' => [
-            ['title' => $item1->title, 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900, 'quote_item_id' => $item1->public_id],
-            ['title' => 'Zusatzleistung', 'quantity' => 1, 'unit_price' => 80_000, 'vat_rate' => 1900],
+            ['title' => $item1->title, 'quantity' => 1, 'unit_price' => 20_000, 'tax_category' => 'standard', 'quote_item_id' => $item1->public_id],
+            ['title' => 'Zusatzleistung', 'quantity' => 1, 'unit_price' => 80_000, 'tax_category' => 'standard'],
         ],
     ])->assertSessionHasNoErrors();
 
@@ -432,8 +432,8 @@ it('detects § 19 VAT mode from free items on a mixed plan-and-free invoice even
     app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
 
     $b = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft, 'number' => 'AN-770-SB']);
-    $item1 = $b->items()->create(['title' => 'Pos 1', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900, 'sort_order' => 0]);
-    $b->items()->create(['title' => 'Pos 2', 'quantity' => 1, 'unit_price' => 30_000, 'vat_rate' => 1900, 'sort_order' => 1]);
+    $item1 = $b->items()->create(['title' => 'Pos 1', 'quantity' => 1, 'unit_price' => 20_000, 'tax_category' => 'standard', 'sort_order' => 0]);
+    $b->items()->create(['title' => 'Pos 2', 'quantity' => 1, 'unit_price' => 30_000, 'tax_category' => 'standard', 'sort_order' => 1]);
     $b->recalculateTotal();
     $b->refresh()->snapshotVat();
     $b->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
@@ -445,8 +445,8 @@ it('detects § 19 VAT mode from free items on a mixed plan-and-free invoice even
         'due_on' => '2026-12-01',
         'items' => [
             ['title' => 'Anzahlung', 'installment_id' => $planRate->public_id],
-            ['title' => $item1->title, 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900, 'quote_item_id' => $item1->public_id],
-            ['title' => 'Extra', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 1900],
+            ['title' => $item1->title, 'quantity' => 1, 'unit_price' => 20_000, 'tax_category' => 'standard', 'quote_item_id' => $item1->public_id],
+            ['title' => 'Extra', 'quantity' => 1, 'unit_price' => 10_000, 'tax_category' => 'standard'],
         ],
     ])->assertSessionHasNoErrors();
 

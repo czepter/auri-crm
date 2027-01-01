@@ -275,7 +275,7 @@ it('815-G3: issues no second invoice when accepted quote is already completely f
             'title' => $item->title,
             'quantity' => 1,
             'unit_price' => $item->unit_price,
-            'vat_rate' => 0,
+            'tax_category' => 'zero',
             'quote_item_id' => $item->public_id,
         ]],
     ])->assertSessionHasNoErrors();

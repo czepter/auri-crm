@@ -76,7 +76,7 @@ function freeInvoiceForQuoteItems($project, array $items): Invoice
                 'unit_price' => (int) $item->unit_price,
                 'discount_type' => $item->discount_type?->value,
                 'discount_value' => $item->discount_value,
-                'vat_rate' => $item->vat_rate ?? 1900,
+                'tax_category' => $item->taxCategory()->value,
                 'quote_item_id' => $item->public_id,
             ], $items),
         ], strict: true),
@@ -191,7 +191,7 @@ it('surfaces non-blocking double-billing warnings in rate -> free order across A
                 'title' => $item1->title,
                 'quantity' => 1,
                 'unit_price' => 50_000,
-                'vat_rate' => 1900,
+                'tax_category' => 'standard',
                 'quote_item_id' => $item1->public_id,
             ]],
         ])
@@ -212,7 +212,7 @@ it('surfaces non-blocking double-billing warnings in rate -> free order across A
                 'title' => $item2->title,
                 'quantity' => 1,
                 'unit_price' => 50_000,
-                'vat_rate' => 1900,
+                'tax_category' => 'standard',
                 'quote_item_id' => $item2->public_id,
             ]],
         ],
@@ -229,8 +229,8 @@ it('surfaces non-blocking double-billing warnings in rate -> free order across A
 it('respects 1-cent tolerance, cancelled free invoices, credit notes and mixed VAT in billingSummary', function () {
     $project = bookedContactProject();
     $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Draft, 'number' => 'AN-438-MIX']);
-    $item1 = $quote->items()->create(['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 1900, 'sort_order' => 0]);
-    $quote->items()->create(['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700, 'sort_order' => 1]);
+    $item1 = $quote->items()->create(['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 50_000, 'tax_category' => 'standard', 'sort_order' => 0]);
+    $quote->items()->create(['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'tax_category' => 'reduced', 'sort_order' => 1]);
     $quote->recalculateTotal();
     $quote->refresh()->snapshotVat();
     $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();

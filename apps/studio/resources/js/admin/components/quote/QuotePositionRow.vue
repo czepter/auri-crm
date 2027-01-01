@@ -18,6 +18,7 @@ import { Label } from '@/ui/label'
 import QuoteCard from './QuoteCard.vue'
 import DiscountInput from './DiscountInput.vue'
 import VatRateSelect from '@/admin/components/quote/VatRateSelect.vue'
+import TaxCategorySelect from '@/admin/components/quote/TaxCategorySelect.vue'
 import DragHandle from './DragHandle.vue'
 
 const props = defineProps<{
@@ -27,6 +28,7 @@ const props = defineProps<{
   row: QuoteRow
   vatMode: string
   invoice?: boolean
+  importRates?: boolean
   unitPriceError?: string
   discountError?: string
 }>()
@@ -83,7 +85,7 @@ function saveAsPackage() {
         description: props.row.description || null,
         quantity: props.row.quantity,
         unit_price: unitPrice,
-        vat_rate: props.row.vatRate,
+        tax_category: props.row.taxCategory,
         selectable: props.row.selectable,
         selected: props.row.selected,
         outcome: props.row.outcome || null,
@@ -160,10 +162,16 @@ function saveAsPackage() {
       </div>
 
       <div v-if="vatMode === 'standard'" class="flex min-w-0 max-w-[200px] flex-col gap-2">
-        <Label>{{ $t('quotes.itemVatRate') }}</Label>
+        <Label>{{ $t('quotes.itemTaxCategory') }}</Label>
         <VatRateSelect
-          v-model="row.vatRate"
-          :placeholder="$t(invoice ? 'invoiceImport.rowRate' : 'quotes.itemVatRateDefault')"
+          v-if="importRates"
+          :model-value="row.vatRate ?? null"
+          :placeholder="$t('invoiceImport.rowRate')"
+          @update:model-value="(value) => { row.vatRate = value; emit('change') }"
+        />
+        <TaxCategorySelect
+          v-else
+          v-model="row.taxCategory"
           @update:model-value="emit('change')"
         />
       </div>

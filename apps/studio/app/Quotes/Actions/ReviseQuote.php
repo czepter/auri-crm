@@ -90,6 +90,7 @@ class ReviseQuote
                     'discount_type' => $item->discount_type,
                     'discount_value' => $item->discount_value,
                     'vat_rate' => $item->vat_rate,
+                    'tax_category' => $item->tax_category,
                     'selectable' => $item->selectable,
                     'selected' => $item->selected,
                     'outcome' => $item->outcome,

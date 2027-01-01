@@ -17,6 +17,7 @@ class PackageItemData extends Data
         public ?int $unitPrice,
         // #412: null heisst der Satz des Angebots, nicht null Prozent.
         public ?int $vatRate = null,
+        public ?string $taxCategory = null,
         // Q-09/Q-10: der Baustein-Teil einer Zeile.
         public bool $selectable = false,
         public bool $selected = false,
@@ -33,6 +34,7 @@ class PackageItemData extends Data
             quantity: $item->quantity,
             unitPrice: $item->unit_price,
             vatRate: $item->vat_rate,
+            taxCategory: $item->taxCategory()->value,
             selectable: $item->selectable,
             selected: $item->selected,
             outcome: $item->outcome,

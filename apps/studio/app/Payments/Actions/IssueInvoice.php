@@ -26,6 +26,8 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
@@ -171,7 +173,7 @@ class IssueInvoice
             ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $issuedAt->toDateString(), ...$attributes],
             function (Invoice $invoice) use ($positions, $free, $dueOn) {
                 $smallBusiness = $invoice->vat_mode === 'small_business';
-                $defaultRate = $smallBusiness ? 0 : ($invoice->vat_rate ?? StudioSettings::current()->effectiveVatRate());
+                $defaultRate = $smallBusiness ? 0 : ($invoice->vat_rate ?? TaxContext::for(now())->rate(TaxCategory::Standard));
 
                 foreach ($positions as $index => $position) {
                     $row = $position['installment'] ?? null;
@@ -437,7 +439,7 @@ class IssueInvoice
             $vatMode = $useQuote ? $quote->vat_mode : $settings->vat_mode;
             $vatRate = $useQuote
                 ? ($vatMode === 'small_business' ? 0 : (int) $quote->vat_rate)
-                : $settings->effectiveVatRate();
+                : TaxContext::for($attributes['issued_at'] ?? now())->rate(TaxCategory::Standard);
             $vatNote = $vatMode === 'small_business'
                 ? ($useQuote ? $quote->vat_note : $settings->vat_note)
                 : null;

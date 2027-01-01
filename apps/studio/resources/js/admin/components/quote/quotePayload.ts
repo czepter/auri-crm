@@ -1,4 +1,5 @@
 import { centsToEuros, eurosToCents, formatDiscount, isInvalidEuro, parseDiscount, validCents } from '@/lib/money'
+import { categoryRate, type TaxCategory } from '@/lib/taxCategory'
 import { clientChooses, applyDiscount, isCharged, lineAmount, spread, subtotal, vatLines } from '@/lib/quoteTotals'
 
 export type PricingMode = 'classic' | 'choice'
@@ -11,8 +12,9 @@ export type QuoteRow = {
   quantity: number
   unitPrice: string
   discount: string
-  /** #412: Basispunkte, null = der Satz des Angebots. */
-  vatRate: number | null
+  taxCategory: TaxCategory
+  /** Imports keep the percentage on the paper, null = the document's rate. */
+  vatRate?: number | null
   selectable: boolean
   selected: boolean
   outcome: string
@@ -147,7 +149,7 @@ export function buildQuotePayload(draft: QuoteDraft, options: QuotePayloadOption
       unit_price: eurosToCents(row.unitPrice),
       discount_type: discount.type || null,
       discount_value: discount.value,
-      vat_rate: row.vatRate,
+      tax_category: row.taxCategory,
       selectable: row.selectable,
       selected: row.selected,
       outcome: row.outcome || null,
@@ -192,6 +194,7 @@ export type InvoiceItemPayload = {
   unit_price?: number | null
   discount_type?: string | null
   discount_value?: number | null
+  tax_category?: TaxCategory | null
   vat_rate?: number | null
   installment_id?: string | null
   quote_item_id?: string | null
@@ -206,7 +209,8 @@ export function rowsFromInvoiceItems(items: InvoiceItemPayload[]): QuoteRow[] {
     quantity: item.quantity ?? 1,
     unitPrice: centsToEuros(item.unit_price ?? null),
     discount: formatDiscount(item.discount_type ?? null, item.discount_value ?? null),
-    vatRate: item.vat_rate ?? null,
+    taxCategory: item.tax_category ?? 'standard',
+    vatRate: item.vat_rate,
     selectable: false,
     selected: false,
     outcome: '',
@@ -243,7 +247,8 @@ export function buildPreviewQuote(draft: QuoteDraft, vat: VatSettings): App.Quot
       discountValue: line.discountValue,
       discountAmount: lineTotal - netTotal,
       netTotal,
-      vatRate: row.vatRate,
+      vatRate: row.vatRate ?? categoryRate(row.taxCategory),
+      taxCategory: row.taxCategory,
       selectable: row.selectable,
       selected: row.selected,
       outcome: row.outcome || null,

@@ -271,7 +271,7 @@ it('closes a quote taxed before AURIC-409 without a deviation', function () {
         'min_hours' => 4,
         'max_hours' => 10,
         'hours' => 6,
-        'items' => [['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700]],
+        'items' => [['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'tax_category' => 'reduced']],
     ]);
     app(MarkQuoteSent::class)($quote->fresh(), 'email');
     DB::table('quotes')->where('id', $quote->id)->update(['vat_amount' => 11_900, 'vat_covers_time' => false]);

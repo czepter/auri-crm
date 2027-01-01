@@ -363,7 +363,7 @@ final class InvoiceTools
                 'unit_price' => $schema->integer()->min(0)->nullable()->description('Net cents'),
                 'discount_type' => $schema->string()->enum(['percentage', 'amount'])->nullable(),
                 'discount_value' => $schema->integer()->min(1)->nullable(),
-                'vat_rate' => $schema->integer()->min(0)->max(10000)->nullable()->description('Hundredths of a percent: 1900 is 19 %. Defaults to the studio rate.'),
+                'tax_category' => $schema->string()->enum(['standard', 'reduced', 'zero'])->description('VAT category; the percentage follows from the date. Defaults to standard. Not allowed beside installment_id.'),
                 'installment_id' => $schema->string()->nullable()->description('Payment installment public id to bill at its own gross.'),
                 'quote_item_id' => $schema->string()->nullable()->description('Quote item public id of the project\'s accepted quote this position bills.'),
                 'time_quote_id' => $schema->string()->nullable()->description('Public id of the project\'s accepted hourly quote whose time this position bills; at most one of installment_id, quote_item_id, time_quote_id.'),

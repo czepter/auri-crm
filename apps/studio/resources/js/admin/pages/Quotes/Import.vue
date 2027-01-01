@@ -132,7 +132,7 @@ const body = computed(() => {
     gross: gross.value,
     rate: Number(rate.value),
     vat: vat.value,
-    items: built.items,
+    items: built.items.map((item, index) => ({ ...item, tax_category: undefined, vat_rate: draft.value.rows[index].vatRate ?? null })),
     discount: { type: built.discount_type, value: built.discount_value },
     total: total.value,
   })
@@ -249,7 +249,7 @@ function submit() {
               </Select>
             </Field>
             <Field :label="$t('invoiceImport.items')" :error="itemsError">
-              <QuotePositionsCard v-model="draft" invoice mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" :errors="errors" />
+              <QuotePositionsCard v-model="draft" invoice import-rates mode="classic" quote-id="" :can-manage-catalog="false" :packages="[]" :catalog-items="[]" :vat-settings="vatSettings" :errors="errors" />
             </Field>
             <Field v-slot="{ id }" class="max-w-60" :label="$t('quoteImport.totalOnQuote')" :error="errors.total">
               <InputGroup>

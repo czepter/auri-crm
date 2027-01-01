@@ -4,6 +4,8 @@ namespace App\Settings\Data;
 
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Models\StudioSettings;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxRates;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -98,7 +100,7 @@ class StudioSettingsData extends Data
             bankIban: $attrs['bank_iban'],
             bankBic: $attrs['bank_bic'],
             vatMode: StudioSettings::current()->vat_mode,
-            vatRate: StudioSettings::current()->vat_rate,
+            vatRate: TaxRates::at(TaxCategory::Standard, now()),
             vatNote: StudioSettings::current()->vat_note,
             quoteValidityDays: StudioSettings::current()->quote_validity_days,
             paymentTermDays: StudioSettings::current()->payment_term_days,

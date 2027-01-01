@@ -14,6 +14,7 @@ class CatalogItemData extends Data
         public string $title,
         public ?string $description,
         public ?int $unitPrice,
+        public string $taxCategory,
     ) {}
 
     public static function fromModel(CatalogItem $item): self
@@ -23,6 +24,7 @@ class CatalogItemData extends Data
             title: $item->title,
             description: $item->description,
             unitPrice: $item->unit_price,
+            taxCategory: $item->tax_category ?? 'standard',
         );
     }
 }

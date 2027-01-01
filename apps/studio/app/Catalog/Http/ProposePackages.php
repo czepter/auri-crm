@@ -4,8 +4,9 @@ namespace App\Catalog\Http;
 
 use App\Catalog\Support\PackageExtractor;
 use App\Catalog\Support\WebsiteFetcher;
-use App\Models\StudioSettings;
 use App\Quotes\Support\VatLines;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 
 /**
  * Reads the packages off a studio's website, shared by the staff screen and
@@ -28,7 +29,7 @@ class ProposePackages
     public function __invoke(string $url): array
     {
         $url = trim($url);
-        $rate = StudioSettings::current()->effectiveVatRate();
+        $rate = TaxContext::for(now())->rate(TaxCategory::Standard);
 
         return array_map(fn (array $proposal) => [
             'name' => $proposal['name'],

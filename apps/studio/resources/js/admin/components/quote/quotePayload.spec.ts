@@ -48,6 +48,7 @@ function classicDraft(): QuoteDraft {
       unitPrice: '690,00',
       discount: '10%',
       vatRate: null,
+      taxCategory: 'standard',
       selectable: false,
       selected: false,
       outcome: '',
@@ -74,6 +75,7 @@ function choiceDraft(): QuoteDraft {
       unitPrice: '690,00',
       discount: '10%',
       vatRate: null,
+      taxCategory: 'standard',
       selectable: true,
       selected: false,
       outcome: 'Digitale Bilder',
@@ -240,7 +242,7 @@ describe('rowsFromInvoiceItems', () => {
     const restored = rowsFromInvoiceItems(items.map((item) => ({ ...item, installment_id: 'ra-1', quote_item_id: 'qi-1' })))
 
     expect(restored).toEqual([expect.objectContaining({
-      title: 'Abzüge', description: 'Format A4', quantity: 2, unitPrice: '20.00', discount: '10,00 %', vatRate: 1900, installmentId: 'ra-1', quoteItemId: 'qi-1',
+      title: 'Abzüge', description: 'Format A4', quantity: 2, unitPrice: '20.00', discount: '10,00 %', taxCategory: 'standard', installmentId: 'ra-1', quoteItemId: 'qi-1',
     })])
   })
 })

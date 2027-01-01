@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { basisPointsToPercent, percentToBasisPoints } from '@/lib/money'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { Textarea } from '@/ui/textarea'
+import { Input } from '@/ui/input'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { Label } from '@/ui/label'
 import { Field } from '@/ui/field'
@@ -17,6 +18,7 @@ const form = useForm({
   vat_mode: props.settings.vatMode,
   vat_rate: basisPointsToPercent(props.settings.vatRate),
   vat_note: props.settings.vatNote ?? '',
+  vat_valid_from: '',
 })
 
 function submit() {
@@ -34,6 +36,7 @@ function submit() {
       vat_mode: data.vat_mode,
       vat_rate: rate !== null && Number.isNaN(rate) ? null : rate,
       vat_note: data.vat_note || null,
+      vat_valid_from: data.vat_valid_from || null,
     }))
     .patch('/einstellungen/ust', { preserveScroll: true, onSuccess: () => emit('saved') })
 }
@@ -60,7 +63,7 @@ defineExpose({ form, submit })
           </div>
         </RadioGroup>
       </div>
-      <div v-if="form.vat_mode === 'standard'" class="mb-6">
+      <div v-if="form.vat_mode === 'standard'" class="mb-6 flex flex-wrap gap-4">
         <Field
           id="v-satz"
           class="max-w-[160px]"
@@ -72,6 +75,9 @@ defineExpose({ form, submit })
             <InputGroupInput id="v-satz" v-model="form.vat_rate" class="tabular-nums" type="text" inputmode="decimal" />
             <InputGroupAddon align="inline-end">%</InputGroupAddon>
           </InputGroup>
+        </Field>
+        <Field v-slot="{ id }" class="max-w-[160px]" :label="$t('settings.vatValidFrom')" :error="form.errors.vat_valid_from">
+          <Input :id="id" v-model="form.vat_valid_from" lang="de" type="date" />
         </Field>
       </div>
     </FormSection>

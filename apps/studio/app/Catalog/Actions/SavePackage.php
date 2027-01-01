@@ -5,6 +5,7 @@ namespace App\Catalog\Actions;
 use App\Catalog\Enums\PortalPriceMode;
 use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
+use App\Tax\Enums\TaxCategory;
 use Illuminate\Validation\Rule;
 
 /**
@@ -43,7 +44,8 @@ class SavePackage
             // #412: Basispunkte, leer = der Satz des Angebots, auf dem die
             // Zeile landet. Das Paket bringt den Satz mit, statt ihn bei
             // jedem Angebot neu zu verlangen.
-            'items.*.vat_rate' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'items.*.vat_rate' => ['prohibited'],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)->except(TaxCategory::Zero)],
             // Q-09/Q-10: the block half of a line. `id` is how a picture
             // survives a save — never the path itself:
             // a stored path accepted from a form is a read of any file on
@@ -88,7 +90,7 @@ class SavePackage
                 'description' => $item['description'] ?? null,
                 'quantity' => $item['quantity'],
                 'unit_price' => $item['unit_price'] ?? null,
-                'vat_rate' => array_key_exists('vat_rate', $item) ? $item['vat_rate'] : $line->vat_rate,
+                'tax_category' => array_key_exists('tax_category', $item) ? ($item['tax_category'] ?? TaxCategory::Standard) : $line->tax_category,
                 'sort_order' => $index,
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,

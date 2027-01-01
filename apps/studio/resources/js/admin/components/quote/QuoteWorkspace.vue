@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TaxCategory } from '@/lib/taxCategory'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import QuoteEditor from '@/admin/components/quote/QuoteEditor.vue'
@@ -75,7 +76,7 @@ function draftOf(quote: App.Quotes.Data.QuoteData): QuoteDraft {
       quantity: item.quantity,
       unitPrice: centsToEuros(item.unitPrice),
       discount: formatDiscount(item.discountType, item.discountValue),
-      vatRate: item.vatRate,
+      taxCategory: (item.taxCategory ?? 'standard') as TaxCategory,
       selectable: item.selectable,
       selected: item.selected,
       outcome: item.outcome ?? '',

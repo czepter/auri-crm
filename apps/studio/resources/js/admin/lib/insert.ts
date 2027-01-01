@@ -1,3 +1,4 @@
+import type { TaxCategory } from '@/lib/taxCategory'
 import type { QuoteRow } from '@/admin/components/quote/quotePayload'
 import { centsToEuros, formatEurosRounded } from '@/lib/money'
 
@@ -84,7 +85,7 @@ export function packageRows(pkg: App.Catalog.Data.PackageData): QuoteRow[] {
     quantity: item.quantity,
     unitPrice: centsToEuros(item.unitPrice),
     discount: '',
-    vatRate: item.vatRate,
+    taxCategory: item.taxCategory as TaxCategory,
     selectable: item.selectable,
     selected: item.selected,
     outcome: item.outcome ?? '',
@@ -102,7 +103,7 @@ export function itemRow(item: App.Catalog.Data.CatalogItemData): QuoteRow {
     quantity: 1,
     unitPrice: centsToEuros(item.unitPrice),
     discount: '',
-    vatRate: null,
+    taxCategory: 'standard',
     selectable: false,
     selected: false,
     outcome: '',
