@@ -13,7 +13,6 @@ use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
-use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -120,12 +119,4 @@ it('keeps the agreed price of a § 19 quote on a rate billed after the switch', 
     $figures = InvoiceFigures::forInvoice(app(IssueInvoice::class)($first->fresh())->fresh(['items', 'installments', 'case']));
 
     expect($figures->gross)->toBe(55_000)->and($figures->vat)->toBe(8_782);
-});
-
-it('refuses a final invoice over § 19 deposits until they can be deducted', function () {
-    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
-    app(IssueInvoice::class)($first);
-    switchToTaxed('2026-08-20');
-
-    expect(fn () => app(IssueInvoice::class)($second->fresh()))->toThrow(ValidationException::class);
 });

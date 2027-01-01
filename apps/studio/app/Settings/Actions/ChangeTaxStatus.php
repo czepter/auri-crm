@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Payments\Models\Invoice;
 use App\Support\AuditLogger;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -47,7 +48,8 @@ class ChangeTaxStatus
             throw ValidationException::withMessages(['vat_valid_from' => __('validation.before_or_equal', ['attribute' => 'Gültig ab', 'date' => now()->format('d.m.Y')])]);
         }
 
-        $settings->update(['vat_mode' => $mode, 'taxed_since' => $from->toDateString()]);
+        DB::transaction(fn () => StudioSettings::query()->lockForUpdate()->firstOrFail()
+            ->update(['vat_mode' => $mode, 'taxed_since' => $from->toDateString()]));
         StudioSettings::forgetCurrent();
         AuditLogger::record(
             event: 'studio_settings.updated',

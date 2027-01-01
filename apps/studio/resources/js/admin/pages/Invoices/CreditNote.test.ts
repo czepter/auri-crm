@@ -117,6 +117,7 @@ describe('CreditNote without_stripe_refund confirmation (F-06 Greta)', () => {
     const singleItemInvoice = {
       ...base,
       hasStripePayment: false,
+      offsetAmount: 0,
       items: [base.items[0]],
     }
 

@@ -87,6 +87,7 @@ const meta = {
       portalUrl: null,
       stripeRefundReviewNeeded: false,
       hasStripePayment: false,
+      offsetAmount: 0,
     },
     creditable: 68_500,
     draft: null,

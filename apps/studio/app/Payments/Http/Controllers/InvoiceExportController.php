@@ -28,7 +28,7 @@ class InvoiceExportController extends Controller
 
     private const COLUMNS = [
         'Nummer', 'Datum', 'Kunde', 'Projekt', 'Netto', 'Steuersatz', 'Steuer',
-        'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert', 'Hinweis',
+        'Brutto', 'bezahlt am', 'Status', 'Gutschriften', 'Importiert', 'Hinweis', 'Angerechnet', 'Zahlbetrag',
     ];
 
     public function __invoke(Request $request): StreamedResponse|RedirectResponse
@@ -87,12 +87,14 @@ class InvoiceExportController extends Controller
             StudioRecords::euro($figures->net),
             $figures->rateLabel(),
             StudioRecords::euro($figures->vat),
-            StudioRecords::euro($figures->gross),
+            StudioRecords::euro($figures->gross + $figures->offset),
             $invoice->settledOn()?->format('d.m.Y') ?? '',
             __("payments.invoiceStatus.{$invoice->status()}"),
             $credited === 0 ? '' : StudioRecords::euro($credited),
             $invoice->isImported() ? 'ja' : '',
             $this->note($invoice, $figures),
+            $figures->offset === 0 ? '' : StudioRecords::euro($figures->offset),
+            StudioRecords::euro($figures->gross),
         ];
     }
 

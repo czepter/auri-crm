@@ -72,6 +72,7 @@ const meta = {
       portalUrl: null,
       stripeRefundReviewNeeded: false,
       hasStripePayment: false,
+      offsetAmount: 0,
     },
   },
 } satisfies Meta<typeof Show>

@@ -121,7 +121,11 @@ trait RendersInvoiceParts
                 $columns,
                 "Abzüglich {$deposit['title']}",
                 '−'.$deposit['gross'],
-                "Rechnung {$deposit['number']} vom {$deposit['date']}".($document->smallBusiness ? '' : " · netto {$deposit['net']} · USt {$deposit['vat']}"),
+                "Rechnung {$deposit['number']} vom {$deposit['date']}".match (true) {
+                    $document->smallBusiness => '',
+                    $deposit['untaxed'] ?? false => ' · ohne USt',
+                    default => " · netto {$deposit['net']} · USt {$deposit['vat']}",
+                },
             );
         }
 

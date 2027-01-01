@@ -416,6 +416,8 @@ class IssueCreditNote
             throw ValidationException::withMessages(['amount' => __('payments.creditNoteNotPaid')]);
         }
 
+        self::ensureNotOffset($invoice);
+
         $normalizedItemIds = null;
 
         if ($itemIds !== null) {
@@ -1258,6 +1260,16 @@ class IssueCreditNote
      * prefills an amount the backend rejects. For open partial rates, the unpaid
      * remainder is cancelled alongside the refund so 0 € stays open.
      */
+    /** ponytail: no Gutschrift across an offset yet; it would have to refund two invoices (AURIC-826, C12). */
+    private static function ensureNotOffset(Invoice $invoice): void
+    {
+        $document = InvoiceFigures::offsetDocument($invoice->loadMissing('installments'));
+
+        if ($document !== null) {
+            throw ValidationException::withMessages(['amount' => __('payments.creditNoteOffset', ['number' => $document->number])]);
+        }
+    }
+
     public function maxSettlementCreditable(PaymentInstallment $installment): int
     {
         if ($installment->isCancelled() || (int) $installment->paid_amount <= 0) {
@@ -1272,7 +1284,8 @@ class IssueCreditNote
 
         $invoice->loadMissing(['creditNotes', 'items.installment', 'installments.plan.case']);
 
-        if ($invoice->paidAmount() <= 0 || $invoice->creditNotes->contains('refund_allocation_unclear', true)) {
+        if ($invoice->paidAmount() <= 0 || $invoice->creditNotes->contains('refund_allocation_unclear', true)
+            || InvoiceFigures::offsetDocument($invoice) !== null) {
             return 0;
         }
 
@@ -1544,6 +1557,8 @@ class IssueCreditNote
                     'effectiveRefundAmount' => $existingAttempt->effectiveRefundAmount(),
                 ];
             }
+
+            self::ensureNotOffset($locked);
 
             $installments = $locked->installments()->with(['stripeCheckoutSettlements', 'plan.case'])->orderBy('id')->lockForUpdate()->get();
             $hasFrozenVat = $locked->vat_mode !== null || (is_array($locked->tax_lines) && $locked->tax_lines !== []);

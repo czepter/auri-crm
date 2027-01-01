@@ -80,6 +80,8 @@ final class InvoiceDocument
         public readonly string $reason = '',
         public readonly string $deviation = '',
         public readonly string $refundLine = '',
+        public readonly string $offset = '',
+        public readonly string $offsetTotal = '',
     ) {}
 
     /** @param array<string, mixed> $mergeData */
@@ -126,6 +128,8 @@ final class InvoiceDocument
             totalVat: $invoice['totalVat'] ?? '',
             totalGross: $invoice['totalGross'] ?? '',
             deviation: $invoice['deviation'] ?? '',
+            offset: $invoice['offset'] ?? '',
+            offsetTotal: $invoice['offsetTotal'] ?? '',
             intro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($record->intro) ?? '', $mergeData, escape: true),
             outro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($record->outro) ?? '', $mergeData, escape: true),
         );
@@ -205,7 +209,7 @@ final class InvoiceDocument
     /** § 14 Abs. 5 S. 2 UStG: total VAT already invoiced on deducted deposits, with fallback for legacy snapshots without vatAmount. */
     public function depositsVat(): ?string
     {
-        if ($this->smallBusiness || $this->deposits === []) {
+        if ($this->smallBusiness || array_filter($this->deposits, fn (array $deposit) => ! ($deposit['untaxed'] ?? false)) === []) {
             return null;
         }
 
@@ -253,10 +257,18 @@ final class InvoiceDocument
                 $this->vatLines,
             );
 
+        $total = $this->offset === ''
+            ? [['Gesamtbetrag', $this->sign.$this->gross, true]]
+            : [
+                ['Gesamtbetrag', $this->offsetTotal, false],
+                ['Angerechnet', '−'.$this->offset, false],
+                ['Zahlbetrag', $this->gross, true],
+            ];
+
         return [
             ['Netto', $this->sign.$this->net, false],
             ...$vat,
-            ['Gesamtbetrag', $this->sign.$this->gross, true],
+            ...$total,
         ];
     }
 

@@ -235,9 +235,6 @@ class IssueInvoice
 
                 $wasFinal = self::ensureFinalComplete($positions);
 
-                if ($wasFinal && StudioSettings::current()->taxed_since !== null) {
-                    self::ensureNoUntaxedDeposits($picked, $attributes);
-                }
                 self::ensureNonZeroRateInvoice($picked, $free, $wasFinal, $attributes);
 
                 return [
@@ -344,21 +341,6 @@ class IssueInvoice
      * @param  Collection<int, array<string, mixed>>  $free
      * @param  array<string, mixed>  $attributes
      */
-    /**
-     * @param  Collection<int, array<string, mixed>>  $picked
-     * @param  array<string, mixed>  $attributes
-     */
-    private static function ensureNoUntaxedDeposits(Collection $picked, array $attributes): void
-    {
-        $probe = new Invoice;
-        $probe->setRelation('installments', $picked->pluck('installment')->values());
-
-        if (TaxContext::for($attributes['issued_at'] ?? now(), $attributes['service_on'] ?? null)->taxed
-            && InvoiceFigures::deposits($probe)->contains(fn (array $deposit) => $deposit['invoice']->vat_mode === 'small_business')) {
-            throw ValidationException::withMessages(['items' => __('payments.finalWithUntaxedDeposits')]);
-        }
-    }
-
     /**
      * @param  Collection<int, array<string, mixed>>  $picked
      * @param  Collection<int, array<string, mixed>>  $free
@@ -475,8 +457,11 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $settings, $quote) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $quote) {
             $extra = $guard();
+            // A switch of the tax status waits for this invoice, or this invoice for it.
+            $settings = StudioSettings::query()->sharedLock()->firstOrFail();
+            StudioSettings::forgetCurrent();
             $context = TaxContext::for($attributes['issued_at'], $attributes['service_on']);
             $switched = $settings->taxed_since !== null;
             $vatMode = match (true) {
@@ -516,9 +501,13 @@ class IssueInvoice
             ]);
             $figures = InvoiceFigures::forInvoice($loaded);
 
+            $invoice->forceFill(['offset_amount' => $figures->offset]);
+
             if ($figures->rates !== []) {
-                $invoice->forceFill(['tax_lines' => $figures->rates])->save();
+                $invoice->forceFill(['tax_lines' => $figures->rates]);
             }
+
+            $invoice->save();
 
             // A studio whose standard rate is 0 has no 0 % position to explain.
             $zeroPosition = $loaded->items->toBase()

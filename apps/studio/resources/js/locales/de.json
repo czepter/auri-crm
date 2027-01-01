@@ -2906,6 +2906,7 @@
     "invoiceServiceTotal": "Gesamtbetrag der Leistung",
     "invoiceDeduction": "Abzüglich {title}",
     "invoiceDeposit": "Rechnung {number} vom {date}",
+    "invoiceDepositUntaxed": "ohne USt",
     "invoiceDepositTax": "netto {net} · USt {vat}",
     "invoiceDepositsVat": "davon USt",
     "invoiceRemaining": "Restbetrag",

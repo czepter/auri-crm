@@ -180,6 +180,8 @@ class InvoiceMergeData implements MergeDataProvider
                 'vat' => DocumentMergeData::money($line['vat']),
             ], $figures->rates),
             'smallBusiness' => $figures->smallBusiness,
+            'offset' => $figures->offset > 0 ? DocumentMergeData::money($figures->offset) : '',
+            'offsetTotal' => $figures->offset > 0 ? DocumentMergeData::money($figures->net + $figures->vat) : '',
             'dueOn' => $dueOn,
             'paymentTerm' => $dueOn === '' ? '' : "Zahlbar bis {$dueOn} ohne Abzug.",
             // #411: rates alone print as the one line of what they bill, or as
@@ -188,6 +190,12 @@ class InvoiceMergeData implements MergeDataProvider
             ...($invoice->items->whereNull('payment_installment_id')->isEmpty()
                 ? $this->finalInvoice($invoice)
                 : $this->positionLines($invoice, $figures)),
+            // The quote is still a § 19 one; this document taxes the whole of it.
+            ...($figures->offset > 0 ? [
+                'totalNet' => DocumentMergeData::money($figures->net),
+                'totalVat' => DocumentMergeData::money($figures->vat),
+                'totalGross' => DocumentMergeData::money($figures->net + $figures->vat),
+            ] : []),
         ];
     }
 
@@ -488,6 +496,7 @@ class InvoiceMergeData implements MergeDataProvider
                     'vat' => DocumentMergeData::money($deposit['figures']->vat),
                     'gross' => DocumentMergeData::money($deposit['figures']->gross),
                     'vatAmount' => $deposit['figures']->vat,
+                    'untaxed' => $deposit['invoice']->vat_mode === 'small_business',
                 ];
             })
             ->all();

@@ -59,6 +59,8 @@ final class InvoiceFigures
          */
         public readonly array $rates,
         public readonly bool $smallBusiness = false,
+        /** § 19 payments a Schlussrechnung takes off: net + vat - offset = gross. */
+        public readonly int $offset = 0,
     ) {}
 
     /**
@@ -1838,6 +1840,34 @@ final class InvoiceFigures
     }
 
     /**
+     * The Schlussrechnung that took this § 19 invoice off as payment, or the
+     * invoice itself where it is such a Schlussrechnung.
+     */
+    public static function offsetDocument(Invoice $invoice): ?Invoice
+    {
+        if ($invoice->offset_amount > 0) {
+            return $invoice;
+        }
+
+        $rate = $invoice->installments->first(fn (PaymentInstallment $row) => $row->payment_plan_id !== null);
+
+        if ($rate === null || $invoice->vat_mode !== 'small_business') {
+            return null;
+        }
+
+        return Invoice::query()
+            ->whereNull('cancelled_at')
+            ->where('offset_amount', '>', 0)
+            ->where('id', '>', $invoice->id)
+            ->whereHas('installments', fn ($query) => $query->where('payment_plan_id', $rate->payment_plan_id))
+            ->with('installments')
+            ->get()
+            ->first(fn (Invoice $final) => $final->installments->contains(
+                fn (PaymentInstallment $row) => $row->quoteGroupKey() === $rate->quoteGroupKey()
+            ));
+    }
+
+    /**
      * A Schlussrechnung taxes the whole of what its quote was billed at, then
      * takes off what earlier invoices already stated, so net and VAT per rate
      * add up to the cent over all of them. Null where the plain split stands.
@@ -1856,6 +1886,11 @@ final class InvoiceFigures
         $remaining = QuoteLines::remainingForFinal($quote, $invoice);
         $quoteLines = $remaining !== null ? $remaining['vatLines'] : $quote->vatLines();
 
+        // A § 19 quote has no VAT lines; after the switch its price is taxed as it stands.
+        if ($quote->vat_mode === 'small_business' && $invoice->vat_mode === 'standard') {
+            $quoteLines = self::repriced($quote, $invoice, $remaining['gross'] ?? null);
+        }
+
         if (array_sum(self::target($quoteLines)) <= 0) {
             return null;
         }
@@ -1869,11 +1904,20 @@ final class InvoiceFigures
         }
 
         $context = self::context($quote, $quoteLines, $invoice);
+
         $final = (new TaxCalculator)->final($gross, $target, $booked, $context);
         $rates = self::byRate($final->lines) ?: [VatLines::fromGross(0, (int) $quote->vat_rate)];
-        $net = array_sum(array_column($rates, 'net'));
+        $rate = count($rates) === 1 ? $rates[0]['rate'] : (int) ($invoice->vat_rate ?? $quote->vat_rate);
 
-        return new self($gross, $net, $gross - $net, count($rates) === 1 ? $rates[0]['rate'] : (int) $quote->vat_rate, $quote->vat_note, $rates);
+        return new self(
+            $gross,
+            array_sum(array_column($rates, 'net')),
+            array_sum(array_column($rates, 'vat')),
+            $rate,
+            $final->offset > 0 ? null : $quote->vat_note,
+            $rates,
+            offset: $final->offset,
+        );
     }
 
     /**
@@ -2081,6 +2125,7 @@ final class InvoiceFigures
         ], $invoice->tax_lines);
         $net = array_sum(array_column($lines, 'net'));
         $vat = array_sum(array_column($lines, 'vat'));
+        $offset = (int) $invoice->offset_amount;
         $smallBusiness = $invoice->vat_mode === 'small_business'
             && ! collect($lines)->contains(fn (array $line) => $line['rate'] > 0);
         $vatNote = $smallBusiness ? $invoice->vat_note : null;
@@ -2088,7 +2133,7 @@ final class InvoiceFigures
             ? (int) $lines[0]['rate']
             : ($smallBusiness ? 0 : (int) ($invoice->vat_rate ?? $lines[0]['rate']));
 
-        return new self($net + $vat, $net, $vat, $rate, $vatNote, $lines, $smallBusiness);
+        return new self($net + $vat - $offset, $net, $vat, $rate, $vatNote, $lines, $smallBusiness, $offset);
     }
 
     /**
@@ -3144,6 +3189,11 @@ final class InvoiceFigures
 
     private static function forGross(int $gross, ?Quote $quote, bool $byLine, ?Invoice $invoice = null, ?PaymentInstallment $installment = null, ?Invoice $before = null): self
     {
+        // A rate beside free positions has no invoice of its own here, yet a § 19 quote still follows the invoice after the switch.
+        if ($quote?->vat_mode === 'small_business' && $before?->vat_mode === 'standard') {
+            $invoice ??= $before;
+        }
+
         $frozen = $invoice?->vat_mode !== null;
         $settings = ! $frozen && $quote === null ? StudioSettings::current() : null;
 
@@ -3203,7 +3253,7 @@ final class InvoiceFigures
      *
      * @return list<array{rate: int, net: int, vat: int}>
      */
-    private static function repriced(Quote $quote, ?Invoice $invoice): array
+    private static function repriced(Quote $quote, ?Invoice $invoice, ?int $gross = null): array
     {
         $weights = [];
 
@@ -3213,7 +3263,7 @@ final class InvoiceFigures
         }
 
         $weights = array_filter($weights, fn (int $weight) => $weight > 0) ?: [TaxCategory::Standard->value => 1];
-        $target = array_combine(array_keys($weights), self::allocateInteger($quote->gross(), $weights));
+        $target = array_combine(array_keys($weights), self::allocateInteger($gross ?? $quote->gross(), $weights));
 
         return array_map(
             fn (TaxLine $line) => ['rate' => $line->rate, 'net' => $line->net, 'vat' => $line->vat],

@@ -36,6 +36,7 @@ class InvoiceDetailData extends Data
         public string $vatRate,
         /** @var list<array{rate: int, net: int, vat: int}> */
         public array $taxLines,
+        public int $offsetAmount,
         public array $timeline,
         public ?string $undoablePaymentId,
         public ?string $undatedTickId,
@@ -105,6 +106,7 @@ class InvoiceDetailData extends Data
             gross: $figures->gross,
             vatRate: $figures->rateLabel(),
             taxLines: $figures->rates,
+            offsetAmount: $figures->offset,
             timeline: self::timeline($invoice, $reminders),
             undoablePaymentId: $undoableRates->count() === 1 ? $undoableRates->first()->public_id : null,
             undatedTickId: $invoice->installments->first->isUndatedTick()?->public_id,
