@@ -317,6 +317,7 @@ return [
         'bank_bic' => 'BIC',
         'vat_mode' => 'Umsatzsteuer',
         'vat_rate' => 'Steuersatz',
+        'vat_rate_reduced' => 'Ermäßigter Steuersatz',
         'vat_note' => 'Steuerhinweis',
         'mail_from_name' => 'Absendername',
         'mail_from_address' => 'Absenderadresse',

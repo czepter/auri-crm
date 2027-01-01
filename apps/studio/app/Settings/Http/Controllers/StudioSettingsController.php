@@ -92,6 +92,9 @@ class StudioSettingsController extends Controller
                 'address' => $row->mail_from_address === null,
             ]),
             'settings' => LiveUpdate::live(StudioSettingsData::current()),
+            'reducedRate' => LiveUpdate::live(TaxRates::at(TaxCategory::Reduced, now())),
+            'plannedRates' => LiveUpdate::live(TaxRate::query()->whereDate('valid_from', '>', now()->toDateString())->orderBy('valid_from')->get()
+                ->map(fn (TaxRate $rate) => ['category' => $rate->category->value, 'rate' => $rate->rate, 'validFrom' => $rate->valid_from->toDateString()])->all()),
             'untaxedSinceSwitch' => LiveUpdate::live($pane === 'general' && $row->taxed_since !== null
                 ? Invoice::query()->own()->where('vat_mode', 'small_business')->whereNull('cancelled_at')
                     ->whereRaw('coalesce(service_on, issued_at::date) >= ?', [$row->taxed_since->toDateString()])
@@ -256,6 +259,7 @@ class StudioSettingsController extends Controller
         $validated = $request->validate([
             'vat_mode' => ['required', 'in:standard,small_business'],
             'vat_rate' => ['required', 'integer', 'min:0', 'max:10000'],
+            'vat_rate_reduced' => ['sometimes', 'required', 'integer', 'min:0', 'max:10000'],
             'vat_valid_from' => ['nullable', 'date'],
             'vat_limit_exceeded' => ['sometimes', 'boolean'],
             'prices_include_vat' => ['sometimes', 'boolean'],
@@ -276,7 +280,12 @@ class StudioSettingsController extends Controller
                 if ($validated['vat_mode'] === 'standard' && isset($validated['prices_include_vat'])) {
                     app(ChangePriceMode::class)((bool) $validated['prices_include_vat'], $actor);
                 }
-                $this->setStandardRate($validated['vat_rate'], CarbonImmutable::parse($validated['vat_valid_from'] ?? now()), $actor);
+                $this->setRates(
+                    $validated['vat_rate'],
+                    $validated['vat_rate_reduced'] ?? null,
+                    CarbonImmutable::parse($validated['vat_valid_from'] ?? now()),
+                    $actor,
+                );
                 app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
 
                 if (array_key_exists('zero_rate_note', $validated)) {
@@ -310,25 +319,39 @@ class StudioSettingsController extends Controller
         ));
     }
 
-    private function setStandardRate(int $rate, CarbonImmutable $from, ?User $actor): void
+    private function setRates(int $standard, ?int $reduced, CarbonImmutable $from, ?User $actor): void
     {
-        $current = TaxRates::at(TaxCategory::Standard, $from);
+        $standardChanged = $standard !== TaxRates::at(TaxCategory::Standard, now());
+        $reducedChanged = $reduced !== null && $reduced !== TaxRates::at(TaxCategory::Reduced, now());
 
-        if ($rate !== $current) {
-            TaxRate::query()->firstOrCreate(
-                ['category' => TaxCategory::Standard, 'valid_from' => '1970-01-01'],
-                ['rate' => StudioSettings::current()->vat_rate],
-            );
-            TaxRate::query()->updateOrCreate(['category' => TaxCategory::Standard, 'valid_from' => $from->toDateString()], ['rate' => $rate]);
-            AuditLogger::record(
-                event: 'studio_settings.updated',
-                actor: $actor,
-                context: ['key' => 'vat_rate', 'old' => $current, 'new' => $rate, 'valid_from' => $from->toDateString()],
-                subject: StudioSettings::current()->public_id,
-            );
+        // Both rates share one date: the one left as it is must not undo a change planned before it.
+        if ($standardChanged || ! $reducedChanged) {
+            $this->setRate(TaxCategory::Standard, $standard, StudioSettings::current()->vat_rate, $from, $actor);
+        }
+
+        if ($reduced !== null && ($reducedChanged || ! $standardChanged)) {
+            $this->setRate(TaxCategory::Reduced, $reduced, TaxRates::at(TaxCategory::Reduced, CarbonImmutable::parse('1970-01-01')), $from, $actor);
         }
 
         app(UpdateStudioSetting::class)('vat_rate', TaxRates::at(TaxCategory::Standard, now()), $actor);
+    }
+
+    private function setRate(TaxCategory $category, int $rate, int $before, CarbonImmutable $from, ?User $actor): void
+    {
+        $current = TaxRates::at($category, $from);
+
+        if ($rate === $current) {
+            return;
+        }
+
+        TaxRate::query()->firstOrCreate(['category' => $category, 'valid_from' => '1970-01-01'], ['rate' => $before]);
+        TaxRate::query()->updateOrCreate(['category' => $category, 'valid_from' => $from->toDateString()], ['rate' => $rate]);
+        AuditLogger::record(
+            event: 'studio_settings.updated',
+            actor: $actor,
+            context: ['key' => $category === TaxCategory::Standard ? 'vat_rate' : 'vat_rate_reduced', 'old' => $current, 'new' => $rate, 'valid_from' => $from->toDateString()],
+            subject: StudioSettings::current()->public_id,
+        );
     }
 
     /**

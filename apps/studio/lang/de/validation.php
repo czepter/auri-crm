@@ -188,6 +188,7 @@ return [
         'type' => 'Typ',
         'valid_until' => 'Gültig bis',
         'vat_rate' => 'Steuersatz',
+        'vat_rate_reduced' => 'Ermäßigter Steuersatz',
     ],
 
 ];
