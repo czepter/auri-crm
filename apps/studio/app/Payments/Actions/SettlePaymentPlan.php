@@ -78,6 +78,11 @@ class SettlePaymentPlan
                 $this->refuseUndatedTicks($installments);
                 $this->refuseOpenOffsetDeposits($installments);
                 $this->refuseUnvoidableFinals($plan, $installments, $decisions);
+                // A hanging refund is booked next; a session that cannot close must refuse before that.
+                if (CreditNoteRefundAttempt::query()->whereIn('invoice_id', $installments->pluck('invoice_id')->filter())->where('status', 'pending')->exists()) {
+                    $this->closeOpenSessions($installments);
+                }
+
                 $this->reconcilePendingRefunds($installments);
                 $plannedTaxLines = $this->validateCredits($plan, $installments, $decisions);
 
@@ -88,11 +93,7 @@ class SettlePaymentPlan
                 }
 
                 // Everything that can still refuse runs before the first Gutschrift is written.
-                foreach ($installments as $installment) {
-                    if (! $installment->isCancelled() && (int) $installment->paid_amount === 0) {
-                        InvoicePaymentRule::expireOpenStripeSessions($installment, errorKey: 'plan');
-                    }
-                }
+                $this->closeOpenSessions($installments);
 
                 // Credit notes run in their own committed transactions before the plan closes,
                 // so a later Stripe failure never rolls back an earlier refund's record.
@@ -244,7 +245,7 @@ class SettlePaymentPlan
             $writesNote = $live->whereIn('invoice_id', $deposits->pluck('id'))->contains(function (PaymentInstallment $row) use ($plan, $decisions) {
                 $decision = $this->settlementDecision($row, $decisions);
 
-                return $decision !== null && $this->creditDelta($plan, $row, $decision) !== 0;
+                return $decision !== null && $this->creditDelta($plan, $row, $decision) > 0;
             });
 
             // A hanging refund is booked as a Gutschrift by reconcilePendingRefunds().
@@ -293,6 +294,16 @@ class SettlePaymentPlan
         $booked = (int) $this->settlementCreditNotes($plan, $installment)->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
 
         return $installment->remaining() + $this->confirmedRefund($installment, $decision) - $booked;
+    }
+
+    /** @param  Collection<int, PaymentInstallment>  $installments */
+    private function closeOpenSessions(Collection $installments): void
+    {
+        foreach ($installments as $installment) {
+            if (! $installment->isCancelled() && (int) $installment->paid_amount === 0) {
+                InvoicePaymentRule::expireOpenStripeSessions($installment, errorKey: 'plan');
+            }
+        }
     }
 
     /**
