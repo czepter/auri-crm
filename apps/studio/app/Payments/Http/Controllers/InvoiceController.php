@@ -131,7 +131,7 @@ class InvoiceController extends Controller
                 'projectName' => $draft->case?->name,
                 'updatedOn' => $draft->updated_at->toDateString(),
                 'dueOn' => $draft->payload['due_on'] ?? null,
-                'amount' => $this->draft($draft->payload)->amount(),
+                'amount' => $this->draft($draft->payload, checkPriceMode: false)->amount(),
             ]);
 
         $creditNoteDrafts = CreditNoteDraft::query()
@@ -579,7 +579,7 @@ class InvoiceController extends Controller
                     ) ?? IssueInvoice::issuedAt($validated['issued_on'] ?? null),
                 ),
                 'installment' => isset($item['installment_id']) ? $rows[$item['installment_id']] : null,
-                'quote_item_id' => isset($item['quote_item_id']) ? $lines[$item['quote_item_id']]?->id : null,
+                'quote_item_id' => isset($item['quote_item_id']) ? $lines->get($item['quote_item_id'])?->id : null,
                 'time_quote_id' => isset($item['time_quote_id']) ? $times->get($item['time_quote_id'])?->id : null,
             ])
             ->values()
@@ -605,7 +605,7 @@ class InvoiceController extends Controller
      *
      * @param  array<string, mixed>  $validated
      */
-    private function draft(array $validated): Invoice
+    private function draft(array $validated, bool $checkPriceMode = true): Invoice
     {
         $project = $this->case($validated);
 
@@ -621,8 +621,11 @@ class InvoiceController extends Controller
         $invoice->case_id = $project?->id;
         $positions = collect($this->positions($validated, strict: false));
         $written = isset($validated['prices_include_vat']) ? (bool) $validated['prices_include_vat'] : null;
-        $invoice->prices_include_vat = IssueInvoice::linePriceMode($positions, $written)
-            ?? StudioSettings::current()->prices_include_vat;
+        // The list shows a saved draft in the unit it was typed in; editing and issuing refuse a conflict.
+        $mode = $checkPriceMode
+            ? IssueInvoice::linePriceMode($positions, $written)
+            : rescue(fn () => IssueInvoice::linePriceMode($positions, $written), $written, report: false);
+        $invoice->prices_include_vat = $mode ?? StudioSettings::current()->prices_include_vat;
         $invoice->service_on = app(ServiceDate::class)->for($project, $validated['service_on'] ?? null);
 
         if (StudioSettings::current()->taxed_since !== null) {

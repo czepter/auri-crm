@@ -1,5 +1,7 @@
 <?php
 
+use App\Crm\Models\ClientCase;
+use App\Quotes\Models\QuoteItem;
 use App\Catalog\Data\CatalogItemData;
 use App\Catalog\Data\PackageData;
 use App\Catalog\Models\CatalogItem;
@@ -367,3 +369,23 @@ it('looks the tax rates up once however many catalog prices it hands out', funct
 
     expect($queries(12))->toBe($queries(1));
 });
+
+it('lists the invoices whatever has happened to a draft since it was saved', function (bool $billsLine, Closure $happens) {
+    $project = ClientCase::factory()->create();
+    $quote = Quote::factory()->for($project, 'case')->create(['status' => QuoteStatus::Accepted, 'prices_include_vat' => true]);
+    $item = QuoteItem::factory()->for($quote)->create(['unit_price' => 5_000]);
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/rechnungen/entwuerfe', [
+        'case_id' => $project->public_id,
+        'prices_include_vat' => true,
+        'items' => [
+            ['title' => 'frei', 'quantity' => 1, 'unit_price' => 5_000],
+            ...($billsLine ? [['title' => 'Angebot', 'quantity' => 1, 'unit_price' => 5_000, 'quote_item_id' => $item->public_id]] : []),
+        ],
+    ])->assertSessionHasNoErrors();
+    $happens($item);
+
+    $this->get('/rechnungen')->assertOk()->assertInertia(fn (Assert $page) => $page->where('drafts.0.amount', $billsLine ? 10_000 : 5_000));
+})->with([
+    'the studio switched its price mode' => [false, fn () => app(UpdateStudioSetting::class)('prices_include_vat', false, null)],
+    'the quote line is gone' => [true, fn (QuoteItem $item) => $item->delete()],
+]);
