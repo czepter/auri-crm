@@ -19,6 +19,8 @@ use App\Portal\Support\PortalSettings;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Support\QuoteFigures;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -78,6 +80,25 @@ class QuoteController extends Controller
             'acceptUrl' => "{$base}/annehmen",
             'imageUrlBase' => $base,
         ], null);
+    }
+
+    public function calculate(Request $request, string $case): JsonResponse
+    {
+        $found = auth('portal')->user()->visibleProjects()->where('cases.public_id', $case)->firstOrFail();
+
+        return $this->figures($request, $found);
+    }
+
+    public function calculateLinked(Request $request, ClientDeepLink $link): JsonResponse
+    {
+        return $this->figures($request, LinkedCase::for($link, DeepLinkTarget::Quote));
+    }
+
+    private function figures(Request $request, ClientCase $found): JsonResponse
+    {
+        abort_if($found->latestQuote === null, 404);
+
+        return response()->json(QuoteFigures::choice($found->latestQuote->loadMissing(['items', 'paymentStages']), $request));
     }
 
     /** Without $payer the page belongs to a mail link: no invoices. */

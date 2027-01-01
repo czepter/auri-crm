@@ -5,6 +5,7 @@ namespace App\Quotes\Data;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Support\QuoteFigures;
 use App\Quotes\Support\QuoteRange;
 use App\Quotes\Support\VatLines;
 use Spatie\LaravelData\Data;
@@ -96,6 +97,7 @@ class QuoteData extends Data
         // Who gave the yes, as quote_acceptances.via; null where none was written.
         public ?string $acceptedVia = null,
         public bool $vatCoversTime = false,
+        public ?QuoteFiguresData $figures = null,
     ) {}
 
     public static function forPortal(Quote $quote): self
@@ -107,6 +109,11 @@ class QuoteData extends Data
         $data->recipientStreet = null;
         $data->recipientPostcode = null;
         $data->recipientCity = null;
+
+        // asSeenByClient() has folded the lines; the choice is still counted from the quote itself.
+        if ($quote->isConfigurable()) {
+            $data->figures = QuoteFigures::of($quote, ['vat_mode' => $data->vatMode, 'vat_rate' => $data->vatRate]);
+        }
 
         if (! $quote->discount_hidden || $quote->discount_amount <= 0 || ! $quote->isConfigurable() || $quote->status !== QuoteStatus::Accepted) {
             return $data;
@@ -212,6 +219,7 @@ class QuoteData extends Data
             fileName: $quote->file_name,
             acceptedVia: $quote->status === QuoteStatus::Accepted ? $quote->acceptances()->latest('id')->value('via') : null,
             vatCoversTime: $quote->vat_covers_time,
+            figures: QuoteFigures::of($quote, $vat),
         );
     }
 }

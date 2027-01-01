@@ -89,6 +89,7 @@ use App\Payments\Http\Controllers\InvoiceImportController;
 use App\Payments\Http\Controllers\PaymentInstallmentController;
 use App\Payments\Http\Controllers\PaymentPlanController;
 use App\Privacy\Http\Controllers\ContactDsgvoController;
+use App\Quotes\Http\Controllers\QuoteCalculationController;
 use App\Quotes\Http\Controllers\QuoteController;
 use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Releases\Http\Controllers\ReleaseController;
@@ -901,6 +902,7 @@ Route::middleware('audience:staff')->group(function () {
         // AURIC-817
         Route::patch('/angebote/{quote}/gueltigkeit', [QuoteController::class, 'extendValidity'])
             ->name('quotes.extend-validity');
+        Route::post('/angebote/berechnen', QuoteCalculationController::class)->name('quotes.calculate');
         Route::post('/angebote/{quote}/vorschau', [QuoteController::class, 'preview'])->name('quotes.preview');
         Route::get('/angebote/{quote}/vorschau', [QuoteController::class, 'previewSheet'])->name('quotes.preview.sheet');
         Route::get('/angebote/{quote}/senden', [QuoteController::class, 'compose'])->name('quotes.compose');

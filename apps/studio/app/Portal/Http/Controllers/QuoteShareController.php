@@ -14,6 +14,8 @@ use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Support\QuoteFigures;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -57,6 +59,11 @@ class QuoteShareController extends Controller
                 'acceptance' => $acceptance($quote, null),
             ],
         ]);
+    }
+
+    public function calculate(Request $request, Quote $quote): JsonResponse
+    {
+        return response()->json(QuoteFigures::choice($quote->loadMissing(['items', 'paymentStages']), $request));
     }
 
     public function viewed(Request $request, Quote $quote, RecordDocumentView $record): HttpResponse

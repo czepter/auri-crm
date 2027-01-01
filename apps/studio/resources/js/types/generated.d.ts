@@ -1440,6 +1440,32 @@ fileName: string | null,
 timeAmount: number | null,
 acceptedVia: string | null,
 vatCoversTime: boolean,
+figures: App.Quotes.Data.QuoteFiguresData | null,
+};
+export type QuoteFiguresData = {
+lines: number[],
+shown: number[],
+subtotal: number,
+discountAmount: number,
+net: number,
+vatLines: {
+rate: number,
+net: number,
+vat: number,
+}[],
+vatAmount: number,
+gross: number,
+timeAmount: number,
+stages: {
+label: string,
+amount: number,
+}[],
+span: {
+min: number,
+preselected: number,
+max: number,
+},
+groups: Record<string, number>,
 };
 export type QuoteItemData = {
 id: string,
