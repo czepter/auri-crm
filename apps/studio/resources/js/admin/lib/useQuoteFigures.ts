@@ -1,7 +1,7 @@
 import { shallowRef, watch } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 
-export type QuoteCalculation = { quote: App.Quotes.Data.QuoteData; figures: App.Quotes.Data.QuoteFiguresData; grossVat?: number | null }
+export type QuoteCalculation = { quote: App.Quotes.Data.QuoteData; figures: App.Quotes.Data.QuoteFiguresData; grossVat?: number | null; vatSettings?: { mode: string; rate: number; note: string | null } }
 
 export async function calculateQuote(body: unknown): Promise<QuoteCalculation | null> {
   const token = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') ?? ''

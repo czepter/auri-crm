@@ -575,6 +575,7 @@ export const studioSettings: App.Settings.Data.StudioSettingsData = {
   vatMode: 'standard',
   vatRate: 1900,
   vatNote: null,
+  taxedFrom: null,
   zeroRateNote: null,
   quoteValidityDays: 14,
   paymentTermDays: 14,

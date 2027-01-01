@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Leaving § 19 UStG is dated and final: from 1 January, or mid-year only when the
- * studio itself confirms the turnover limit was passed. Nothing computes it.
+ * Leaving § 19 UStG is dated and final: from 1 January (at the latest of next year), or
+ * mid-year only when the studio itself confirms the turnover limit was passed.
  */
 class ChangeTaxStatus
 {
@@ -36,6 +36,15 @@ class ChangeTaxStatus
             return;
         }
 
+        // Dated once, the switch is final, also while it still lies ahead.
+        if ($settings->taxed_since !== null) {
+            if ($from?->isSameDay($settings->taxed_since)) {
+                return;
+            }
+
+            throw ValidationException::withMessages(['vat_valid_from' => __('payments.taxSwitchDated', ['date' => $settings->taxed_since->format('d.m.Y')])]);
+        }
+
         if ($from === null) {
             throw ValidationException::withMessages(['vat_valid_from' => __('validation.required', ['attribute' => 'Gültig ab'])]);
         }
@@ -44,8 +53,10 @@ class ChangeTaxStatus
             throw ValidationException::withMessages(['vat_limit_exceeded' => __('payments.taxSwitchNeedsLimit')]);
         }
 
-        if ($from->isAfter(now())) {
-            throw ValidationException::withMessages(['vat_valid_from' => __('validation.before_or_equal', ['attribute' => 'Gültig ab', 'date' => now()->format('d.m.Y')])]);
+        $nextYear = now()->addYear()->startOfYear();
+
+        if ($from->isAfter(now()) && ! $from->isSameDay($nextYear)) {
+            throw ValidationException::withMessages(['vat_valid_from' => __('payments.taxSwitchTooFar', ['date' => $nextYear->format('d.m.Y')])]);
         }
 
         DB::transaction(fn () => StudioSettings::query()->lockForUpdate()->firstOrFail()

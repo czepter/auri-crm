@@ -23,9 +23,7 @@ final readonly class TaxContext
         $settings = StudioSettings::current();
 
         return new self(
-            $settings->taxed_since === null
-                ? $settings->vat_mode !== 'small_business'
-                : $date->toDateString() >= $settings->taxed_since->toDateString(),
+            $settings->taxedOn($date),
             TaxRates::at(TaxCategory::Standard, $date),
             TaxRates::at(TaxCategory::Reduced, $date),
         );

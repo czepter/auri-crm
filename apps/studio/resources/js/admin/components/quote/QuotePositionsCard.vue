@@ -19,6 +19,7 @@ const props = defineProps<{
   packages: App.Catalog.Data.PackageData[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatSettings: VatSettings
+  serviceOn?: string
   invoice?: boolean
   importRates?: boolean
   errors?: Record<string, string | undefined>
@@ -43,10 +44,11 @@ const rate = computed(() => validCents(draft.value.slider.hourlyRate))
 const hours = computed(() => draft.value.slider.hours ?? draft.value.slider.minHours ?? 0)
 
 const calculation = useQuoteCalculation(
-  () => ({ ...calculationPayload(draft.value), paper_rate: props.importRates ? props.vatSettings.rate : undefined }),
+  () => ({ ...calculationPayload(draft.value), paper_rate: props.importRates ? props.vatSettings.rate : undefined, service_on: props.serviceOn || undefined }),
   props.initialCalculation,
 )
 const figures = computed(() => calculation.value?.figures)
+const vat = computed(() => calculation.value?.vatSettings ?? props.vatSettings)
 
 const includedImages = computed(() =>
   draft.value.slider.imagesPerHour ? hours.value * draft.value.slider.imagesPerHour : null,
@@ -204,7 +206,7 @@ function endDrag() {
         :can-manage-catalog="canManageCatalog"
         :row="entry.row"
         :amount="figures?.lines[entry.index] ?? 0"
-        :vat-mode="vatSettings.mode"
+        :vat-mode="vat.mode"
         :invoice="invoice"
         :import-rates="importRates"
         :unit-price-error="errors?.[`items.${entry.index}.unit_price`]"
@@ -248,11 +250,11 @@ function endDrag() {
           />
         </div>
         <div class="flex justify-between border-t border-rule pt-2 text-body font-semibold">
-          <span>{{ $t(vatSettings.mode === 'standard' ? 'quotes.net' : 'quotes.total') }}</span>
+          <span>{{ $t(vat.mode === 'standard' ? 'quotes.net' : 'quotes.total') }}</span>
           <span class="tabular-nums">{{ formatEuros(figures?.net ?? 0) }}</span>
         </div>
   
-        <template v-if="vatSettings.mode === 'standard'">
+        <template v-if="vat.mode === 'standard'">
           <div v-for="line in figures?.vatLines" :key="line.rate" class="flex justify-between text-small text-ink-2">
             <span>{{ $t('quotes.vat', { rate: formatPercent(line.rate) }) }}</span>
             <span class="tabular-nums">{{ formatEuros(line.vat) }}</span>
@@ -262,7 +264,7 @@ function endDrag() {
             <span class="tabular-nums">{{ formatEuros(figures?.gross ?? 0) }}</span>
           </div>
         </template>
-        <p v-else-if="vatSettings.note" class="text-small  text-ink-2">{{ vatSettings.note }}</p>
+        <p v-else-if="vat.note" class="text-small  text-ink-2">{{ vat.note }}</p>
       </div>
     </div>
 

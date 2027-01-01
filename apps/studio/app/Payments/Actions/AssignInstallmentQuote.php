@@ -64,9 +64,9 @@ class AssignInstallmentQuote
         }
 
         // A § 19 quote billed after the switch is taxed out of its agreed gross.
-        $since = StudioSettings::current()->taxed_since;
+        $settings = StudioSettings::current();
 
-        if ($quote->vat_mode === 'small_business' && $invoice->vat_mode === 'standard' && $since !== null && $invoice->issued_at->gte($since)) {
+        if ($quote->vat_mode === 'small_business' && $invoice->vat_mode === 'standard' && $settings->taxed_since !== null && $settings->taxedOn($invoice->service_on ?? $invoice->issued_at)) {
             return false;
         }
 

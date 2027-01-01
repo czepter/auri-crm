@@ -39,7 +39,7 @@ final class TaxRates
         return match (true) {
             $category === null, $category === TaxCategory::Standard => null,
             $category === TaxCategory::Zero => 0,
-            StudioSettings::current()->vat_mode === 'small_business' => null,
+            ! StudioSettings::current()->taxedOn($date) => null,
             default => self::at($category, $date),
         };
     }

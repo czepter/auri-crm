@@ -460,6 +460,7 @@ function saveDraft() {
               :packages="packages"
               :catalog-items="catalogItems"
               :vat-settings="vatSettings"
+              :service-on="shownServiceOn"
               :errors="errors"
             >
               <Field :label="$t('quotes.outro')">

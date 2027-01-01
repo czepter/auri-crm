@@ -1,6 +1,11 @@
 <?php
 
+use App\Enums\Capability;
 use App\Enums\StaffRole;
+use App\Integration\Data\StudioSettingsReadData;
+use App\Integration\Mcp\ApiTool;
+use App\Integration\Mcp\CrmServer;
+use App\Integration\Models\ApiToken;
 use App\Models\StudioSettings;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Models\Invoice;
@@ -120,3 +125,113 @@ it('keeps the agreed price of a § 19 quote on a rate billed after the switch', 
 
     expect($figures->gross)->toBe(55_000)->and($figures->vat)->toBe(8_782);
 });
+
+dataset('service dates around the switch', [
+    'before' => ['2026-12-31', 'small_business', [0, 0]],
+    'from the date' => ['2027-01-01', 'standard', [19_000, 700]],
+]);
+
+function scheduleSwitch(): void
+{
+    patchTaxed(['vat_valid_from' => '2027-01-01'])->assertSessionHasNoErrors();
+}
+
+function aheadBody(string $serviceOn): array
+{
+    $project = anotherBookedProject();
+
+    return ['case_id' => $project->public_id, 'due_on' => '2026-09-01', 'service_on' => $serviceOn, 'items' => [
+        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000],
+        ['title' => 'Buch', 'quantity' => 1, 'unit_price' => 10_000, 'tax_category' => 'reduced'],
+    ]];
+}
+
+function expectTaxByDate(string $mode, array $vat): void
+{
+    $invoice = Invoice::query()->latest('id')->firstOrFail();
+
+    expect($invoice->vat_mode)->toBe($mode)
+        ->and(array_column($invoice->tax_lines, 'vat'))->toBe($mode === 'standard' ? $vat : [0]);
+}
+
+it('takes 1 January of the next year in advance and stays under § 19 until then', function () {
+    scheduleSwitch();
+
+    expect(StudioSettings::current()->taxed_since->toDateString())->toBe('2027-01-01')
+        ->and(StudioSettings::current()->vat_mode)->toBe('small_business')
+        ->and(StudioSettingsReadData::current()->vatMode)->toBe('small_business');
+    $this->get('/einstellungen/allgemein')->assertInertia(fn ($page) => $page->where('settings.taxedFrom', '2027-01-01'));
+
+    $this->travelTo('2027-01-01 00:00:00');
+    StudioSettings::forgetCurrent();
+
+    expect(StudioSettings::current()->vat_mode)->toBe('standard');
+});
+
+it('refuses every other date in the future', function (string $from) {
+    patchTaxed(['vat_valid_from' => $from, 'vat_limit_exceeded' => true])->assertSessionHasErrors('vat_valid_from');
+
+    expect(StudioSettings::current()->taxed_since)->toBeNull();
+})->with(['2026-09-01', '2027-01-02', '2027-05-01', '2028-01-01']);
+
+it('keeps the scheduled date while the § 19 form is saved again', function () {
+    scheduleSwitch();
+
+    patchTaxed(['vat_mode' => 'small_business'])->assertSessionHasNoErrors();
+    patchTaxed(['vat_valid_from' => '2027-01-01'])->assertSessionHasNoErrors();
+    patchTaxed(['vat_valid_from' => '2026-01-01'])->assertSessionHasErrors('vat_valid_from');
+
+    expect(StudioSettings::current()->taxed_since->toDateString())->toBe('2027-01-01');
+});
+
+it('taxes a studio invoice by its date of service', function (string $serviceOn, string $mode, array $vat) {
+    scheduleSwitch();
+
+    $this->post('/rechnungen', aheadBody($serviceOn))->assertSessionHasNoErrors();
+
+    expectTaxByDate($mode, $vat);
+})->with('service dates around the switch');
+
+it('taxes an API invoice by its date of service', function (string $serviceOn, string $mode, array $vat) {
+    scheduleSwitch();
+    useSurface(Surface::API);
+
+    $this->withHeader('Authorization', 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create()))
+        ->withHeader('Idempotency-Key', "ahead-{$serviceOn}")
+        ->postJson('/api/invoices', aheadBody($serviceOn))
+        ->assertCreated();
+
+    expectTaxByDate($mode, $vat);
+})->with('service dates around the switch');
+
+it('taxes an MCP invoice by its date of service', function (string $serviceOn, string $mode, array $vat) {
+    scheduleSwitch();
+    useSurface(Surface::API);
+    request()->headers->set('Authorization', 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create()));
+
+    CrmServer::tool(new ApiTool(collect(CrmServer::definitions())->firstWhere('name', 'issue_invoice_from_items')), aheadBody($serviceOn))
+        ->assertOk();
+
+    expectTaxByDate($mode, $vat);
+})->with('service dates around the switch');
+
+it('keeps the agreed price of a § 19 quote for a service after the scheduled date', function () {
+    [$first] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    scheduleSwitch();
+
+    $invoice = app(IssueInvoice::class)($first->fresh(), null, ['service_on' => '2027-02-01'])->fresh(['items', 'installments', 'case']);
+
+    expect(InvoiceFigures::forInvoice($invoice))->gross->toBe(55_000)->vat->toBe(8_782);
+});
+
+it('calculates the invoice form at the status of the date of service', function (string $serviceOn, string $mode, array $vat) {
+    scheduleSwitch();
+
+    $response = $this->postJson('/angebote/berechnen', ['service_on' => $serviceOn, 'items' => [
+        ['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 100_000],
+        ['title' => 'Buch', 'quantity' => 1, 'unit_price' => 10_000, 'tax_category' => 'reduced'],
+    ]])->assertOk();
+
+    expect($response->json('vatSettings.mode'))->toBe($mode)
+        ->and(array_column($response->json('figures.vatLines'), 'vat'))->toBe($mode === 'standard' ? $vat : []);
+})->with('service dates around the switch');

@@ -11,6 +11,7 @@ import { Checkbox } from '@/ui/checkbox'
 import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { Label } from '@/ui/label'
 import { Field } from '@/ui/field'
+import { shortDate } from '@/admin/lib/dates'
 
 const props = defineProps<{ settings: App.Settings.Data.StudioSettingsData; untaxed?: { id: string; number: string }[] }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -74,6 +75,7 @@ defineExpose({ form, submit })
           </div>
         </RadioGroup>
       </div>
+      <p v-if="settings.taxedFrom" class="text-body">{{ $t('settings.taxedFrom', { date: shortDate(settings.taxedFrom, 'UTC') }) }}</p>
       <div v-if="form.vat_mode === 'standard'" class="mb-6 flex flex-wrap gap-4">
         <Field
           id="v-satz"

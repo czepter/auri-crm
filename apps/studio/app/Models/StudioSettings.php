@@ -7,6 +7,8 @@ use App\Concerns\HasPublicId;
 use App\Enums\ContractMode;
 use App\Notifications\Enums\TelegramEvent;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
@@ -249,6 +251,23 @@ class StudioSettings extends Model
             $replies => 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren. Dem kannst du jederzeit widersprechen, mit einer Antwort auf eine unserer Mails oder über den Abmeldelink darin. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
             default => 'Wir nutzen deine E-Mail-Adresse, um dir gelegentlich zu Jahrestagen zu gratulieren. Dem kannst du jederzeit über den Abmeldelink in unseren Mails widersprechen. Dafür fallen keine Kosten außer den Übermittlungskosten nach den Basistarifen an.',
         };
+    }
+
+    /**
+     * ADR-0006: the tax status on a date of service. A switch may be dated ahead,
+     * and § 19 stays in force until that day.
+     */
+    public function taxedOn(CarbonInterface $date): bool
+    {
+        return $this->taxed_since === null
+            ? ($this->attributes['vat_mode'] ?? null) !== 'small_business'
+            : $date->toDateString() >= $this->taxed_since->toDateString();
+    }
+
+    /** The status of today; the stored column already says `standard` for a scheduled switch. */
+    protected function vatMode(): Attribute
+    {
+        return Attribute::get(fn (?string $stored) => $this->taxed_since !== null && ! $this->taxedOn(now()) ? 'small_business' : $stored);
     }
 
     /**

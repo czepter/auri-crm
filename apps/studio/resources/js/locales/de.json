@@ -2189,6 +2189,7 @@
     "vatLimitExceeded": "Umsatzgrenze 100.000 EUR überschritten",
     "vatValidFrom": "Gültig ab",
     "untaxedSinceSwitch": "§ 19-Rechnungen ab Wechsel",
+    "taxedFrom": "Regelbesteuerung ab {date}",
     "vatNoteLabel": "Rechnungshinweis",
     "vatNoteFieldLabel": "Hinweistext",
     "vatPreviewLabel": "Vorschau · Rechnungshinweis",

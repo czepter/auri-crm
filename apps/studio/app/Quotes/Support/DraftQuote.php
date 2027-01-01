@@ -9,6 +9,7 @@ use App\Quotes\Models\QuoteItem;
 use App\Quotes\Models\QuotePaymentStage;
 use App\Tax\Enums\TaxCategory;
 use App\Tax\Support\TaxRates;
+use Carbon\CarbonImmutable;
 use Illuminate\Validation\Rule;
 
 /** The editor's unsaved state as a quote, for the preview sheet and the figures beside it. */
@@ -21,6 +22,7 @@ final class DraftQuote
             ...($paperRates ? ['paper_rate' => ['nullable', 'integer', 'min:0', 'max:10000'], 'paper_gross' => ['nullable', 'integer', 'min:0']] : []),
             'pricing_mode' => ['nullable', Rule::enum(PricingMode::class)],
             'valid_until' => ['nullable', 'date'],
+            'service_on' => ['nullable', 'date'],
             'recipient_street' => ['nullable', 'string', 'max:255'],
             'recipient_postcode' => ['nullable', 'string', 'max:32'],
             'recipient_city' => ['nullable', 'string', 'max:255'],
@@ -96,7 +98,7 @@ final class DraftQuote
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => $item['discount_value'] ?? null,
                 'tax_category' => $item['tax_category'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? $validated['paper_rate'] ?? TaxRates::column(TaxCategory::tryFrom($item['tax_category'] ?? ''), now()),
+                'vat_rate' => $item['vat_rate'] ?? $validated['paper_rate'] ?? TaxRates::column(TaxCategory::tryFrom($item['tax_category'] ?? ''), CarbonImmutable::parse($validated['service_on'] ?? now())),
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,
                 'outcome' => $item['outcome'] ?? null,

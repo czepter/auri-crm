@@ -2,12 +2,15 @@
 
 namespace App\Quotes\Http\Controllers;
 
+use App\Models\StudioSettings;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Models\Quote;
 use App\Quotes\Support\DraftQuote;
 use App\Quotes\Support\QuoteFigures;
 use App\Quotes\Support\VatLines;
+use App\Tax\Data\TaxContext;
 use App\Tax\Support\TaxCalculator;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -20,11 +23,18 @@ class QuoteCalculationController
 
         // An imported document keeps the rate printed on it, whatever the studio charges today.
         $rate = $validated['paper_rate'] ?? null;
-        $vat = fn (int $net, $items) => $rate === null
-            ? Quote::computeVat($net, $items, $quote->vatTime())
-            : ['vat_mode' => 'standard', 'vat_rate' => (int) $rate, 'vat_note' => null, 'vat_amount' => array_sum(array_column(VatLines::fromItems($items, (int) $rate, $net), 'vat'))];
+        // An invoice takes status and rate from its date of service.
+        $context = isset($validated['service_on']) ? TaxContext::for(now(), CarbonImmutable::parse($validated['service_on'])) : null;
+        if ($context?->taxed) {
+            $rate ??= $context->standard;
+        }
+        $vat = fn (int $net, $items) => match (true) {
+            $context !== null && ! $context->taxed => ['vat_mode' => 'small_business', 'vat_rate' => 0, 'vat_note' => StudioSettings::current()->vat_note, 'vat_amount' => 0],
+            $rate === null => Quote::computeVat($net, $items, $quote->vatTime()),
+            default => ['vat_mode' => 'standard', 'vat_rate' => (int) $rate, 'vat_note' => null, 'vat_amount' => array_sum(array_column(VatLines::fromItems($items, (int) $rate, $net), 'vat'))],
+        };
 
-        if ($rate !== null) {
+        if ($rate !== null || $context !== null) {
             $quote->fill($vat($quote->net, $quote->items));
         }
 
@@ -40,8 +50,11 @@ class QuoteCalculationController
         }
         $figures->groups = $groups;
 
+        $current = $vat($quote->net, $quote->items);
+
         return response()->json([
             'quote' => $data,
+            'vatSettings' => ['mode' => $current['vat_mode'], 'rate' => $current['vat_rate'], 'note' => $current['vat_note']],
             'figures' => $figures,
             'grossVat' => isset($validated['paper_gross'], $rate) ? (new TaxCalculator)->vatFromGross((int) $validated['paper_gross'], (int) $rate) : null,
         ]);
