@@ -423,7 +423,8 @@ class InvoiceMergeData implements MergeDataProvider
         // was_final is what was issued; null on a preview and on invoices older than the column.
         $final = $invoice->installments->first(fn (PaymentInstallment $row) => $invoice->was_final ?? $row->isFinal());
         $assigned = $final?->assignedQuote();
-        $quote = ($assigned ?? ($final?->hasUnclearQuote() ? null : $final?->acceptedQuote()))?->asSeenByClient();
+        $source = $assigned ?? ($final?->hasUnclearQuote() ? null : $final?->acceptedQuote());
+        $quote = $source?->asSeenByClient();
 
         if ($quote === null) {
             return ['lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => '', 'deviation' => ''];
@@ -450,7 +451,7 @@ class InvoiceMergeData implements MergeDataProvider
         }
 
         $switched = InvoiceFigures::taxedAfterSwitch($quote, $invoice);
-        $repriced = $switched === null ? null : InvoiceFigures::repriced($quote, $invoice);
+        $repriced = $switched === null ? null : QuoteLines::repriced($source, $invoice);
         $vat = match (true) {
             $repriced !== null => array_sum(array_column($repriced, 'vat')),
             $quote->vat_mode === 'standard' => (int) $quote->vat_amount,
@@ -461,7 +462,7 @@ class InvoiceMergeData implements MergeDataProvider
         $deviation = $this->deviation($invoice, $final, $deposits);
 
         return [
-            'lines' => $quote->hasSlider() ? $this->sliderLine($quote) : $this->quoteLines($quote, $switched),
+            'lines' => $quote->hasSlider() ? $this->sliderLine($quote, $switched) : $this->quoteLines($quote, $switched),
             'deposits' => $this->deposits($deposits),
             'deviation' => $deviation === 0 ? '' : ($deviation > 0 ? '+' : '−').DocumentMergeData::money(abs($deviation)),
             'totalNet' => DocumentMergeData::money($net),
@@ -516,10 +517,10 @@ class InvoiceMergeData implements MergeDataProvider
      *
      * @return list<array<string, string>>
      */
-    private function sliderLine(Quote $quote): array
+    private function sliderLine(Quote $quote, ?TaxContext $switched): array
     {
         $hours = (int) ($quote->hours ?? $quote->min_hours ?? 0);
-        $lines = $this->quoteLines($quote);
+        $lines = $this->quoteLines($quote, $switched);
         $position = $quote->items->take((int) $quote->time_sort_order)->filter(fn (QuoteItem $item) => $item->isCharged())->count();
 
         array_splice($lines, $position, 0, [[
@@ -529,7 +530,7 @@ class InvoiceMergeData implements MergeDataProvider
             'unitPrice' => DocumentMergeData::money((int) $quote->hourly_rate),
             'discount' => '',
             'total' => DocumentMergeData::money($hours * (int) $quote->hourly_rate),
-            'vatRate' => TaxRates::percent((int) $quote->vat_rate).' %',
+            'vatRate' => TaxRates::percent($switched?->standard ?? (int) $quote->vat_rate).' %',
         ]]);
 
         return $lines;

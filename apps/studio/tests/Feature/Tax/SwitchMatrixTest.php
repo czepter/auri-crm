@@ -1,0 +1,182 @@
+<?php
+
+use App\Enums\StaffRole;
+use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\UpdatePaymentPlan;
+use App\Payments\Models\Invoice;
+use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\InvoiceMergeData;
+use App\Quotes\Actions\AcceptQuote;
+use App\Quotes\Actions\MarkQuoteSent;
+use App\Quotes\Actions\UpdateQuote;
+use App\Quotes\Models\Quote;
+use App\Settings\Actions\UpdateStudioSetting;
+use App\Tax\Support\TaxCalculator;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Storage;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    Storage::fake('documents');
+    Bus::fake();
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    app(UpdateStudioSetting::class)('zero_rate_note', 'Steuerfrei nach Vorgabe.', null);
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+    app(UpdateStudioSetting::class)('vat_note', 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.', null);
+});
+
+function matrixCents(string $money): int
+{
+    return (int) preg_replace('/[^\d-]/u', '', str_replace('−', '-', $money));
+}
+
+/** @param  iterable<array{rate: int, net: int, vat: int}>  $lines @return array<int, array{0: int, 1: int}> rate => [gross, vat] */
+function matrixByRate(iterable $lines): array
+{
+    $sums = [];
+
+    foreach ($lines as $line) {
+        $sums[$line['rate']] ??= [0, 0];
+        $sums[$line['rate']][0] += $line['net'] + $line['vat'];
+        $sums[$line['rate']][1] += $line['vat'];
+    }
+
+    krsort($sums);
+
+    return array_filter($sums, fn (array $sum) => $sum !== [0, 0]);
+}
+
+/** @param  array<int, int>  $gross  rate => gross */
+function matrixExpected(array $gross): array
+{
+    krsort($gross);
+    $sums = [];
+
+    foreach ($gross as $rate => $cents) {
+        $sums[$rate] = [$cents, (new TaxCalculator)->vatFromGross($cents, $rate)];
+    }
+
+    return $sums;
+}
+
+dataset('switched quotes', function () {
+    foreach ([['standard'], ['reduced'], ['standard', 'reduced'], ['standard', 'reduced', 'zero']] as $categories) {
+        foreach ([false, true] as $discount) {
+            foreach ([false, true] as $time) {
+                foreach (['after', 'deposit', 'free', 'free before'] as $billing) {
+                    // A free invoice over the only position leaves no rate to issue.
+                    if (str_starts_with($billing, 'free') && count($categories) === 1 && ! $time) {
+                        continue;
+                    }
+
+                    yield implode('+', $categories).($discount ? ' discount' : '').($time ? ' time' : '').' '.$billing => [$categories, $discount, $time, $billing];
+                }
+            }
+        }
+    }
+});
+
+it('taxes every invoice of a § 19 quote after the switch by category', function (array $categories, bool $discount, bool $time, string $billing) {
+    $prices = ['standard' => 60_000, 'reduced' => 30_000, 'zero' => 10_000];
+    $rates = ['standard' => 1900, 'reduced' => 700, 'zero' => 0];
+    $project = bookedContactProject();
+    $quote = Quote::factory()->create(['case_id' => $project->id]);
+
+    app(UpdateQuote::class)($quote, [
+        ...($time ? ['pricing_mode' => 'choice', 'hourly_rate' => 20_000, 'min_hours' => 4, 'max_hours' => 10, 'hours' => 4, 'time_title' => 'Begleitung'] : []),
+        ...($discount ? ['discount_type' => 'percentage', 'discount_value' => 1000] : []),
+        'items' => array_map(fn (string $category) => ['title' => $category, 'quantity' => 1, 'unit_price' => $prices[$category], 'tax_category' => $category], $categories),
+    ]);
+    app(MarkQuoteSent::class)($quote->fresh(), 'email');
+    app(AcceptQuote::class)($quote->fresh(), $project->primaryContact(), '127.0.0.1', hours: $time ? 4 : null);
+
+    $share = fn (int $cents) => $discount ? intdiv($cents * 9, 10) : $cents;
+    $whole = [];
+    foreach ($categories as $category) {
+        $whole[$rates[$category]] = $share($prices[$category]);
+    }
+    if ($time) {
+        $whole[1900] = ($whole[1900] ?? 0) + $share(80_000);
+    }
+    $total = array_sum($whole);
+    expect($quote->fresh()->gross())->toBe($total);
+
+    $admin = staffMember(StaffRole::Admin);
+    $switch = fn () => $this->actingAs($admin, 'staff')
+        ->patch('/einstellungen/ust', ['vat_mode' => 'standard', 'vat_rate' => 1900, 'vat_valid_from' => '2026-01-01'])
+        ->assertSessionHasNoErrors();
+    $remaining = $whole;
+
+    if (str_starts_with($billing, 'free')) {
+        if ($billing === 'free') {
+            $switch();
+        }
+        $line = $this->actingAs($admin, 'staff')->get('/rechnungen/neu')->viewData('page')['props']['quoteLines'][$project->public_id][0];
+        $this->post('/rechnungen', [
+            'case_id' => $project->public_id,
+            'contact_id' => $project->primaryContact()->public_id,
+            'due_on' => '2026-12-01',
+            'items' => [[
+                'title' => $line['title'], 'quantity' => $line['quantity'], 'unit_price' => $line['unitPrice'],
+                'discount_type' => $line['discountType'], 'discount_value' => $line['discountValue'],
+                'tax_category' => $line['taxCategory'], 'quote_item_id' => $line['id'], 'time_quote_id' => $line['timeQuoteId'],
+            ]],
+        ])->assertSessionHasNoErrors()->assertRedirect();
+        $remaining[$rates[$line['taxCategory']]] -= $share($line['timeQuoteId'] === null ? $prices[$line['taxCategory']] : 80_000);
+        $remaining = array_filter($remaining);
+    }
+
+    $open = array_sum($remaining);
+    $first = intdiv($open * 3, 10);
+    $amounts = [$first, $first, $open - 2 * $first];
+    $plan = app(CreatePaymentPlan::class)($project, $open, ['2026-09-01', '2026-10-01', '2026-11-01']);
+    $plan = app(UpdatePaymentPlan::class)($plan->fresh(), $open, $plan->installments()->get()->values()->map(fn ($row, int $index) => [
+        'public_id' => $row->public_id, 'amount' => $amounts[$index], 'due_on' => $row->due_on->toDateString(),
+    ])->all());
+
+    $invoices = [];
+    foreach ($plan->installments()->orderBy('sort_order')->get() as $index => $rate) {
+        if ($billing === 'deposit' && $index === 0) {
+            $invoices[] = app(IssueInvoice::class)($rate);
+
+            continue;
+        }
+
+        if ($index === ['after' => 0, 'deposit' => 1, 'free before' => 0, 'free' => -1][$billing]) {
+            $switch();
+        }
+
+        $preview = $this->actingAs($admin, 'staff')->postJson('/rechnungen/vorschau', [
+            'case_id' => $project->public_id, 'format' => 'figures', 'items' => [['installment_id' => $rate->public_id]],
+        ])->assertOk()->json('figures');
+        $invoice = app(IssueInvoice::class)($rate->fresh());
+        $figures = InvoiceFigures::forInvoice($invoice->fresh(['items.installment', 'installments.plan.case', 'case']));
+
+        expect($preview['vatLines'])->toEqual($figures->rates)
+            ->and($figures->net + $figures->vat - $figures->offset)->toBe($amounts[$index])
+            ->and($figures->gross)->toBe($amounts[$index]);
+        $invoices[] = $invoice;
+    }
+
+    $invoices = collect($invoices)->map(fn (Invoice $invoice) => $invoice->fresh(['items.installment', 'installments.plan.case', 'case', 'contact', 'creditNotes']));
+    $billed = $billing === 'deposit' ? $invoices->slice(1) : $invoices;
+
+    // A § 19 deposit carries no VAT, so the documents after it state the whole.
+    expect(matrixByRate($billed->flatMap(fn (Invoice $invoice) => InvoiceFigures::forInvoice($invoice)->rates)))->toBe(matrixExpected($remaining));
+
+    $final = app(InvoiceMergeData::class)->forInvoice($invoices->last())['invoice'];
+    $block = array_column($final['vatLines'], 'rate');
+    $lineRates = array_values(array_unique(array_filter(array_column($final['lines'], 'vatRate'))));
+    sort($block);
+    sort($lineRates);
+
+    expect($lineRates)->toBe($block)
+        ->and(matrixCents($final['totalGross']))->toBe($open)
+        ->and(matrixCents($final['totalVat']))->toBe(array_sum(array_column(matrixExpected($remaining), 1)))
+        ->and(matrixCents($final['totalNet']) + matrixCents($final['totalVat']))->toBe($open);
+})->with('switched quotes');

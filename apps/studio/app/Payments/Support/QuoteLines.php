@@ -11,6 +11,8 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\DiscountCalculator;
+use App\Tax\Data\TaxContext;
+use App\Tax\Data\TaxLine;
 use App\Tax\Enums\TaxCategory;
 use App\Tax\Support\TaxCalculator;
 use App\Tax\Support\TaxRates;
@@ -375,10 +377,12 @@ final class QuoteLines
             return ['lines' => [], 'vatLines' => [], 'net' => 0, 'vat' => 0, 'gross' => 0];
         }
 
+        $switched = InvoiceFigures::taxedAfterSwitch($quote, $invoice);
         $standard = $quote->vat_mode === 'standard';
         $included = (bool) $quote->prices_include_vat;
-        $vatLines = $standard
-            ? $remaining
+        $vatLines = match (true) {
+            $switched !== null => self::repriced($quote, $invoice, $remaining),
+            $standard => $remaining
                 ->groupBy('rate')
                 ->map(fn (Collection $group, int|string $rate) => $included
                     ? (new TaxCalculator)->splitGross((int) $group->sum('share'), (int) $rate)
@@ -389,10 +393,10 @@ final class QuoteLines
                     ])
                 ->sortByDesc('net')
                 ->values()
-                ->all()
-            : [];
+                ->all(),
+            default => [],
+        };
 
-        $switched = InvoiceFigures::taxedAfterSwitch($quote, $invoice);
         $lines = $remaining->map(function (array $entry) use ($quote, $switched): array {
             $line = self::line($quote, $entry['item'], $entry['hours'], $entry['share']);
             $discount = ($line['discountValue'] ?? 0) > 0 ? '−'.DocumentMergeData::money((int) $line['discountValue']) : '';
@@ -409,8 +413,9 @@ final class QuoteLines
             ];
         })->all();
 
-        $vat = $standard ? array_sum(array_column($vatLines, 'vat')) : 0;
-        $net = (int) $remaining->sum('share') - ($included ? $vat : 0);
+        $vat = array_sum(array_column($vatLines, 'vat'));
+        // A § 19 price is the end price, so the VAT after the switch sits inside it.
+        $net = (int) $remaining->sum('share') - ($included || $switched !== null ? $vat : 0);
 
         return [
             'lines' => $lines,
@@ -419,6 +424,27 @@ final class QuoteLines
             'vat' => $vat,
             'gross' => $net + $vat,
         ];
+    }
+
+    /**
+     * R3: a § 19 quote billed after the switch keeps its price, discounts and
+     * hours included; the VAT is in it.
+     *
+     * @param  ?Collection<int, array{item: ?QuoteItem, rate: int, share: int, hours: int}>  $entries  what is still unbilled, else the whole quote
+     * @return list<array{category: string, rate: int, net: int, vat: int}>
+     */
+    public static function repriced(Quote $quote, ?Invoice $invoice, ?Collection $entries = null): array
+    {
+        $gross = ($entries ?? self::offeredEntries($quote))
+            ->groupBy(fn (array $entry) => ($entry['item']?->taxCategory() ?? TaxCategory::Standard)->value)
+            ->map(fn (Collection $group) => (int) $group->sum('share'))
+            ->sortDesc()
+            ->all() ?: [TaxCategory::Standard->value => $quote->gross()];
+
+        return array_map(
+            fn (TaxLine $line) => $line->toArray(),
+            (new TaxCalculator)->reprice($gross, TaxContext::for($invoice?->issued_at ?? now(), $invoice?->service_on)),
+        );
     }
 
     /**
