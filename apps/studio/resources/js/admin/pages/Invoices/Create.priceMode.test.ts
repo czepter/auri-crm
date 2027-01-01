@@ -96,6 +96,25 @@ describe('Preismodus der Rechnung', () => {
     expect(mode()).toBeUndefined()
   })
 
+  it('returns to the studio once the typed price is cleared', async () => {
+    const { root, mode } = mount({ ...freeRow, payload: { ...freeRow.payload, prices_include_vat: false, items: [{ title: 'net', quantity: 1, unit_price: 100_000, quote_item_id: 'net' }, ...freeRow.payload.items] } })
+    const click = async (text: string) => {
+      ;[...root.querySelectorAll('button')].find((node) => node.textContent?.includes(text))!.click()
+      await nextTick()
+    }
+
+    await click('net')
+    await click(de.common.remove)
+
+    await click('frei')
+    const price = [...root.querySelectorAll('input')].find((input) => input.value.startsWith('50'))!
+    price.value = ''
+    price.dispatchEvent(new Event('input'))
+    await nextTick()
+
+    expect(mode()).toBe(true)
+  })
+
   it('shows why the server refused the price mode', () => {
     sent.errors = { prices_include_vat: 'Netto und Brutto gemischt' }
 

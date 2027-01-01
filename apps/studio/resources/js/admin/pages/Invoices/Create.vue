@@ -256,7 +256,7 @@ const hasTyped = computed(() => isAmount(draft.value.discount) || draft.value.ro
   !row.installmentId && !row.quoteItemId && !row.timeQuoteId && (String(row.unitPrice) !== '' || isAmount(row.discount))))
 const priceModeConflict = computed(() => hasTyped.value && wantedMode.value !== draft.value.pricesIncludeVat)
 
-watch([wantedMode, () => draft.value.rows.length], ([included]) => {
+watch([wantedMode, () => draft.value.rows.length, hasTyped], ([included]) => {
   if (hasTyped.value || draft.value.pricesIncludeVat === included) return
 
   draft.value.pricesIncludeVat = included
