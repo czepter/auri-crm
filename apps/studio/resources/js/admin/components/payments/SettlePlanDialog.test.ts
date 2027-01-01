@@ -103,6 +103,7 @@ function installment(overrides: Partial<TestInstallment> = {}): TestInstallment 
     covered: false,
     undoable: false,
     settleCreditable: 0,
+    serviceDate: null,
     ...overrides,
   }
 }
