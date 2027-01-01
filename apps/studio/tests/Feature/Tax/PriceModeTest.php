@@ -2,6 +2,7 @@
 
 use App\Catalog\Models\CatalogItem;
 use App\Catalog\Models\Package;
+use App\Documents\Support\DocumentMergeData;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
@@ -111,6 +112,15 @@ it('keeps the end price of a § 19 draft after the switch and shows the VAT in i
     StudioSettings::forgetCurrent();
 
     expect($quote->fresh()->gross())->toBe(100_000);
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get("/angebote/{$quote->public_id}/vorschau")
+        ->assertOk()
+        ->assertSee(DocumentMergeData::money(15_966), false)
+        ->assertDontSee(DocumentMergeData::money(119_000), false);
+    $this->post("/angebote/{$quote->public_id}/vorschau", ['items' => [['title' => 'P', 'quantity' => 1, 'unit_price' => 100_000]], 'prices_include_vat' => true])
+        ->assertOk()
+        ->assertSee(DocumentMergeData::money(15_966), false)
+        ->assertDontSee(DocumentMergeData::money(119_000), false);
     $sent = app(MarkQuoteSent::class)($quote->fresh(), 'email')->fresh();
     expect($sent)->net->toBe(84_034)->vat_amount->toBe(15_966);
 });

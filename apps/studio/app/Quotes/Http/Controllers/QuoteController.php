@@ -702,7 +702,7 @@ class QuoteController extends Controller
         abort_if($quote->isImported(), 404);
 
         $preview = DraftQuote::from($request->validate(DraftQuote::rules()), $quote);
-        $preview->fill(Quote::computeVat($preview->net, $preview->items));
+        $preview->fillLiveVat();
 
         return response($render->html($preview), 200, ['Content-Type' => 'text/html']);
     }

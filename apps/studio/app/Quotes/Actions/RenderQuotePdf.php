@@ -57,8 +57,7 @@ class RenderQuotePdf
         $quote = $quote->asSeenByClient();
 
         if ($quote->vat_mode === null) {
-            $quote = clone $quote;
-            $quote->forceFill(Quote::computeVat($quote->net, $quote->items, $quote->vatTime()));
+            $quote = (clone $quote)->fillLiveVat();
         }
 
         if ($quote->recipient_street === null && $quote->recipient_postcode === null && $quote->recipient_city === null) {

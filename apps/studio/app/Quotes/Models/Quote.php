@@ -261,6 +261,16 @@ class Quote extends Model
         };
     }
 
+    /** A draft's VAT at today's status; `net` leaves it out whatever unit the prices are in. */
+    public function fillLiveVat(): static
+    {
+        $included = (bool) $this->prices_include_vat;
+        $price = $included ? $this->unfrozenPrice() : (int) $this->net;
+        $vat = self::computeVat($price, $this->items, $this->vatTime(), $included);
+
+        return $this->forceFill([...$vat, 'net' => $price - ($included ? $vat['vat_amount'] : 0)]);
+    }
+
     private function unfrozenPrice(): int
     {
         return $this->hasSlider()
