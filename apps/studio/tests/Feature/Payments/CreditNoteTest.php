@@ -37,6 +37,7 @@ use Tests\Support\FakeStripeHttpClient;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
+    $this->travelTo('2026-10-15 12:00:00');
     app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
 });
 

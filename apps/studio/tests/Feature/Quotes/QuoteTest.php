@@ -470,6 +470,8 @@ describe('Q-06: a sent quote is immutable at the model level', function () {
 // --- Q-06: revising a sent quote --------------------------------------------
 
 describe('Q-06: revising a sent quote', function () {
+    beforeEach(fn () => $this->travelTo('2026-10-15 12:00:00'));
+
     it('creates a new row carrying the predecessor\'s id, copying its items, discount and validity', function () {
         $project = ClientCase::factory()->create();
         $predecessor = Quote::factory()->for($project, 'case')->create([
