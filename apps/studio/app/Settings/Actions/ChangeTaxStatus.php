@@ -32,6 +32,8 @@ class ChangeTaxStatus
             }
 
             ($this->update)('vat_mode', $mode, $actor);
+            // A § 19 price is the end price, and stays one after a later switch.
+            ($this->update)('prices_include_vat', true, $actor);
 
             return;
         }

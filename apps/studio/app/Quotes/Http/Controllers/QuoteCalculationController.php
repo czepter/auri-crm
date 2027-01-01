@@ -28,18 +28,21 @@ class QuoteCalculationController
         if ($context?->taxed) {
             $rate ??= $context->standard;
         }
-        $vat = fn (int $net, $items) => match (true) {
+        $included = (bool) $quote->prices_include_vat;
+        $vat = fn (int $price, $items) => match (true) {
             $context !== null && ! $context->taxed => ['vat_mode' => 'small_business', 'vat_rate' => 0, 'vat_note' => StudioSettings::current()->vat_note, 'vat_amount' => 0],
-            $rate === null => Quote::computeVat($net, $items, $quote->vatTime()),
-            default => ['vat_mode' => 'standard', 'vat_rate' => (int) $rate, 'vat_note' => null, 'vat_amount' => array_sum(array_column(VatLines::fromItems($items, (int) $rate, $net), 'vat'))],
+            $rate === null => Quote::computeVat($price, $items, $quote->vatTime(), $included),
+            default => ['vat_mode' => 'standard', 'vat_rate' => (int) $rate, 'vat_note' => null, 'vat_amount' => array_sum(array_column(VatLines::fromItems($items, (int) $rate, $price, 0, $included), 'vat'))],
         };
 
         if ($rate !== null || $context !== null) {
-            $quote->fill($vat($quote->net, $quote->items));
+            $price = $quote->priced();
+            $quote->fill($vat($price, $quote->items));
+            $quote->net = $included ? $price - $quote->vat_amount : $price;
         }
 
         $data = QuoteData::forPortal($quote);
-        $figures = QuoteFigures::of($quote, $vat($quote->net, $quote->items));
+        $figures = QuoteFigures::of($quote, $vat($quote->priced(), $quote->items));
 
         $groups = [];
         foreach ($quote->items->groupBy(fn ($item) => $item->getAttribute('group') ?? '')->except(['']) as $group => $items) {
@@ -50,7 +53,7 @@ class QuoteCalculationController
         }
         $figures->groups = $groups;
 
-        $current = $vat($quote->net, $quote->items);
+        $current = $vat($quote->priced(), $quote->items);
 
         return response()->json([
             'quote' => $data,

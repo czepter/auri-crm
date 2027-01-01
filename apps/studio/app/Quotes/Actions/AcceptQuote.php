@@ -227,13 +227,18 @@ class AcceptQuote
             $item->selected = $chosen->contains('id', $item->id);
         });
 
-        $lines = Quote::taxLinesFor((string) $quote->vat_mode, (int) $quote->vat_rate, $net, $quote->items, $quote->vatTime($hours));
+        $included = (bool) $quote->prices_include_vat;
+        $price = $net;
+        $lines = Quote::taxLinesFor((string) $quote->vat_mode, (int) $quote->vat_rate, $price, $quote->items, $quote->vatTime($hours), $included);
+        if ($included && $quote->vat_mode === 'standard') {
+            $net = $price - array_sum(array_column($lines, 'vat'));
+        }
 
         return [
             'quote' => [
                 'hours' => $hours,
                 'total' => $total,
-                'discount_amount' => $total - $net,
+                'discount_amount' => $total - $price,
                 'net' => $net,
                 // At the rate frozen at send, never today's setting.
                 'vat_amount' => array_sum(array_column($lines, 'vat')),

@@ -482,6 +482,8 @@ class IssueInvoice
             $invoice = Invoice::create([
                 ...$attributes,
                 ...$extra,
+                // Lines copied from a quote keep the unit they were written in.
+                'prices_include_vat' => $quote?->prices_include_vat ?? $settings->prices_include_vat,
                 'vat_mode' => $vatMode,
                 'vat_rate' => $vatRate,
                 'vat_note' => $vatNote,

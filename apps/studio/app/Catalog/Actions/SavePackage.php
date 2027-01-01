@@ -5,6 +5,7 @@ namespace App\Catalog\Actions;
 use App\Catalog\Enums\PortalPriceMode;
 use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
+use App\Models\StudioSettings;
 use App\Tax\Enums\TaxCategory;
 use Illuminate\Validation\Rule;
 
@@ -36,6 +37,7 @@ class SavePackage
             'gallery_preset_id' => ['nullable', 'string', Rule::exists('gallery_presets', 'public_id')],
             'album_limit' => ['nullable', 'integer', 'min:1', 'max:9999'],
             'album_extra_price_cents' => ['nullable', 'integer', 'min:0', 'max:10000000'],
+            'prices_include_vat' => ['sometimes', 'boolean', StudioSettings::priceModeRule()],
             'items' => ['array'],
             'items.*.title' => ['required', 'string', 'max:255'],
             'items.*.description' => ['nullable', 'string', 'max:2000'],

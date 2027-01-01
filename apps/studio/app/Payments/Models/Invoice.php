@@ -43,7 +43,7 @@ class Invoice extends Model
         'number', 'issued_at', 'intro', 'outro', 'contact_id', 'case_id', 'template_id', 'pdf_path',
         'sent_at', 'cancelled_at', 'cancellation_kind', 'cancellation_reason',
         'discount_type', 'discount_value', 'due_on', 'was_final', 'confirmed_deviation',
-        'vat_mode', 'vat_rate', 'vat_note', 'zero_rate_note', 'service_on', 'offset_amount',
+        'vat_mode', 'vat_rate', 'vat_note', 'prices_include_vat', 'zero_rate_note', 'service_on', 'offset_amount',
     ];
 
     protected function casts(): array
@@ -53,6 +53,7 @@ class Invoice extends Model
             'due_on' => 'immutable_date',
             'service_on' => 'immutable_date',
             'offset_amount' => 'integer',
+            'prices_include_vat' => 'boolean',
             'sent_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
             'imported_at' => 'immutable_datetime',

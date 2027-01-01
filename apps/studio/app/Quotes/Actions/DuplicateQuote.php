@@ -49,6 +49,7 @@ class DuplicateQuote
                 'time_title' => $source->time_title,
                 'time_description' => $source->time_description,
                 'time_sort_order' => $source->time_sort_order,
+                'prices_include_vat' => $source->prices_include_vat,
                 'recipient_contact_id' => $source->recipient_contact_id,
                 'recipient_street' => $source->recipient_street,
                 'recipient_postcode' => $source->recipient_postcode,

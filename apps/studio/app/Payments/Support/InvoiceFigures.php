@@ -2021,6 +2021,8 @@ final class InvoiceFigures
             default => $settings->effectiveVatRate(),
         };
         $vatNote = $smallBusiness ? ($frozen ? $invoice->vat_note : $settings->vat_note) : null;
+        // An imported line is net, whatever the studio types today.
+        $included = ! $standardVat && ($invoice?->exists ? (bool) $invoice->prices_include_vat : StudioSettings::current()->prices_include_vat);
 
         [$picked, $free] = $items->partition(fn (InvoiceItem $item) => $item->payment_installment_id !== null);
 
@@ -2032,7 +2034,7 @@ final class InvoiceFigures
             if ($net !== 0 || $picked->isEmpty()) {
                 $lines = $smallBusiness
                     ? [['rate' => 0, 'net' => $net, 'vat' => 0]]
-                    : VatLines::fromItems($quoteItems, $defaultRate, $net);
+                    : VatLines::fromItems($quoteItems, $defaultRate, $net, 0, $included);
             }
         }
 

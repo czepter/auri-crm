@@ -30,7 +30,7 @@ final class VatLines
      * @param  int  $time  the hours of an hourly quote, which no line carries
      * @return list<array{rate: int, net: int, vat: int}>
      */
-    public static function fromItems(iterable $items, int $defaultRate, int $net, int $time = 0): array
+    public static function fromItems(iterable $items, int $defaultRate, int $price, int $time = 0, bool $included = false): array
     {
         $bases = [];
 
@@ -53,12 +53,27 @@ final class VatLines
         // no lines yet. Still one row at the quote's rate, so a summary chain
         // does not lose its Umsatzsteuer line the moment the net is zero.
         if ($bases === []) {
-            return [self::line($defaultRate, $net)];
+            return [self::priced($defaultRate, $price, $included)];
         }
 
         arsort($bases);
 
-        return self::shareOut($bases, $net);
+        return self::shareOut($bases, $price, $included);
+    }
+
+    /**
+     * Each rate's amount in the unit the prices were typed in.
+     *
+     * @param  list<array{rate: int, net: int, vat: int}>  $lines
+     * @return array<int, int>
+     */
+    public static function bases(array $lines, bool $included): array
+    {
+        return array_column(
+            array_map(fn (array $line) => ['rate' => $line['rate'], 'amount' => $line['net'] + ($included ? $line['vat'] : 0)], $lines),
+            'amount',
+            'rate',
+        );
     }
 
     /**
@@ -124,23 +139,28 @@ final class VatLines
      * @param  array<int, int>  $bases  rate => discounted line total, largest first
      * @return list<array{rate: int, net: int, vat: int}>
      */
-    private static function shareOut(array $bases, int $net): array
+    private static function shareOut(array $bases, int $price, bool $included): array
     {
         $subtotal = array_sum($bases);
-        $out = [];
-        $spent = 0;
+        $shares = [];
 
         foreach ($bases as $rate => $base) {
-            $share = $subtotal === 0 ? 0 : intdiv($net * $base, $subtotal);
-            $out[] = self::line((int) $rate, $share);
-            $spent += $share;
+            $shares[$rate] = $subtotal === 0 ? 0 : intdiv($price * $base, $subtotal);
         }
 
-        if ($spent !== $net && $out !== []) {
-            $out[0] = self::line($out[0]['rate'], $out[0]['net'] + $net - $spent);
-        }
+        $shares[array_key_first($shares)] += $price - array_sum($shares);
 
-        return $out;
+        return array_map(
+            fn (int $rate, int $share) => self::priced($rate, $share, $included),
+            array_keys($shares),
+            $shares,
+        );
+    }
+
+    /** @return array{rate: int, net: int, vat: int} */
+    private static function priced(int $rate, int $amount, bool $included): array
+    {
+        return $included ? self::fromGross($amount, $rate) : self::line($rate, $amount);
     }
 
     /** @return array{rate: int, net: int, vat: int} */

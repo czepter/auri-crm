@@ -106,7 +106,8 @@ final class QuoteLines
             array_splice($entries, $position, 0, [['item' => null, 'rate' => $rate, 'base' => $quote->timeAmount()]]);
         }
 
-        $nets = collect(VatLines::fromItems($quote->items, $rate, (int) $quote->net, $quote->timeAmount()))->pluck('net', 'rate');
+        $included = (bool) $quote->prices_include_vat;
+        $nets = VatLines::bases(VatLines::fromItems($quote->items, $rate, $quote->priced(), $quote->timeAmount(), $included), $included);
         $shares = array_column($entries, 'base');
 
         foreach (collect($entries)->groupBy('rate', preserveKeys: true) as $key => $group) {
@@ -372,14 +373,17 @@ final class QuoteLines
         }
 
         $standard = $quote->vat_mode === 'standard';
+        $included = (bool) $quote->prices_include_vat;
         $vatLines = $standard
             ? $remaining
                 ->groupBy('rate')
-                ->map(fn (Collection $group, int|string $rate) => [
-                    'rate' => (int) $rate,
-                    'net' => (int) $group->sum('share'),
-                    'vat' => DiscountCalculator::resolve((int) $group->sum('share'), DiscountType::Percentage, (int) $rate),
-                ])
+                ->map(fn (Collection $group, int|string $rate) => $included
+                    ? VatLines::fromGross((int) $group->sum('share'), (int) $rate)
+                    : [
+                        'rate' => (int) $rate,
+                        'net' => (int) $group->sum('share'),
+                        'vat' => DiscountCalculator::resolve((int) $group->sum('share'), DiscountType::Percentage, (int) $rate),
+                    ])
                 ->sortByDesc('net')
                 ->values()
                 ->all()
@@ -401,8 +405,8 @@ final class QuoteLines
             ];
         })->all();
 
-        $net = (int) $remaining->sum('share');
         $vat = $standard ? array_sum(array_column($vatLines, 'vat')) : 0;
+        $net = (int) $remaining->sum('share') - ($included ? $vat : 0);
 
         return [
             'lines' => $lines,
@@ -687,8 +691,9 @@ final class QuoteLines
             return null;
         }
 
-        $vat = array_sum(array_column(VatLines::fromItems($quote->items, (int) $quote->vat_rate, (int) $quote->net, $quote->timeAmount()), 'vat'));
-        $gap = ['quote' => $quote->gross(), 'invoice' => (int) $quote->net + $vat];
+        $included = (bool) $quote->prices_include_vat;
+        $vat = array_sum(array_column(VatLines::fromItems($quote->items, (int) $quote->vat_rate, $quote->priced(), $quote->timeAmount(), $included), 'vat'));
+        $gap = ['quote' => $quote->gross(), 'invoice' => $quote->priced() + ($included ? 0 : $vat)];
 
         return $gap['quote'] === $gap['invoice'] ? null : $gap;
     }

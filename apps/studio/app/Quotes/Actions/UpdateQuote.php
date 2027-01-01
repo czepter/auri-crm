@@ -48,6 +48,7 @@ class UpdateQuote
             // #412: Basispunkte, leer = der Satz des Angebots. 0 waere ein
             // eigener Satz von null Prozent und ist etwas anderes.
             'items.*.vat_rate' => ['prohibited'],
+            'prices_include_vat' => ['sometimes', 'boolean'],
             'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)],
             // Q-08/Q-09/Q-11: der Reglerteil, optional, damit ein Entwurf ohne Stundensatz speichert.
             'hourly_rate' => ['nullable', 'integer', 'min:1'],
@@ -82,6 +83,10 @@ class UpdateQuote
     public function __invoke(Quote $quote, array $validated): void
     {
         abort_if($quote->isImported(), 404);
+
+        if (isset($validated['prices_include_vat']) && (bool) $validated['prices_include_vat'] !== (bool) $quote->prices_include_vat) {
+            throw ValidationException::withMessages(['prices_include_vat' => __('payments.priceModeChanged')]);
+        }
 
         $recipientFields = [];
 

@@ -117,6 +117,8 @@ return [
     'creditNoteItemAlreadyCredited' => 'Mindestens eine gewählte Position wurde bereits gutgeschrieben.',
     'smallBusinessNotAgain' => 'Zurück zu § 19 ist nicht möglich.',
     'taxSwitchDated' => 'Regelbesteuerung gilt ab :date.',
+    'smallBusinessPricesAreGross' => 'Unter § 19 sind Preise Endpreise.',
+    'priceModeChanged' => 'Preismodus geändert. Seite neu laden.',
     'taxSwitchTooFar' => 'Im Voraus nur zum :date.',
     'creditNoteMixedVatPartialPaidOutsideAuri' => 'Eine Gutschrift zu dieser teilbezahlten Rechnung mit gemischten Steuersätzen ist in Auri nicht möglich und muss außerhalb von Auri geklärt werden.',
     'creditNoteMixedVatPartialPaidImported' => 'Für diese teilbezahlte Rechnung mit gemischten Steuersätzen kann Auri keine eigene Gutschrift ausstellen. Bitte Gutschrift extern ausstellen und importieren.',

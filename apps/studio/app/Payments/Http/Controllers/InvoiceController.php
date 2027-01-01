@@ -501,6 +501,7 @@ class InvoiceController extends Controller
             'contact.postcode' => ['nullable', 'string', 'max:20'],
             'contact.city' => ['nullable', 'string', 'max:255'],
             'case_id' => ['nullable', 'string'],
+            'prices_include_vat' => ['sometimes', 'boolean', StudioSettings::priceModeRule()],
             'issued_on' => ['nullable', 'date', 'before_or_equal:today'],
             'service_on' => ['nullable', 'date'],
             'due_on' => ['nullable', 'date'],

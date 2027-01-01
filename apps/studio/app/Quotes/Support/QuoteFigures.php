@@ -41,18 +41,20 @@ final class QuoteFigures
         $hours = $quote->hasSlider() ? (int) ($hours ?? $quote->hours ?? $quote->min_hours) : 0;
         $timeAmount = $quote->timeAmount($hours);
         $subtotal = $timeAmount + $items->filter->isCharged()->sum(fn (QuoteItem $item) => $item->discountedLineTotal());
-        $net = $quote->isImported() ? (int) $quote->net : $subtotal - DiscountCalculator::resolve($subtotal, $quote->discount_type, $quote->discount_value);
+        $price = $quote->isImported() ? (int) $quote->net : $subtotal - DiscountCalculator::resolve($subtotal, $quote->discount_type, $quote->discount_value);
+        $included = (bool) $quote->prices_include_vat;
 
         $vatLines = match (true) {
             $vat['vat_mode'] !== 'standard' => [],
             $quote->isImported() => $quote->vatLines(),
-            default => VatLines::fromItems($items, (int) $vat['vat_rate'], $net, $quote->vatTime($hours)),
+            default => VatLines::fromItems($items, (int) $vat['vat_rate'], $price, $quote->vatTime($hours), $included),
         };
         $vatAmount = array_sum(array_column($vatLines, 'vat'));
+        $net = $included ? $price - $vatAmount : $price;
         $gross = $net + $vatAmount;
 
-        $hidden = $quote->discount_hidden && $net < $subtotal && $subtotal > 0;
-        $show = fn (int $amount): int => $hidden ? (int) round($amount * $net / $subtotal) : $amount;
+        $hidden = $quote->discount_hidden && $price < $subtotal && $subtotal > 0;
+        $show = fn (int $amount): int => $hidden ? (int) round($amount * $price / $subtotal) : $amount;
 
         $choice = clone $quote;
         $choice->setRelation('items', $items);
@@ -61,7 +63,7 @@ final class QuoteFigures
             lines: $items->map(fn (QuoteItem $item) => $item->discountedLineTotal())->all(),
             shown: $items->map(fn (QuoteItem $item) => $show($item->discountedLineTotal()))->all(),
             subtotal: $subtotal,
-            discountAmount: $subtotal - $net,
+            discountAmount: $subtotal - $price,
             net: $net,
             vatLines: $vatLines,
             vatAmount: $vatAmount,

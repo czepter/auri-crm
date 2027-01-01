@@ -63,7 +63,7 @@ class Quote extends Model
     /** Set by ExtendQuoteValidity alone: the one way a sent quote's valid_until may move forward. */
     public bool $extendingValidity = false;
 
-    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'tax_lines', 'vat_covers_time', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
+    protected $fillable = ['case_id', 'predecessor_id', 'is_addendum', 'status', 'pricing_mode', 'intro', 'outro', 'currency', 'valid_until', 'sent_at', 'sent_channel', 'number', 'total', 'discount_type', 'discount_value', 'discount_amount', 'discount_hidden', 'net', 'vat_mode', 'vat_rate', 'vat_note', 'vat_amount', 'tax_lines', 'vat_covers_time', 'prices_include_vat', 'payments_waived_at', 'accepted_at', 'accepted_ip', 'accepted_by_contact_id', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours', 'time_title', 'time_description', 'time_sort_order', 'recipient_contact_id', 'recipient_street', 'recipient_postcode', 'recipient_city', 'showcase_paths'];
 
     // The bearer credential QuoteShareController checks — never worth
     // serialising alongside the rest of the model, the same call
@@ -94,6 +94,7 @@ class Quote extends Model
             'showcase_paths' => 'array',
             'imported_at' => 'immutable_datetime',
             'tax_lines' => 'array',
+            'prices_include_vat' => 'boolean',
         ];
     }
 
@@ -121,6 +122,8 @@ class Quote extends Model
         // server toward an authenticated contact elsewhere; this one leaves
         // toward whoever holds the link, no session required.
         static::creating(function (self $quote) {
+            $quote->prices_include_vat ??= $quote->imported_at === null && StudioSettings::current()->prices_include_vat;
+
             if ($quote->imported_at === null) {
                 $quote->share_token ??= Str::random(40);
             }
@@ -232,12 +235,37 @@ class Quote extends Model
 
     public function gross(): int
     {
+        if ($this->prices_include_vat) {
+            return $this->priced();
+        }
+
         // A draft has no frozen VAT yet; the tenant's current setting stands in, as QuoteData does.
         $vat = $this->vat_mode !== null
             ? ['vat_mode' => $this->vat_mode, 'vat_amount' => $this->vat_amount]
             : self::computeVat($this->net, $this->items, $this->vatTime());
 
         return $this->net + ($vat['vat_mode'] === 'standard' ? ($vat['vat_amount'] ?? 0) : 0);
+    }
+
+    /**
+     * What the studio's prices add up to, in their own unit: `net`, or the end
+     * price where they include VAT.
+     */
+    public function priced(): int
+    {
+        return match (true) {
+            ! $this->prices_include_vat => (int) $this->net,
+            $this->vat_mode === null => $this->unfrozenPrice(),
+            $this->vat_mode === 'standard' => (int) $this->net + (int) $this->vat_amount,
+            default => (int) $this->net,
+        };
+    }
+
+    private function unfrozenPrice(): int
+    {
+        return $this->hasSlider()
+            ? QuoteRange::preselected($this)
+            : self::computeTotals($this->items, $this->discount_type, $this->discount_value)['net'];
     }
 
     public function timeAmount(?int $hours = null): int
@@ -299,12 +327,23 @@ class Quote extends Model
         // Q-15: a slider quote has no total before acceptance, but snapshotVat()
         // taxes net, so net follows the studio's preselection until AcceptQuote.
         if ($this->hasSlider()) {
-            $this->update(['net' => QuoteRange::preselected($this->load('items'))]);
+            $this->update(['net' => $this->netOf(QuoteRange::preselected($this->load('items')), $this->items)]);
 
             return;
         }
 
-        $this->update(self::computeTotals($this->items()->get(), $this->discount_type, $this->discount_value));
+        $items = $this->items()->get();
+        $totals = self::computeTotals($items, $this->discount_type, $this->discount_value);
+
+        $this->update([...$totals, 'net' => $this->netOf($totals['net'], $items)]);
+    }
+
+    /** @param  iterable<QuoteItem>  $items */
+    private function netOf(int $price, iterable $items): int
+    {
+        return $this->prices_include_vat
+            ? $price - self::computeVat($price, $items, $this->vatTime(), true)['vat_amount']
+            : $price;
     }
 
     /**
@@ -335,10 +374,10 @@ class Quote extends Model
         ];
     }
 
-    /** Derived from net + discount_amount so frozen legacy rows whose total predates item discounts still match their lines. */
+    /** Derived from the price and discount_amount so frozen legacy rows whose total predates item discounts still match their lines. */
     public function subtotal(): int
     {
-        return (int) $this->net + (int) $this->discount_amount;
+        return $this->priced() + (int) $this->discount_amount;
     }
 
     /**
@@ -358,7 +397,7 @@ class Quote extends Model
         }
 
         $rate = (int) $this->vat_rate;
-        $nets = collect(VatLines::fromItems($this->items, $rate, (int) $this->net))->pluck('net', 'rate');
+        $nets = VatLines::bases(VatLines::fromItems($this->items, $rate, $this->priced(), 0, (bool) $this->prices_include_vat), (bool) $this->prices_include_vat);
         $items = $this->items->map(fn (QuoteItem $item) => clone $item);
         // Eine Verrechnung bleibt, wie sie ist; der Rabatt verteilt sich nur auf die Zeilen darueber.
         $deductions = $items->filter(fn (QuoteItem $item) => $item->isCharged() && $item->discountedLineTotal() < 0)
@@ -377,7 +416,7 @@ class Quote extends Model
         }
 
         $client = clone $this;
-        $client->forceFill(['total' => $this->net, 'discount_type' => null, 'discount_value' => null, 'discount_amount' => 0]);
+        $client->forceFill(['total' => $this->priced(), 'discount_type' => null, 'discount_value' => null, 'discount_amount' => 0]);
         $client->setRelation('items', $items);
 
         return $client;
@@ -399,11 +438,14 @@ class Quote extends Model
     public function snapshotVat(): void
     {
         $items = $this->items()->get();
-        $vat = self::computeVat($this->net, $items, $this->vatTime());
+        $included = (bool) $this->prices_include_vat;
+        $price = $included ? $this->unfrozenPrice() : (int) $this->net;
+        $vat = self::computeVat($price, $items, $this->vatTime(), $included);
 
         $this->update([
             ...$vat,
-            'tax_lines' => self::taxLinesFor($vat['vat_mode'], $vat['vat_rate'], $this->net, $items, $this->vatTime()),
+            ...($included ? ['net' => $price - $vat['vat_amount']] : []),
+            'tax_lines' => self::taxLinesFor($vat['vat_mode'], $vat['vat_rate'], $price, $items, $this->vatTime(), $included),
             'vat_covers_time' => true,
         ]);
     }
@@ -414,12 +456,12 @@ class Quote extends Model
      * @param  iterable<QuoteItem>  $items
      * @return list<array{category: string, rate: int, net: int, vat: int}>
      */
-    public static function taxLinesFor(string $mode, int $rate, int $net, iterable $items, int $time = 0): array
+    public static function taxLinesFor(string $mode, int $rate, int $price, iterable $items, int $time = 0, bool $included = false): array
     {
         if ($mode !== 'small_business') {
             return array_map(
                 fn (array $line) => ['category' => TaxCategory::ofRate($line['rate'])->value, ...$line],
-                VatLines::fromItems($items, $rate, $net, $time),
+                VatLines::fromItems($items, $rate, $price, $time, $included),
             );
         }
 
@@ -433,7 +475,7 @@ class Quote extends Model
         $weights = array_filter($weights) ?: [TaxCategory::Standard->value => 1];
         arsort($weights);
 
-        return collect(DiscountCalculator::spread($weights, $net))
+        return collect(DiscountCalculator::spread($weights, $price))
             ->map(fn (int $share, string $category) => ['category' => $category, 'rate' => 0, 'net' => $share, 'vat' => 0])
             ->values()
             ->all();
@@ -457,7 +499,7 @@ class Quote extends Model
             return $this->tax_lines;
         }
 
-        return VatLines::fromItems($this->items, (int) $this->vat_rate, (int) $this->net, $this->vatTime());
+        return VatLines::fromItems($this->items, (int) $this->vat_rate, $this->priced(), $this->vatTime(), (bool) $this->prices_include_vat);
     }
 
     /**
@@ -476,7 +518,7 @@ class Quote extends Model
      * @param  iterable<QuoteItem>  $items
      * @return array{vat_mode: string, vat_rate: int, vat_note: ?string, vat_amount: int}
      */
-    public static function computeVat(int $net, iterable $items = [], int $time = 0): array
+    public static function computeVat(int $price, iterable $items = [], int $time = 0, bool $included = false): array
     {
         $mode = StudioSettings::current()->vat_mode;
         $rate = TaxContext::for(now())->rate(TaxCategory::Standard);
@@ -492,7 +534,7 @@ class Quote extends Model
             // rather than broken out against a base that carries no tax.
             'vat_amount' => $mode === 'small_business'
                 ? 0
-                : collect(VatLines::fromItems($items, $rate, $net, $time))->sum('vat'),
+                : collect(VatLines::fromItems($items, $rate, $price, $time, $included))->sum('vat'),
         ];
     }
 

@@ -56,6 +56,7 @@ use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use App\Tax\Data\TaxContext;
 use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\PriceMode;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterval;
 use DomainException;
@@ -361,7 +362,7 @@ class QuoteController extends Controller
 
         $save($quote, $validated);
 
-        $this->syncCatalog($validated['items'] ?? []);
+        $this->syncCatalog($validated['items'] ?? [], (bool) $quote->prices_include_vat);
 
         AuditLogger::recordThrottled(
             event: 'quote.updated',
@@ -629,7 +630,7 @@ class QuoteController extends Controller
      *
      * @param  list<array<string, mixed>>  $items
      */
-    private function syncCatalog(array $items): void
+    private function syncCatalog(array $items, bool $included): void
     {
         foreach ($items as $item) {
             if (! array_key_exists('remember', $item)) {
@@ -639,7 +640,7 @@ class QuoteController extends Controller
             if ($item['remember']) {
                 CatalogItem::updateOrCreate(
                     ['title' => $item['title']],
-                    ['description' => $item['description'] ?? null, 'unit_price' => $item['unit_price'] ?? null, 'tax_category' => $item['tax_category'] ?? TaxCategory::Standard],
+                    ['description' => $item['description'] ?? null, 'unit_price' => PriceMode::shelved($item['unit_price'] ?? null, $included, TaxCategory::tryFrom($item['tax_category'] ?? '') ?? TaxCategory::Standard), 'tax_category' => $item['tax_category'] ?? TaxCategory::Standard],
                 );
 
                 continue;

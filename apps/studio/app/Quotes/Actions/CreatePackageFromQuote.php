@@ -6,6 +6,7 @@ use App\Catalog\Models\Package;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Models\QuotePaymentStage;
+use App\Tax\Support\PriceMode;
 
 /**
  * The way back from SeedQuoteFromPackage. It lives here rather than in Quotes
@@ -44,7 +45,7 @@ class CreatePackageFromQuote
                 'title' => $item->title,
                 'description' => $item->description,
                 'quantity' => $item->quantity,
-                'unit_price' => $item->unit_price,
+                'unit_price' => PriceMode::shelved($item->unit_price, (bool) $quote->prices_include_vat, $item->taxCategory()),
                 'tax_category' => $item->taxCategory()->value,
                 'sort_order' => $index,
             ])->all()

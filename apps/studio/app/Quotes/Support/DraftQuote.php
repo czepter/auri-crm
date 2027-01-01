@@ -3,6 +3,7 @@
 namespace App\Quotes\Support;
 
 use App\Documents\Support\InlineHtmlSanitizer;
+use App\Models\StudioSettings;
 use App\Quotes\Enums\PricingMode;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
@@ -21,6 +22,7 @@ final class DraftQuote
         return [
             ...($paperRates ? ['paper_rate' => ['nullable', 'integer', 'min:0', 'max:10000'], 'paper_gross' => ['nullable', 'integer', 'min:0']] : []),
             'pricing_mode' => ['nullable', Rule::enum(PricingMode::class)],
+            'prices_include_vat' => ['sometimes', 'boolean'],
             'valid_until' => ['nullable', 'date'],
             'service_on' => ['nullable', 'date'],
             'recipient_street' => ['nullable', 'string', 'max:255'],
@@ -69,6 +71,8 @@ final class DraftQuote
         $preview->setRelation('case', $context?->case);
         $preview->setRelation('recipientContact', $context?->recipientContact);
         $preview->fill([
+            // A paper rate belongs to an imported document, whose lines are net.
+            'prices_include_vat' => ! isset($validated['paper_rate']) && (bool) ($context?->prices_include_vat ?? $validated['prices_include_vat'] ?? StudioSettings::current()->prices_include_vat),
             'pricing_mode' => $validated['pricing_mode'] ?? PricingMode::Classic->value,
             'valid_until' => $validated['valid_until'] ?? null,
             'recipient_street' => $validated['recipient_street'] ?? null,
@@ -120,10 +124,12 @@ final class DraftQuote
         $preview->forceFill(['public_id' => 'preview', 'is_addendum' => false]);
 
         $preview->fill(Quote::computeTotals($items, $preview->discount_type, $preview->discount_value));
-        $preview->fill(Quote::computeTotals($items, $preview->discount_type, $preview->discount_value));
-
         if ($preview->hasSlider()) {
             $preview->net = QuoteRange::preselected($preview);
+        }
+
+        if ($preview->prices_include_vat) {
+            $preview->net -= Quote::computeVat($preview->net, $items, $preview->vatTime(), true)['vat_amount'];
         }
 
         return $preview;

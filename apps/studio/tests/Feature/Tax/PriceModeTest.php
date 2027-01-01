@@ -1,0 +1,158 @@
+<?php
+
+use App\Catalog\Models\CatalogItem;
+use App\Catalog\Models\Package;
+use App\Enums\Capability;
+use App\Enums\StaffRole;
+use App\Integration\Models\ApiToken;
+use App\Models\StudioSettings;
+use App\Payments\Actions\CreatePaymentPlan;
+use App\Payments\Actions\IssueInvoice;
+use App\Payments\Models\Invoice;
+use App\Quotes\Actions\CreatePackageFromQuote;
+use App\Quotes\Actions\MarkQuoteSent;
+use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Models\Quote;
+use App\Settings\Actions\ChangePriceMode;
+use App\Settings\Actions\ChangeTaxStatus;
+use App\Settings\Actions\UpdateStudioSetting;
+use App\Support\Surface;
+use Carbon\CarbonImmutable;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Notification;
+
+uses(RefreshDatabase::class);
+
+beforeEach(function () {
+    $this->travelTo('2026-08-20 10:00:00');
+    Bus::fake();
+    Notification::fake();
+    app(UpdateStudioSetting::class)('tax_number', '22/123/45678', null);
+    app(UpdateStudioSetting::class)('vat_rate', 1900, null);
+    app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
+    $this->staff = staffMember(StaffRole::Admin);
+});
+
+function grossStudio(): void
+{
+    app(ChangePriceMode::class)(true, null);
+}
+
+/** @param  list<array{int, int}>  $items  quantity and unit price */
+function priceQuote(array $items): Quote
+{
+    $quote = Quote::factory()->create(['case_id' => anotherBookedProject()->id, 'status' => QuoteStatus::Draft]);
+    foreach ($items as $index => [$quantity, $price]) {
+        $quote->items()->create(['title' => "P{$index}", 'quantity' => $quantity, 'unit_price' => $price, 'sort_order' => $index]);
+    }
+    $quote->recalculateTotal();
+
+    return $quote->fresh();
+}
+
+it('takes end prices for a § 19 studio and net prices otherwise', function () {
+    expect(priceQuote([[1, 100]])->prices_include_vat)->toBeFalse();
+
+    app(ChangeTaxStatus::class)('small_business', null, null);
+
+    expect(priceQuote([[1, 100]])->prices_include_vat)->toBeTrue();
+});
+
+it('computes the contained VAT of an end price (C14, C15)', function (array $items, int $net, int $vat) {
+    grossStudio();
+    $quote = priceQuote($items);
+
+    expect($quote)->prices_include_vat->toBeTrue()->net->toBe($net)
+        ->and($quote->gross())->toBe($net + $vat);
+
+    $sent = app(MarkQuoteSent::class)($quote, 'email')->fresh();
+
+    expect($sent)->net->toBe($net)->vat_amount->toBe($vat)
+        ->and($sent->gross())->toBe($net + $vat)
+        ->and($sent->tax_lines)->toEqual([['category' => 'standard', 'rate' => 1900, 'net' => $net, 'vat' => $vat]]);
+})->with([
+    'C14' => [[[1, 9_999]], 8_403, 1_596],
+    'C15' => [[[3, 3_333]], 8_403, 1_596],
+]);
+
+it('invoices an end price position by position (C14)', function () {
+    grossStudio();
+    $project = bookedContactProject();
+
+    $invoice = app(IssueInvoice::class)->positions($project->primaryContact(), $project, [
+        ['title' => 'Reportage', 'quantity' => 3, 'unit_price' => 3_333],
+    ], '2026-09-01', ['service_on' => '2026-08-20'])->fresh();
+
+    expect($invoice->prices_include_vat)->toBeTrue()
+        ->and($invoice->amount())->toBe(9_999)
+        ->and($invoice->tax_lines)->toEqual([['rate' => 1900, 'net' => 8_403, 'vat' => 1_596]]);
+});
+
+it('bills the rates of an end price quote to exactly that price', function () {
+    grossStudio();
+    $quote = app(MarkQuoteSent::class)(priceQuote([[3, 3_333]]), 'email')->fresh();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+    $plan = app(CreatePaymentPlan::class)($quote->case, $quote->gross(), ['2026-09-01', '2026-10-01']);
+
+    $invoices = $plan->installments()->orderBy('sort_order')->get()
+        ->map(fn ($row) => app(IssueInvoice::class)($row->fresh(), null, ['service_on' => '2026-08-20'])->fresh());
+
+    expect($invoices->sum(fn (Invoice $invoice) => $invoice->amount()))->toBe(9_999)
+        ->and($invoices->sum(fn (Invoice $invoice) => array_sum(array_column($invoice->tax_lines, 'vat'))))->toBe(1_596);
+});
+
+it('keeps the end price of a § 19 draft after the switch and shows the VAT in it', function () {
+    app(ChangeTaxStatus::class)('small_business', null, null);
+    $quote = priceQuote([[1, 100_000]]);
+    expect($quote->gross())->toBe(100_000);
+
+    app(ChangeTaxStatus::class)('standard', CarbonImmutable::parse('2026-01-01'), null);
+    StudioSettings::forgetCurrent();
+
+    expect($quote->fresh()->gross())->toBe(100_000);
+    $sent = app(MarkQuoteSent::class)($quote->fresh(), 'email')->fresh();
+    expect($sent)->net->toBe(84_034)->vat_amount->toBe(15_966);
+});
+
+it('refuses a form that still holds the other price mode', function () {
+    $quote = priceQuote([[1, 10_000]]);
+    $items = [['title' => 'P', 'quantity' => 1, 'unit_price' => 10_000]];
+
+    $this->actingAs($this->staff, 'staff')
+        ->patch("/angebote/{$quote->public_id}", ['prices_include_vat' => true, 'items' => $items])
+        ->assertSessionHasErrors('prices_include_vat');
+
+    grossStudio();
+    $this->post('/pakete', ['name' => 'Paket', 'prices_include_vat' => false, 'items' => $items])
+        ->assertSessionHasErrors('prices_include_vat');
+
+    useSurface(Surface::API);
+    $this->withHeader('Authorization', 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManagePackages)->create()))
+        ->withHeader('Idempotency-Key', 'mode-1')
+        ->postJson('/api/packages', ['name' => 'Paket', 'prices_include_vat' => false, 'items' => $items])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('prices_include_vat');
+});
+
+it('keeps a remembered price in the studio unit', function () {
+    $quote = priceQuote([[1, 10_000]]);
+    grossStudio();
+
+    app(CreatePackageFromQuote::class)($quote->fresh(), 'Paket');
+
+    expect(Package::query()->latest('id')->firstOrFail()->items->first()->unit_price)->toBe(11_900);
+});
+
+it('converts catalog and package prices with the price mode', function () {
+    $catalog = CatalogItem::factory()->create(['unit_price' => 10_000]);
+    $package = Package::factory()->create();
+    $line = $package->items()->create(['title' => 'Buch', 'quantity' => 1, 'unit_price' => 10_000, 'tax_category' => 'reduced']);
+
+    app(ChangePriceMode::class)(true, null);
+    expect($catalog->fresh()->unit_price)->toBe(11_900)->and($line->fresh()->unit_price)->toBe(10_700)
+        ->and(StudioSettings::current()->prices_include_vat)->toBeTrue();
+
+    app(ChangePriceMode::class)(false, null);
+    expect($catalog->fresh()->unit_price)->toBe(10_000)->and($line->fresh()->unit_price)->toBe(10_000);
+});

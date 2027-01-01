@@ -72,6 +72,7 @@ class ReviseQuote
                 'time_title' => $predecessor->time_title,
                 'time_description' => $predecessor->time_description,
                 'time_sort_order' => $predecessor->time_sort_order,
+                'prices_include_vat' => $predecessor->prices_include_vat,
                 'recipient_contact_id' => $predecessor->recipient_contact_id,
                 'recipient_street' => $predecessor->recipient_street,
                 'recipient_postcode' => $predecessor->recipient_postcode,

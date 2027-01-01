@@ -196,7 +196,7 @@ class RenderQuotePdf
         }
 
         if ($accepted && $hideDiscount) {
-            $amounts = DiscountCalculator::spread($amounts, (int) $quote->net);
+            $amounts = DiscountCalculator::spread($amounts, $quote->priced());
         }
 
         $timeRow = match (true) {
@@ -290,10 +290,10 @@ class RenderQuotePdf
      */
     private function payable(Quote $quote, int $hours, Collection $selectedItemIds): array
     {
-        $net = QuoteRange::totalFor($quote, $hours, $selectedItemIds);
+        $price = QuoteRange::totalFor($quote, $hours, $selectedItemIds);
 
         if ($quote->vat_mode !== 'standard') {
-            return ['gross' => $net, 'lines' => []];
+            return ['gross' => $price, 'lines' => []];
         }
 
         $items = $quote->items->map(function (QuoteItem $item) use ($selectedItemIds) {
@@ -302,9 +302,10 @@ class RenderQuotePdf
 
             return $item;
         });
-        $lines = VatLines::fromItems($items, (int) $quote->vat_rate, $net, $quote->vatTime($hours));
+        $included = (bool) $quote->prices_include_vat;
+        $lines = VatLines::fromItems($items, (int) $quote->vat_rate, $price, $quote->vatTime($hours), $included);
 
-        return ['gross' => $net + array_sum(array_column($lines, 'vat')), 'lines' => $lines];
+        return ['gross' => $included ? $price : $price + array_sum(array_column($lines, 'vat')), 'lines' => $lines];
     }
 
     /** Ohne Titel die alte Zeile; mit Titel dessen Name, darunter Beschreibung, Stunden und Bildschätzung. */

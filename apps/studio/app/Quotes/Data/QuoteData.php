@@ -42,6 +42,7 @@ class QuoteData extends Data
         public int $discountAmount,
         public bool $discountHidden,
         public int $net,
+        public bool $pricesIncludeVat,
         // Q-04: frozen by Q-06's send onto the quote's own columns — read
         // straight off the row once populated, so a later change to the
         // tenant's VAT mode alters nothing an already-sent quote shows.
@@ -120,7 +121,7 @@ class QuoteData extends Data
         }
 
         // The same ratio and rounding as QuoteSlider's price() before the acceptance.
-        $share = fn (int $amount): int => (int) round($amount * $quote->net / ($quote->net + $quote->discount_amount));
+        $share = fn (int $amount): int => (int) round($amount * $quote->priced() / ($quote->priced() + $quote->discount_amount));
         $timed = $quote->hasSlider();
 
         foreach ($quote->items as $index => $item) {
@@ -139,7 +140,7 @@ class QuoteData extends Data
         if ($timed) {
             $data->timeAmount = $share((int) $quote->hours * (int) $quote->hourly_rate);
             $data->hourlyRate = $share((int) $quote->hourly_rate);
-            $data->total = $quote->net;
+            $data->total = $quote->priced();
             $data->discountType = $data->discountValue = null;
             $data->discountAmount = 0;
         }
@@ -153,7 +154,7 @@ class QuoteData extends Data
         // same shape from the tenant's current settings instead of nulls.
         $vat = $quote->vat_mode !== null
             ? ['vat_mode' => $quote->vat_mode, 'vat_rate' => $quote->vat_rate, 'vat_note' => $quote->vat_note, 'vat_amount' => $quote->vat_amount]
-            : Quote::computeVat($quote->net, $quote->items, $quote->vatTime());
+            : Quote::computeVat($quote->priced(), $quote->items, $quote->vatTime(), (bool) $quote->prices_include_vat);
 
         return new self(
             id: $quote->public_id,
@@ -178,7 +179,9 @@ class QuoteData extends Data
             discountValue: $quote->discount_value,
             discountAmount: $quote->discount_amount,
             discountHidden: $quote->discount_hidden,
-            net: $quote->net,
+            // A draft in end prices has no rate frozen yet, so its net follows today's.
+            net: $quote->prices_include_vat && $quote->vat_mode === null ? $quote->priced() - $vat['vat_amount'] : $quote->net,
+            pricesIncludeVat: (bool) $quote->prices_include_vat,
             vatMode: $vat['vat_mode'],
             vatRate: $vat['vat_rate'],
             vatNote: $vat['vat_note'],
@@ -186,7 +189,7 @@ class QuoteData extends Data
             vatLines: match (true) {
                 $vat['vat_mode'] !== 'standard' => [],
                 $quote->isImported() => $quote->vatLines(),
-                default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->net, $quote->vatTime()),
+                default => VatLines::fromItems($quote->items, (int) $vat['vat_rate'], $quote->priced(), $quote->vatTime(), (bool) $quote->prices_include_vat),
             },
             intro: InlineHtmlSanitizer::letter($quote->intro),
             outro: InlineHtmlSanitizer::letter($quote->outro),
