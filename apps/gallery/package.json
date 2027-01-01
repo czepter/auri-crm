@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@astrojs/node": "^11.2.0",
-    "@sentry/node": "^10.69.0",
+    "@sentry/node": "^11.30.0",
     "astro": "^7.5.1"
   },
   "devDependencies": {
