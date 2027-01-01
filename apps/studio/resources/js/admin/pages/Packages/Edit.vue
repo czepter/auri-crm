@@ -225,7 +225,7 @@ watch(() => form.data(), autosave, { deep: true })
         </AlertDialogContent>
       </AlertDialog>
 
-      <form class="flex items-start gap-8" @submit.prevent="save">
+      <form class="flex items-start gap-8 max-[900px]:flex-col max-[900px]:items-stretch" @submit.prevent="save">
         <div class="max-w-[640px] min-w-0 flex-1">
         <Field id="name" class="mb-6" :label="$t('packages.name')" :error="form.errors.name">
           <Input id="name" v-model="form.name" type="text" required />
@@ -320,7 +320,7 @@ watch(() => form.data(), autosave, { deep: true })
         </div>
         </div>
 
-        <div class="sticky top-7 min-w-[380px] flex-1">
+        <div class="sticky top-7 min-w-[380px] flex-1 max-[900px]:static max-[900px]:min-w-0">
           <PackagePriceSummary :items="form.items" />
 
           <PreviewOverlay :min="1280" :label="$t('common.preview')" wrapper-class="mt-6">

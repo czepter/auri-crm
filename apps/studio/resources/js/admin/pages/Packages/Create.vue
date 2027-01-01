@@ -61,7 +61,7 @@ function submit() {
     <FormShell
       :title="$t('packages.createTitle')" wide
     >
-      <form class="flex items-start gap-8" @submit.prevent="submit">
+      <form class="flex items-start gap-8 max-[900px]:flex-col max-[900px]:items-stretch" @submit.prevent="submit">
         <div class="max-w-[640px] min-w-0 flex-1">
           <Field id="name" class="mb-6" :label="$t('packages.name')" :error="form.errors.name">
             <Input id="name" v-model="form.name" type="text" required />
@@ -81,7 +81,7 @@ function submit() {
           </div>
         </div>
 
-        <div class="sticky top-7 w-[380px] flex-none">
+        <div class="sticky top-7 w-[380px] flex-none max-[900px]:static max-[900px]:w-auto">
           <PackagePriceSummary :items="form.items" />
         </div>
       </form>
