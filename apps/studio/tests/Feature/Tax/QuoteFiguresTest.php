@@ -208,3 +208,24 @@ it('throttles the portal calculation routes', function (string $route) {
 
     expect(Route::getRoutes()->getByName($route)->gatherMiddleware())->toContain('throttle:120,1');
 })->with(['portal.quote.share.calculate', 'portal.link.quote.calculate', 'portal.quote.calculate']);
+
+it('never hands the client a hidden discount', function (bool $selectable) {
+    $quote = Quote::factory()->create(['status' => QuoteStatus::Draft, 'discount_type' => 'percentage', 'discount_value' => 2000, 'discount_hidden' => true]);
+    $quote->items()->create(['title' => 'Paket', 'quantity' => 1, 'unit_price' => 100_000]);
+    $quote->items()->create(['title' => 'Album', 'quantity' => 1, 'unit_price' => 10_000, 'selectable' => $selectable, 'selected' => true]);
+    $quote->recalculateTotal();
+    app(MarkQuoteSent::class)($quote->fresh(), 'email');
+    $quote = $quote->fresh(['items', 'paymentStages']);
+    useSurface(Surface::PORTAL);
+
+    $calculated = $this->getJson("/angebot/{$quote->share_token}/teilen/berechnen")->assertOk()->json();
+    $page = QuoteData::forPortal($quote)->toArray();
+
+    foreach ([$calculated, $page['figures']] as $figures) {
+        expect($figures)->subtotal->toBe(88_000)->discountAmount->toBe(0)
+            ->and($figures['lines'])->toBe([80_000, 8_000]);
+    }
+
+    expect($page)->discountAmount->toBe(0)->discountValue->toBeNull()
+        ->and(array_column($page['items'], 'unitPrice'))->toBe([80_000, 8_000]);
+})->with(['fixed' => false, 'with a choice' => true]);

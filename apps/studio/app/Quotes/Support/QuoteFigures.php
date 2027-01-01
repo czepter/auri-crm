@@ -14,12 +14,24 @@ final class QuoteFigures
     {
         $input = $request->validate(['hours' => ['nullable', 'integer', 'min:0', 'max:2000'], 'items' => ['nullable', 'string', 'max:4000']]);
 
-        return self::of(
+        return self::asClient($quote, self::of(
             $quote,
             ['vat_mode' => (string) $quote->vat_mode, 'vat_rate' => (int) $quote->vat_rate],
             isset($input['hours']) ? (int) $input['hours'] : null,
             $request->has('items') ? array_values(array_filter(explode(',', (string) ($input['items'] ?? '')))) : null,
-        );
+        ));
+    }
+
+    /** A hidden discount leaves the server only inside the prices. */
+    public static function asClient(Quote $quote, QuoteFiguresData $figures): QuoteFiguresData
+    {
+        if ($quote->discount_hidden && $figures->discountAmount > 0) {
+            $figures->lines = $figures->shown;
+            $figures->subtotal -= $figures->discountAmount;
+            $figures->discountAmount = 0;
+        }
+
+        return $figures;
     }
 
     /**

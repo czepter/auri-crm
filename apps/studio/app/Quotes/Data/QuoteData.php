@@ -115,7 +115,9 @@ class QuoteData extends Data
             $data->figures = QuoteFigures::of($quote, ['vat_mode' => $data->vatMode, 'vat_rate' => $data->vatRate]);
         }
 
-        if (! $quote->discount_hidden || $quote->discount_amount <= 0 || ! $quote->isConfigurable() || $quote->status !== QuoteStatus::Accepted) {
+        $data->figures = QuoteFigures::asClient($quote, $data->figures);
+
+        if (! $quote->discount_hidden || $quote->discount_amount <= 0 || ! $quote->isConfigurable()) {
             return $data;
         }
 
@@ -125,7 +127,7 @@ class QuoteData extends Data
 
         foreach ($quote->items as $index => $item) {
             // Without a rate asSeenByClient() has already folded the charged lines.
-            if ($item->isIncluded() || (! $timed && $item->isCharged())) {
+            if ($item->isIncluded() || (! $timed && $item->isCharged() && $quote->status === QuoteStatus::Accepted)) {
                 continue;
             }
 
@@ -136,12 +138,13 @@ class QuoteData extends Data
             $line->discountAmount = 0;
         }
 
+        $data->total = $quote->priced();
+        $data->discountType = $data->discountValue = null;
+        $data->discountAmount = 0;
+
         if ($timed) {
             $data->timeAmount = $share((int) $quote->hours * (int) $quote->hourly_rate);
             $data->hourlyRate = $share((int) $quote->hourly_rate);
-            $data->total = $quote->priced();
-            $data->discountType = $data->discountValue = null;
-            $data->discountAmount = 0;
         }
 
         return $data;
