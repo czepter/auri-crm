@@ -14,7 +14,7 @@ use Illuminate\Support\Number;
  */
 class HeaderBandQuoteLayout implements QuoteLayoutRenderer
 {
-    public function render(Quote $quote, array $mergeData, string $templateBody): string
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string
     {
         $studio = $mergeData['studio'] ?? [];
 
@@ -28,6 +28,7 @@ class HeaderBandQuoteLayout implements QuoteLayoutRenderer
             .$this->recipient($quote)
             .$templateBody
             .$this->items($quote)
+            .$appendix
             .'</div></div>';
     }
 

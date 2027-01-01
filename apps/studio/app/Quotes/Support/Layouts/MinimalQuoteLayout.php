@@ -15,7 +15,7 @@ use Illuminate\Support\Number;
  */
 class MinimalQuoteLayout implements QuoteLayoutRenderer
 {
-    public function render(Quote $quote, array $mergeData, string $templateBody): string
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string
     {
         return '<div class="doc-layout-minimal">'
             .'<div class="dlm-head">'
@@ -25,6 +25,7 @@ class MinimalQuoteLayout implements QuoteLayoutRenderer
             .$this->recipient($quote)
             .$templateBody
             .$this->items($quote)
+            .$appendix
             .'</div>';
     }
 

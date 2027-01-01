@@ -14,7 +14,7 @@ use Illuminate\Support\Number;
  */
 class LetterQuoteLayout implements QuoteLayoutRenderer
 {
-    public function render(Quote $quote, array $mergeData, string $templateBody): string
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string
     {
         $studio = $mergeData['studio'] ?? [];
         $studioLine = collect([$studio['name'] ?? null, $studio['street'] ?? null])->filter()->implode(' · ');
@@ -30,6 +30,7 @@ class LetterQuoteLayout implements QuoteLayoutRenderer
             .$templateBody
             .$this->items($quote)
             .($quote->valid_until === null ? '' : '<p>Das Angebot ist bis zum '.e($quote->valid_until->format('d.m.Y')).' gültig.</p>')
+            .$appendix
             .'</div>';
     }
 

@@ -15,7 +15,7 @@ use Illuminate\Support\Number;
  */
 class LetterheadQuoteLayout implements QuoteLayoutRenderer
 {
-    public function render(Quote $quote, array $mergeData, string $templateBody): string
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string
     {
         return LetterheadPage::render(
             $mergeData['studio'] ?? [],
@@ -26,7 +26,7 @@ class LetterheadQuoteLayout implements QuoteLayoutRenderer
                 ['Gültig bis', $quote->valid_until?->format('d.m.Y') ?? ''],
             ], fn (array $row) => $row[1] !== '')),
             $this->recipient($quote),
-            $templateBody.$this->items($quote),
+            $templateBody.$this->items($quote).$appendix,
         );
     }
 

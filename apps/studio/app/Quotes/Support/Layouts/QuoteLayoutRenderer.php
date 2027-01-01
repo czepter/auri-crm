@@ -22,9 +22,10 @@ interface QuoteLayoutRenderer
      * $templateBody is the already merge-field-resolved DocumentTemplate
      * body (intro/legal prose) — RenderQuotePdf resolves it once via
      * MergeFieldResolver before calling in, so no implementation touches
-     * MergeFieldResolver itself.
+     * MergeFieldResolver itself. $appendix (payment plan, outro) belongs
+     * inside the layout root, which is what carries the side padding.
      *
      * @param  array<string, mixed>  $mergeData
      */
-    public function render(Quote $quote, array $mergeData, string $templateBody): string;
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string;
 }

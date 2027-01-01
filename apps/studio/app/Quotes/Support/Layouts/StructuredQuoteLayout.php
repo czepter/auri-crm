@@ -15,7 +15,7 @@ use Illuminate\Support\Number;
  */
 class StructuredQuoteLayout implements QuoteLayoutRenderer
 {
-    public function render(Quote $quote, array $mergeData, string $templateBody): string
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string
     {
         return '<div class="doc-layout-structured">'
             .'<div class="dst-head"><span>Angebot'.($quote->number === null ? '' : ' Nr. '.e($quote->number)).'</span></div>'
@@ -23,6 +23,7 @@ class StructuredQuoteLayout implements QuoteLayoutRenderer
             .$templateBody
             .'<div class="dst-card dst-items">'.$this->items($quote).'</div>'
             .'<div class="dst-card dst-summary">'.$this->summary($quote).'</div>'
+            .$appendix
             .'</div>';
     }
 

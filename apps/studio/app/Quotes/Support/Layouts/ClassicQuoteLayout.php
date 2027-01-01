@@ -15,7 +15,7 @@ use Illuminate\Support\Number;
  */
 class ClassicQuoteLayout implements QuoteLayoutRenderer
 {
-    public function render(Quote $quote, array $mergeData, string $templateBody): string
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string
     {
         $studio = $mergeData['studio'] ?? [];
         $studioLine = collect([$studio['name'] ?? null, $studio['street'] ?? null])
@@ -32,6 +32,7 @@ class ClassicQuoteLayout implements QuoteLayoutRenderer
             .'</div>'
             .$templateBody
             .$this->items($quote)
+            .$appendix
             .'</div>';
     }
 

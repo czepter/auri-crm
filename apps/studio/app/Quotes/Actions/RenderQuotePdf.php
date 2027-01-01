@@ -87,12 +87,11 @@ class RenderQuotePdf
             escape: true,
         ).$this->letter($quote->intro, $data);
 
-        $body = $quote->isConfigurable()
-            ? $this->recipient($quote).$templateBody.$this->sliderItems($quote)
-            : $this->layoutRenderer($layoutOverride)->render($quote, $data, $templateBody);
+        $appendix = $this->paymentStages($quote).$this->letter($quote->outro, $data);
 
-        $body .= $this->paymentStages($quote);
-        $body .= $this->letter($quote->outro, $data);
+        $body = $quote->isConfigurable()
+            ? $this->recipient($quote).$templateBody.$this->sliderItems($quote).$appendix
+            : $this->layoutRenderer($layoutOverride)->render($quote, $data, $templateBody, $appendix);
 
         return $this->renderer->wrap(DocumentTemplateType::Quote, $body, trim('Angebot '.$quote->number));
     }
