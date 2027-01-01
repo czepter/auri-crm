@@ -48,7 +48,7 @@ class UpdateQuote
             // #412: Basispunkte, leer = der Satz des Angebots. 0 waere ein
             // eigener Satz von null Prozent und ist etwas anderes.
             'items.*.vat_rate' => ['prohibited'],
-            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)->except(TaxCategory::Zero)],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)],
             // Q-08/Q-09/Q-11: der Reglerteil, optional, damit ein Entwurf ohne Stundensatz speichert.
             'hourly_rate' => ['nullable', 'integer', 'min:1'],
             'min_hours' => ['nullable', 'integer', 'min:1', 'max:2000'],

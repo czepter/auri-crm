@@ -26,6 +26,7 @@ export const branding: App.Settings.Data.StudioSettingsData = {
   vatMode: 'regular',
   vatRate: 1900,
   vatNote: null,
+  zeroRateNote: null,
   quoteValidityDays: 14,
   paymentTermDays: 14,
   depositPercentage: 30,

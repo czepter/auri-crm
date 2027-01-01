@@ -26,6 +26,7 @@ beforeEach(function () {
 });
 
 it('shows net and vat rows when a 0 % position is the largest position on a standard-vat invoice and credit note', function () {
+    app(UpdateStudioSetting::class)('zero_rate_note', 'Steuerfrei nach Vorgabe.', null);
     $contact = Contact::factory()->create();
     $invoice = app(IssueInvoice::class)->positions(
         $contact,
@@ -74,6 +75,7 @@ it('shows net and vat rows when a 0 % position is the largest position on a stan
 });
 
 it('does not treat a standard-vat invoice with only a 0 % position as small business', function () {
+    app(UpdateStudioSetting::class)('zero_rate_note', 'Steuerfrei nach Vorgabe.', null);
     $contact = Contact::factory()->create();
     $invoice = app(IssueInvoice::class)->positions(
         $contact,
@@ -86,7 +88,7 @@ it('does not treat a standard-vat invoice with only a 0 % position as small busi
     $document = InvoiceDocument::forInvoice($invoice, $merge);
 
     expect($document->smallBusiness)->toBeFalse()
-        ->and($document->vatNote)->toBe('')
+        ->and($document->vatNote)->toBe('Steuerfrei nach Vorgabe.')
         ->and($document->summaryRows())->toBe([
             ['Netto', DocumentMergeData::money(50_000), false],
             ['Umsatzsteuer 0 %', DocumentMergeData::money(0), false],

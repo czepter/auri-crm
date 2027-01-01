@@ -14,6 +14,7 @@ const props = defineProps<{ id?: string }>()
     <SelectContent>
       <SelectItem value="standard">{{ $t('quotes.taxStandard') }}</SelectItem>
       <SelectItem value="reduced">{{ $t('quotes.taxReduced') }}</SelectItem>
+      <SelectItem value="zero">0 %</SelectItem>
     </SelectContent>
   </Select>
 </template>

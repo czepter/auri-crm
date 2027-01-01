@@ -277,6 +277,7 @@ it('removes only the rates without a quote beside another quote\'s own', functio
 });
 
 it('plans only the open amount across multiple free invoices, mixed VAT rates and §19, matching Portal and PDF', function (string $vatMode) {
+    app(UpdateStudioSetting::class)('zero_rate_note', 'Steuerfrei nach Vorgabe.', null);
     app(UpdateStudioSetting::class)('vat_mode', $vatMode, null);
     $project = bookedContactProject();
     $a = auric444cQuote($project, 100_000, $vatMode === 'small_business' ? 0 : 1900);

@@ -519,6 +519,19 @@ class IssueInvoice
                 $invoice->forceFill(['tax_lines' => $figures->rates])->save();
             }
 
+            // A studio whose standard rate is 0 has no 0 % position to explain.
+            $zeroPosition = $loaded->items->toBase()
+                ->merge($loaded->installments->flatMap(fn (PaymentInstallment $row) => $row->quote?->items ?? []))
+                ->contains(fn (InvoiceItem|QuoteItem $item) => $item->vat_rate === 0);
+
+            if ($vatMode === 'standard' && $zeroPosition && collect($figures->rates)->contains(fn (array $line) => $line['rate'] === 0 && $line['net'] !== 0)) {
+                if (blank($settings->zero_rate_note)) {
+                    throw ValidationException::withMessages(['items' => __('payments.zeroRateNoteMissing')]);
+                }
+
+                $invoice->forceFill(['zero_rate_note' => $settings->zero_rate_note])->save();
+            }
+
             self::storePositionLines($loaded, $figures);
 
             AuditLogger::record(

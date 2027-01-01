@@ -2536,6 +2536,7 @@ it('V-01 Case A & Case B: itemBreakdown never produces negative VAT or shifts it
 });
 
 it('V-01 invariant loop: itemBreakdown across 2 to 4 VAT rates and 2 to 6 installments preserves net >= 0, vat >= 0, item gross == installment amount, and exact rate sum', function () {
+    app(UpdateStudioSetting::class)('zero_rate_note', 'Steuerfrei nach Vorgabe.', null);
     $contact = Contact::factory()->create(['name' => 'V01 Loop', 'email' => 'v01loop@example.test']);
 
     $quoteSpecs = [

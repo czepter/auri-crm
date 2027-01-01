@@ -2185,6 +2185,7 @@
     "vatModeSmallBusiness": "§19 UStG — Kleinunternehmer, keine USt. ausgewiesen",
     "vatRateLabel": "Steuersatz",
     "vatRateHint": "Prozent, netto.",
+    "zeroRateNote": "Befreiungsgrund bei 0 %",
     "vatValidFrom": "Gültig ab",
     "untaxedSinceSwitch": "§ 19-Rechnungen ab Wechsel",
     "vatNoteLabel": "Rechnungshinweis",

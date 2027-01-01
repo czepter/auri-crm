@@ -721,7 +721,7 @@ class QuoteController extends Controller
             'items.*.discount_type' => ['nullable', 'in:percentage,amount'],
             'items.*.discount_value' => ['nullable', 'integer', 'min:1'],
             'items.*.vat_rate' => ['prohibited'],
-            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)->except(TaxCategory::Zero)],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)],
             'items.*.selectable' => ['sometimes', 'boolean'],
             'items.*.selected' => ['sometimes', 'boolean'],
             'items.*.outcome' => ['nullable', 'string', 'max:255'],

@@ -10422,14 +10422,13 @@
                                                             "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
                                                         },
                                                         "tax_category": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ],
-                                                            "enum": [
-                                                                "standard",
-                                                                "reduced",
-                                                                null
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/TaxCategory"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
                                                             ]
                                                         },
                                                         "id": {
@@ -10663,14 +10662,13 @@
                                                             "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
                                                         },
                                                         "tax_category": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ],
-                                                            "enum": [
-                                                                "standard",
-                                                                "reduced",
-                                                                null
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/TaxCategory"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
                                                             ]
                                                         },
                                                         "id": {
@@ -11740,14 +11738,13 @@
                                                             "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
                                                         },
                                                         "tax_category": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ],
-                                                            "enum": [
-                                                                "standard",
-                                                                "reduced",
-                                                                null
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/TaxCategory"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
                                                             ]
                                                         },
                                                         "id": {
@@ -12080,14 +12077,13 @@
                                                             "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
                                                         },
                                                         "tax_category": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ],
-                                                            "enum": [
-                                                                "standard",
-                                                                "reduced",
-                                                                null
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/TaxCategory"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
                                                             ]
                                                         },
                                                         "id": {
@@ -17582,14 +17578,13 @@
                                     "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen."
                                 },
                                 "tax_category": {
-                                    "type": [
-                                        "string",
-                                        "null"
-                                    ],
-                                    "enum": [
-                                        "standard",
-                                        "reduced",
-                                        null
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TaxCategory"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
                                     ]
                                 },
                                 "id": {
@@ -17811,14 +17806,13 @@
                                     "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes."
                                 },
                                 "tax_category": {
-                                    "type": [
-                                        "string",
-                                        "null"
-                                    ],
-                                    "enum": [
-                                        "standard",
-                                        "reduced",
-                                        null
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TaxCategory"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
                                     ]
                                 },
                                 "id": {

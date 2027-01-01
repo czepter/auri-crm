@@ -18,6 +18,7 @@ const form = useForm({
   vat_mode: props.settings.vatMode,
   vat_rate: basisPointsToPercent(props.settings.vatRate),
   vat_note: props.settings.vatNote ?? '',
+  zero_rate_note: props.settings.zeroRateNote ?? '',
   vat_valid_from: '',
 })
 
@@ -36,6 +37,7 @@ function submit() {
       vat_mode: data.vat_mode,
       vat_rate: rate !== null && Number.isNaN(rate) ? null : rate,
       vat_note: data.vat_note || null,
+      zero_rate_note: data.zero_rate_note || null,
       vat_valid_from: data.vat_valid_from || null,
     }))
     .patch('/einstellungen/ust', { preserveScroll: true, onSuccess: () => emit('saved') })
@@ -80,6 +82,9 @@ defineExpose({ form, submit })
           <Input :id="id" v-model="form.vat_valid_from" lang="de" type="date" />
         </Field>
       </div>
+      <Field v-if="form.vat_mode === 'standard'" v-slot="{ id }" :label="$t('settings.zeroRateNote')" :error="form.errors.zero_rate_note">
+        <Textarea :id="id" v-model="form.zero_rate_note" rows="3" />
+      </Field>
     </FormSection>
 
     <FormSection v-if="untaxed?.length" :title="$t('settings.untaxedSinceSwitch')">

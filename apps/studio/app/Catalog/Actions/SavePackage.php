@@ -45,7 +45,7 @@ class SavePackage
             // Zeile landet. Das Paket bringt den Satz mit, statt ihn bei
             // jedem Angebot neu zu verlangen.
             'items.*.vat_rate' => ['prohibited'],
-            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)->except(TaxCategory::Zero)],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)],
             // Q-09/Q-10: the block half of a line. `id` is how a picture
             // survives a save — never the path itself:
             // a stored path accepted from a form is a read of any file on

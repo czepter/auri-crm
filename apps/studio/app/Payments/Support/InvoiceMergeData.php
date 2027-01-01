@@ -170,7 +170,7 @@ class InvoiceMergeData implements MergeDataProvider
             'vatRate' => $figures->ratePercentage(),
             'vat' => DocumentMergeData::money($figures->vat),
             'gross' => DocumentMergeData::money($figures->gross),
-            'vatNote' => $figures->vatNote ?? '',
+            'vatNote' => $figures->vatNote ?? $invoice->zero_rate_note ?? '',
             // #412: structured rather than a `{{ }}` path — a template body
             // cannot loop, so this is read by the layouts
             // (App\Payments\Support\InvoiceDocument) and by nothing else.
@@ -560,7 +560,7 @@ class InvoiceMergeData implements MergeDataProvider
             'refundAmount' => DocumentMergeData::money($refundCents),
             'refundAmountCents' => $refundCents,
             'grossCents' => (int) $creditNote->amount,
-            'vatNote' => $figures->vatNote ?? '',
+            'vatNote' => $figures->vatNote ?? (in_array(0, array_column($figures->rates, 'rate'), true) ? $creditNote->invoice->zero_rate_note : null) ?? '',
             'vatLines' => array_map(fn (array $line) => [
                 'rate' => VatLines::percent($line['rate']).' %',
                 'net' => DocumentMergeData::money($line['net']),
