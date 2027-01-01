@@ -14,6 +14,7 @@ export type InvoicePage = {
   depositsVat?: string | null
   gross?: string
   totalGross: string
+  pricesIncludeVat?: boolean
   deviation?: string
   smallBusiness?: boolean
   showVatRates?: boolean
@@ -80,7 +81,7 @@ const META_ROW = '[&>td]:py-1 [&>td]:align-top [&>td]:text-body [&>td]:text-mute
           <td>{{ line.total }}</td>
         </tr>
         <tr :class="[ROW, '[&>td]:border-t [&>td]:border-border [&>td]:pt-3!']">
-          <td>{{ $t('portal.invoiceServiceTotal') }}</td>
+          <td>{{ $t(invoice.pricesIncludeVat === false && !invoice.smallBusiness ? 'portal.invoiceServiceTotalWithVat' : 'portal.invoiceServiceTotal') }}</td>
           <td>{{ invoice.totalGross }}</td>
         </tr>
         <tr v-if="invoice.deviation" :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">

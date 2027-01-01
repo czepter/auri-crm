@@ -11,6 +11,7 @@ use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Quotes\Support\DiscountCalculator;
+use App\Tax\Enums\TaxCategory;
 use App\Tax\Support\TaxCalculator;
 use App\Tax\Support\TaxRates;
 use Illuminate\Database\Eloquent\Builder;
@@ -391,10 +392,11 @@ final class QuoteLines
                 ->all()
             : [];
 
-        $lines = $remaining->map(function (array $entry) use ($quote): array {
+        $switched = InvoiceFigures::taxedAfterSwitch($quote, $invoice);
+        $lines = $remaining->map(function (array $entry) use ($quote, $switched): array {
             $line = self::line($quote, $entry['item'], $entry['hours'], $entry['share']);
             $discount = ($line['discountValue'] ?? 0) > 0 ? '−'.DocumentMergeData::money((int) $line['discountValue']) : '';
-            $rate = (int) ($line['vatRate'] ?? $quote->vat_rate);
+            $rate = $switched?->rate(TaxCategory::from($line['taxCategory'])) ?? (int) ($line['vatRate'] ?? $quote->vat_rate);
 
             return [
                 'title' => $entry['item'] !== null && ! $quote->discount_hidden ? $entry['item']->label() : (string) $line['title'],

@@ -430,3 +430,83 @@ it('books no pending Stripe refund onto the § 19 deposit of an open Schlussrech
         ->toThrow(ValidationException::class, __('payments.settleOffsetFinalOpen', ['number' => $final->number]))
         ->and(CreditNote::query()->count())->toBe(0);
 });
+
+it('F2 gives the editor the figures of the document it previews', function () {
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    app(IssueInvoice::class)($first);
+    offsetSwitch();
+    $rate = $second->fresh();
+
+    $figures = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->postJson('/rechnungen/vorschau', [
+        'case_id' => $rate->plan->case->public_id, 'format' => 'figures',
+        'items' => [['installment_id' => $rate->public_id]],
+    ])->assertOk()->json('figures');
+
+    expect([$figures['net'], $figures['vatAmount'], $figures['total'], $figures['offset'], $figures['gross']])
+        ->toBe([84_034, 15_966, 100_000, 55_000, 45_000]);
+});
+
+it('F2 splits a mixed rate in the editor by category', function () {
+    offsetSwitch();
+    [$first] = taxedPlan(['standard' => 60_000, 'reduced' => 40_000], [55_000, 45_000]);
+
+    $figures = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->postJson('/rechnungen/vorschau', [
+        'case_id' => $first->plan->case->public_id, 'format' => 'figures',
+        'items' => [['installment_id' => $first->public_id]],
+    ])->assertOk()->json('figures');
+    $issued = InvoiceFigures::forInvoice(offsetFresh(app(IssueInvoice::class)($first->fresh())));
+
+    expect($figures['vatLines'])->toHaveCount(2)->toEqual($issued->rates)
+        ->and($figures['gross'])->toBe(55_000);
+});
+
+it('F3 F4 prints the category rates and no § 19 note on a Schlussrechnung taxed after the switch', function (array $amounts) {
+    [$first, $second] = taxedPlan(['standard' => 60_000, 'reduced' => 40_000], $amounts);
+    offsetSwitch();
+    app(IssueInvoice::class)($first->fresh());
+    $rate = $second->fresh();
+    $preview = $this->actingAs(staffMember(StaffRole::Admin), 'staff')->post('/rechnungen/vorschau', [
+        'case_id' => $rate->plan->case->public_id, 'items' => [['installment_id' => $rate->public_id]],
+    ])->assertOk()->getContent();
+    $final = offsetFresh(app(IssueInvoice::class)($rate));
+    $merge = app(InvoiceMergeData::class)->forInvoice($final)['invoice'];
+
+    expect($preview)->not->toContain('§ 19 UStG')
+        ->and(array_column($merge['lines'], 'vatRate', 'title'))->toBe(['standard' => '19 %', 'reduced' => '7 %'])
+        ->and($merge['totalGross'])->toBe(DocumentMergeData::money(100_000))
+        ->and($merge['totalVat'])->toBe(DocumentMergeData::money(9_580 + 2_617));
+})->with([[[55_000, 45_000]]]);
+
+it('deducts every earlier invoice from the whole Leistung once', function () {
+    [$first, $second, $third] = taxedPlan(['standard' => 100_000], [55_000, 30_000, 15_000]);
+    app(IssueInvoice::class)($first);
+    offsetSwitch();
+    app(IssueInvoice::class)($second->fresh());
+    $final = offsetFresh(app(IssueInvoice::class)($third->fresh()));
+
+    expect(app(InvoiceMergeData::class)->forInvoice($final)['invoice']['totalGross'])->toBe(DocumentMergeData::money(100_000));
+});
+
+it('says that the Leistung total under net positions includes VAT', function () {
+    offsetSwitch();
+    app(UpdateStudioSetting::class)('prices_include_vat', false, null);
+    [$first, $second] = taxedPlan(['standard' => 119_000], [59_500, 59_500]);
+    app(IssueInvoice::class)($first);
+    $final = offsetFresh(app(IssueInvoice::class)($second->fresh()));
+
+    expect(app(RenderInvoicePdf::class)->forInvoice($final))->toContain('Gesamtbetrag der Leistung inkl. USt');
+});
+
+it('asks for no storno when an earlier run already credited more than this one would', function () {
+    [$first, $second] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $deposit = app(IssueInvoice::class)($first);
+    app(RecordInvoicePayment::class)(offsetFresh($deposit), SettledVia::Transfer, '2026-08-20', 'dep', amount: 55_000);
+    $plan = $first->plan->fresh();
+    $key = "settle:{$plan->public_id}:{$first->public_id}";
+    app(IssueCreditNote::class)(offsetFresh($deposit), 10_000, 'x', staffMember(), idempotencyKey: $key, settlementKey: $key, refundInstallment: $first->fresh(), skipStripeRefund: true, refundAmount: 10_000);
+    offsetSwitch();
+    app(IssueInvoice::class)($second->fresh());
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan->fresh(), [], staffMember()))
+        ->toThrow(ValidationException::class, __('payments.settleAlreadyExceedsAmount', ['refunded' => 100]));
+});

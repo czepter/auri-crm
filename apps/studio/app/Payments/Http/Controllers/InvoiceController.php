@@ -476,7 +476,13 @@ class InvoiceController extends Controller
     ): HttpResponse|JsonResponse {
         self::authorizeProject(null);
 
-        $validated = $request->validate([...$this->rules(), 'format' => ['nullable', 'in:pdf,portal,mail']]);
+        $validated = $request->validate([...$this->rules(), 'format' => ['nullable', 'in:pdf,portal,mail,figures']]);
+
+        // The form keeps its figures while it says what is wrong with the price mode.
+        if (($validated['format'] ?? null) === 'figures') {
+            return response()->json($mergeData->editorFigures($this->draft($validated, checkPriceMode: false)));
+        }
+
         $invoice = $this->draft($validated);
 
         return match ($validated['format'] ?? 'pdf') {

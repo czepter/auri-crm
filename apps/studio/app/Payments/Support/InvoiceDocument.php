@@ -198,6 +198,7 @@ final class InvoiceDocument
             'depositsVat' => $this->depositsVat(),
             'gross' => $this->gross,
             'totalGross' => $this->totalGross,
+            'pricesIncludeVat' => $this->pricesIncludeVat,
             'deviation' => $this->deviation,
             'smallBusiness' => $this->smallBusiness,
             'showVatRates' => count($this->vatLines) > 1,

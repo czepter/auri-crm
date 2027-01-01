@@ -106,7 +106,9 @@ trait RendersInvoiceParts
     /** The Gesamtbetrag of an Endrechnung's lines, less every Teilentgelt already invoiced. */
     private function lineTotals(InvoiceDocument $document, int $columns): string
     {
-        $rows = $this->spanningRow($columns, 'Gesamtbetrag der Leistung', $document->totalGross);
+        // Under net positions the total has to say that it is not another net sum.
+        $label = $document->pricesIncludeVat || $document->smallBusiness ? 'Gesamtbetrag der Leistung' : 'Gesamtbetrag der Leistung inkl. USt';
+        $rows = $this->spanningRow($columns, $label, $document->totalGross);
 
         if ($document->deviation !== '') {
             $rows .= $this->spanningRow($columns, 'Abweichung vom Angebot', $document->deviation);

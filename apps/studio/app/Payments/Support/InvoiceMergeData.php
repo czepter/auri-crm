@@ -192,8 +192,8 @@ class InvoiceMergeData implements MergeDataProvider
             ...($invoice->items->whereNull('payment_installment_id')->isEmpty()
                 ? $this->finalInvoice($invoice)
                 : $this->positionLines($invoice, $figures)),
-            // The quote is still a § 19 one; this document taxes the whole of it.
-            ...($figures->offset > 0 ? [
+            // Typed positions: the payment taken off is part of what they total.
+            ...($figures->offset > 0 && $invoice->items->whereNull('payment_installment_id')->isNotEmpty() ? [
                 'totalNet' => DocumentMergeData::money($figures->net),
                 'totalVat' => DocumentMergeData::money($figures->vat),
                 'totalGross' => DocumentMergeData::money($figures->net + $figures->vat),
@@ -303,6 +303,57 @@ class InvoiceMergeData implements MergeDataProvider
     }
 
     /**
+     * The same numbers the document prints, for the form it is written in.
+     *
+     * @return array<string, mixed>
+     */
+    public function editorFigures(Invoice $invoice): array
+    {
+        $figures = InvoiceFigures::forInvoice($invoice);
+        [$smallBusiness, $defaultRate] = $this->lineTax($invoice);
+        $lines = $invoice->items->map(function (InvoiceItem $item) use ($invoice, $smallBusiness, $defaultRate): int {
+            if ($item->payment_installment_id === null) {
+                return $item->asQuoteItem()->discountedLineTotal();
+            }
+
+            $picked = InvoiceFigures::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $invoice);
+
+            return $invoice->prices_include_vat ? $picked->gross : $picked->net;
+        })->values()->all();
+        $free = $invoice->items->whereNull('payment_installment_id')->map(fn (InvoiceItem $item) => $item->asQuoteItem());
+
+        return [
+            'figures' => [
+                'lines' => $lines,
+                'subtotal' => array_sum($lines),
+                'discountAmount' => Quote::computeTotals($free, $invoice->discount_type, $invoice->discount_value)['discount_amount'],
+                'net' => $figures->net,
+                'vatLines' => $figures->rates,
+                'vatAmount' => $figures->vat,
+                'total' => $figures->net + $figures->vat,
+                'offset' => $figures->offset,
+                'gross' => $figures->gross,
+            ],
+            'vatSettings' => [
+                'mode' => $figures->smallBusiness ? 'small_business' : 'standard',
+                'rate' => $figures->rate,
+                'note' => $figures->vatNote,
+            ],
+        ];
+    }
+
+    /** @return array{0: bool, 1: int} whether the positions are untaxed, and the rate of one without its own */
+    private function lineTax(Invoice $invoice): array
+    {
+        $frozen = $invoice->exists && $invoice->vat_mode !== null;
+
+        return [
+            ($frozen ? $invoice->vat_mode : StudioSettings::current()->vat_mode) === 'small_business',
+            $frozen ? (int) $invoice->vat_rate : TaxContext::for(now())->rate(TaxCategory::Standard),
+        ];
+    }
+
+    /**
      * #480: the positions as the quote's builder wrote them. A position picked
      * from a payment plan prints the installment in the invoice's price mode,
      * so the lines add up to what the plan asks for.
@@ -311,9 +362,7 @@ class InvoiceMergeData implements MergeDataProvider
      */
     private function positionLines(Invoice $invoice, InvoiceFigures $figures): array
     {
-        $frozen = $invoice->exists && $invoice->vat_mode !== null;
-        $smallBusiness = ($frozen ? $invoice->vat_mode : StudioSettings::current()->vat_mode) === 'small_business';
-        $defaultRate = $frozen ? (int) $invoice->vat_rate : TaxContext::for(now())->rate(TaxCategory::Standard);
+        [$smallBusiness, $defaultRate] = $this->lineTax($invoice);
         $included = (bool) $invoice->prices_include_vat;
         $free = $invoice->items->whereNull('payment_installment_id')->map(fn (InvoiceItem $item) => $item->asQuoteItem());
         $discount = Quote::computeTotals($free, $invoice->discount_type, $invoice->discount_value)['discount_amount'];
@@ -400,17 +449,24 @@ class InvoiceMergeData implements MergeDataProvider
             ];
         }
 
-        $vat = $quote->vat_mode === 'standard' ? (int) $quote->vat_amount : 0;
+        $switched = InvoiceFigures::taxedAfterSwitch($quote, $invoice);
+        $repriced = $switched === null ? null : InvoiceFigures::repriced($quote, $invoice);
+        $vat = match (true) {
+            $repriced !== null => array_sum(array_column($repriced, 'vat')),
+            $quote->vat_mode === 'standard' => (int) $quote->vat_amount,
+            default => 0,
+        };
+        $net = $repriced === null ? (int) $quote->net : array_sum(array_column($repriced, 'net'));
         $deposits = InvoiceFigures::deposits($invoice);
         $deviation = $this->deviation($invoice, $final, $deposits);
 
         return [
-            'lines' => $quote->hasSlider() ? $this->sliderLine($quote) : $this->quoteLines($quote),
+            'lines' => $quote->hasSlider() ? $this->sliderLine($quote) : $this->quoteLines($quote, $switched),
             'deposits' => $this->deposits($deposits),
             'deviation' => $deviation === 0 ? '' : ($deviation > 0 ? '+' : '−').DocumentMergeData::money(abs($deviation)),
-            'totalNet' => DocumentMergeData::money((int) $quote->net),
+            'totalNet' => DocumentMergeData::money($net),
             'totalVat' => DocumentMergeData::money($vat),
-            'totalGross' => DocumentMergeData::money((int) $quote->net + $vat),
+            'totalGross' => DocumentMergeData::money($net + $vat),
         ];
     }
 
@@ -421,7 +477,7 @@ class InvoiceMergeData implements MergeDataProvider
      *
      * @return list<array<string, string>>
      */
-    private function quoteLines(Quote $quote): array
+    private function quoteLines(Quote $quote, ?TaxContext $switched = null): array
     {
         $lines = $quote->items
             ->reject(fn (QuoteItem $item) => $quote->isConfigurable() && ! $item->isCharged())
@@ -432,7 +488,7 @@ class InvoiceMergeData implements MergeDataProvider
                 'unitPrice' => $item->isIncluded() ? '' : DocumentMergeData::money((int) $item->unit_price),
                 'discount' => $item->discount_amount > 0 ? '−'.DocumentMergeData::money((int) $item->discount_amount) : '',
                 'total' => $item->isIncluded() ? 'enthalten' : DocumentMergeData::money($item->discountedLineTotal()),
-                'vatRate' => TaxRates::percent((int) ($item->vat_rate ?? $quote->vat_rate)).' %',
+                'vatRate' => TaxRates::percent($switched?->rate($item->taxCategory()) ?? (int) ($item->vat_rate ?? $quote->vat_rate)).' %',
             ])
             ->values()
             ->all();

@@ -256,7 +256,7 @@ const hasTyped = computed(() => isAmount(draft.value.discount) || draft.value.ro
   !row.installmentId && !row.quoteItemId && !row.timeQuoteId && (String(row.unitPrice) !== '' || isAmount(row.discount))))
 const priceModeConflict = computed(() => hasTyped.value && wantedMode.value !== draft.value.pricesIncludeVat)
 
-watch([wantedMode, () => draft.value.rows.length, hasTyped], ([included]) => {
+watch([wantedMode, () => draft.value.rows.length], ([included]) => {
   if (hasTyped.value || draft.value.pricesIncludeVat === included) return
 
   draft.value.pricesIncludeVat = included
@@ -308,7 +308,8 @@ const payload = computed(() => {
     contact_id: contact.value?.id,
     contact: newContact.value ?? undefined,
     case_id: project.value?.id,
-    prices_include_vat: quote.prices_include_vat,
+    // Without a typed number there is no unit to keep: the lines' or the studio's applies.
+    prices_include_vat: hasTyped.value ? quote.prices_include_vat : wantedMode.value,
     issued_on: issuedOn.value || null,
     service_on: serviceOn.value || null,
     due_on: dueOn.value || null,
@@ -487,6 +488,7 @@ function saveDraft() {
               :catalog-items="catalogItems"
               :vat-settings="vatSettings"
               :service-on="shownServiceOn"
+              :invoice-payload="payload"
               :errors="errors"
             >
               <Field :label="$t('quotes.outro')">

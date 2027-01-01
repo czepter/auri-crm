@@ -24,6 +24,8 @@ const props = defineProps<{
   importRates?: boolean
   errors?: Record<string, string | undefined>
   initialCalculation?: QuoteCalculation
+  /** The invoice being written: its figures come from the invoice's own calculation, not the quote's. */
+  invoicePayload?: Record<string, unknown>
 }>()
 
 const draft = defineModel<QuoteDraft>({ required: true })
@@ -44,8 +46,11 @@ const rate = computed(() => validCents(draft.value.slider.hourlyRate))
 const hours = computed(() => draft.value.slider.hours ?? draft.value.slider.minHours ?? 0)
 
 const calculation = useQuoteCalculation(
-  () => ({ ...calculationPayload(draft.value), quote_id: props.quoteId || undefined, paper_rate: props.importRates ? props.vatSettings.rate : undefined, service_on: props.serviceOn || undefined }),
+  () => props.invoicePayload
+    ? { ...props.invoicePayload, format: 'figures' }
+    : { ...calculationPayload(draft.value), quote_id: props.quoteId || undefined, paper_rate: props.importRates ? props.vatSettings.rate : undefined, service_on: props.serviceOn || undefined },
   props.initialCalculation,
+  props.invoicePayload ? '/rechnungen/vorschau' : undefined,
 )
 const figures = computed(() => calculation.value?.figures)
 const vat = computed(() => calculation.value?.vatSettings ?? props.vatSettings)
@@ -234,7 +239,7 @@ function endDrag() {
     <div class="flex items-start gap-8 max-[640px]:flex-col max-[640px]:gap-4">
       <div v-if="$slots.default" class="min-w-0 flex-1 max-[640px]:w-full"><slot /></div>
       <div class="ml-auto flex w-[220px] flex-none flex-col gap-2 pt-2">
-        <div class="flex justify-between text-small text-ink-2">
+        <div v-if="!figures?.offset" class="flex justify-between text-small text-ink-2">
           <span>{{ $t('quotes.subtotal') }}</span>
           <span class="tabular-nums">{{ formatEuros(figures?.subtotal ?? 0) }}</span>
         </div>
@@ -262,8 +267,18 @@ function endDrag() {
           </div>
           <div class="flex justify-between border-t border-rule pt-2 text-body font-semibold">
             <span>{{ $t('quotes.total') }}</span>
-            <span class="tabular-nums">{{ formatEuros(figures?.gross ?? 0) }}</span>
+            <span class="tabular-nums">{{ formatEuros((figures?.offset ? figures.total : figures?.gross) ?? 0) }}</span>
           </div>
+          <template v-if="figures?.offset">
+            <div class="flex justify-between text-small text-ink-2">
+              <span>{{ $t('quotes.offset') }}</span>
+              <span class="tabular-nums">−{{ formatEuros(figures.offset) }}</span>
+            </div>
+            <div class="flex justify-between text-body font-semibold">
+              <span>{{ $t('quotes.payable') }}</span>
+              <span class="tabular-nums">{{ formatEuros(figures.gross) }}</span>
+            </div>
+          </template>
         </template>
         <p v-else-if="vat.note" class="text-small  text-ink-2">{{ vat.note }}</p>
       </div>

@@ -122,3 +122,16 @@ describe('Preismodus der Rechnung', () => {
     sent.errors = {}
   })
 })
+
+describe('Summen der Rechnung', () => {
+  it('shows what the invoice calculation answers', async () => {
+    const figures = { lines: [45_000], subtotal: 45_000, discountAmount: 0, net: 84_034, vatLines: [{ rate: 1900, net: 84_034, vat: 15_966 }], vatAmount: 15_966, total: 100_000, offset: 55_000, gross: 45_000 }
+    const fetched = vi.fn(async (url: string) => new Response(JSON.stringify(url === '/rechnungen/vorschau' ? { figures, vatSettings: { mode: 'standard', rate: 1900, note: null } } : {}), { status: url === '/rechnungen/vorschau' ? 200 : 404 }))
+    vi.stubGlobal('fetch', fetched)
+    const { root } = mount()
+
+    await vi.waitFor(() => expect(root.textContent).toContain(de.quotes.payable))
+    expect(root.textContent!.replaceAll(/\s/g, ' ')).toContain('1.000,00 €')
+    vi.unstubAllGlobals()
+  })
+})

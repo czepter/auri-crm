@@ -2297,7 +2297,7 @@ final class InvoiceFigures
             array_sum(array_column($rates, 'net')),
             array_sum(array_column($rates, 'vat')),
             $rate,
-            $final->offset > 0 ? null : $quote->vat_note,
+            $final->offset > 0 || $invoice->vat_mode === 'standard' ? null : $quote->vat_note,
             $rates,
             offset: $final->offset,
         );
@@ -3633,12 +3633,20 @@ final class InvoiceFigures
         return count($quoteLines) < 2 ? $figures : $figures->splitOver($quoteLines);
     }
 
+    /** A § 19 quote carries no rates; billed after the switch, each position takes its category's. */
+    public static function taxedAfterSwitch(Quote $quote, ?Invoice $invoice): ?TaxContext
+    {
+        return $quote->vat_mode === 'small_business' && $invoice?->vat_mode === 'standard'
+            ? TaxContext::for($invoice->issued_at, $invoice->service_on)
+            : null;
+    }
+
     /**
      * R3: a § 19 quote billed after the switch keeps its price; the VAT is in it.
      *
      * @return list<array{rate: int, net: int, vat: int}>
      */
-    private static function repriced(Quote $quote, ?Invoice $invoice, ?int $gross = null): array
+    public static function repriced(Quote $quote, ?Invoice $invoice, ?int $gross = null): array
     {
         $weights = [];
 
