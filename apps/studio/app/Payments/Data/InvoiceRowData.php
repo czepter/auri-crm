@@ -73,6 +73,7 @@ class InvoiceRowData extends Data
         public int $refundable = 0,
         #[Optional]
         public bool $canIssueCreditNote = false,
+        #[Optional]
         public ?string $finalInvoiceNumber = null,
     ) {}
 

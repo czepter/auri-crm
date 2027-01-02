@@ -1161,7 +1161,7 @@ secondReminderDraftPending: boolean,
 refunded: number,
 refundable: number,
 canIssueCreditNote?: boolean,
-finalInvoiceNumber: string | null,
+finalInvoiceNumber?: string | null,
 };
 export type PaymentInstallmentData = {
 id: string,
