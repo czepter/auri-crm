@@ -75,6 +75,8 @@ class InvoiceRowData extends Data
         public bool $canIssueCreditNote = false,
         #[Optional]
         public ?string $finalInvoiceNumber = null,
+        #[Optional]
+        public ?string $paidDueOn = null,
     ) {}
 
     /** The standing Schlussrechnung that counts on this invoice; the storno asks first. */
@@ -155,6 +157,7 @@ class InvoiceRowData extends Data
             statusLabel: __("payments.invoiceStatus.{$invoice->status()}"),
             overdueDays: self::overdueDays($invoice),
             settledOn: $invoice->settledOn()?->format('Y-m-d'),
+            paidDueOn: $invoice->paidDueOn()?->format('Y-m-d'),
             cancelledOn: $invoice->cancelled_at?->setTimezone($timezone)->format('Y-m-d'),
             sentOn: $invoice->sent_at?->setTimezone($timezone)->format('Y-m-d'),
             viewedOn: $invoice->views->where('counts', true)->min('viewed_at')?->setTimezone($timezone)->format('Y-m-d'),

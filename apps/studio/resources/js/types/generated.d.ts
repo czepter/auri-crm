@@ -1162,6 +1162,7 @@ refunded: number,
 refundable: number,
 canIssueCreditNote?: boolean,
 finalInvoiceNumber?: string | null,
+paidDueOn?: string | null,
 };
 export type PaymentInstallmentData = {
 id: string,

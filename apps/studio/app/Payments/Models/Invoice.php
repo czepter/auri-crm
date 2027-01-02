@@ -260,6 +260,13 @@ class Invoice extends Model
             ->min();
     }
 
+    public function paidDueOn(): ?CarbonInterface
+    {
+        return $this->isPaid()
+            ? $this->installments->reject->isCancelled()->map(fn (PaymentInstallment $row) => $this->payableOn($row))->max()
+            : null;
+    }
+
     /**
      * AURIC-341: a rate billed after its date is payable from due_on, never
      * before the invoice itself. An invoice without due_on predates the rule

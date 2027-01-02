@@ -478,4 +478,102 @@ describe('AURIC-816 Boards 02/03/10 InvoiceReminderDrawer', () => {
 
     app.unmount()
   })
+
+  it('shows the due date, not the payment day, for a paid invoice', async () => {
+    const invoice: App.Payments.Data.InvoiceRowData = {
+      id: 'inv-skip',
+      number: 'RE-2026-77',
+      issuedOn: '2026-12-01',
+      projectId: 'p-1',
+      projectName: 'Hochzeit Weber',
+      contact: 'Elena Weber',
+      amount: 100_000,
+      paidAmount: 100_000,
+      openAmount: 0,
+      overdueAmount: 0,
+      credited: 25_000,
+      dueOn: null,
+      paidDueOn: '2026-12-15',
+      status: 'paid',
+      statusLabel: 'Bezahlt',
+      overdueDays: null,
+      settledOn: '2026-12-02',
+      cancelledOn: null,
+      sentOn: '2026-12-01',
+      viewedOn: null,
+      views: [],
+      hasDocument: true,
+      imported: false,
+      fileName: null,
+      openInstallments: [],
+      creditNotes: [
+        {
+          id: 'cn-skip-1',
+          number: 'GS-2026-01',
+          amount: 25_000,
+          refundAmount: 25_000,
+          issuedOn: '2026-12-10',
+          reason: 'Extern erstattet',
+          hasDocument: true,
+          imported: false,
+          fileName: null,
+          stripeRefundSkippedAt: '2026-12-10T10:00:00+01:00',
+          stripeRefundSkippedByName: 'Christian Bergmann',
+        },
+      ],
+      hasUndatedTick: false,
+      hasPaidInstallment: true,
+      firstReminderSentAt: null,
+      secondReminderSentAt: null,
+      lastRemindedAt: null,
+      reminderPausedAt: null,
+      reminderEscalatedAt: null,
+      nextReminderOn: null,
+      escalateOn: null,
+      reminderInstallmentId: null,
+      hasPendingStripePayment: false,
+      mailRecipientName: 'Elena Weber',
+      mailRecipientEmail: 'elena@example.test',
+      mailBlocker: null,
+      legacyReminded: false,
+      automationInstallmentId: null,
+      automationPausedAt: null,
+      secondReminderDraftPending: false,
+      refunded: 0,
+      refundable: 0,
+    }
+
+    window.history.replaceState({}, '', '/rechnungen?filter=credits')
+    const root = document.createElement('div')
+    document.body.append(root)
+    const app = createApp({
+      render: () => h(Index, {
+        invoices: [invoice],
+        drafts: [],
+        creditNoteDrafts: [],
+        exportYears: [],
+        canUpload: false,
+        canCreate: false,
+        canManageContracts: true,
+      }),
+    })
+    app.config.globalProperties.$page = {
+      url: '/rechnungen?filter=credits',
+      props: {
+        brand: 'Atelier Nordlicht',
+        brandLogo: null,
+        nav: {},
+        flash: {},
+        auth: { user: { name: 'Christian Bergmann' }, can: ['manage_contracts'] },
+      },
+    } as never
+    app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
+    app.mount(root)
+    await settle()
+
+    expect(root.textContent).toContain('15.12.2026')
+    expect(root.textContent).not.toContain('02.12.2026')
+
+    app.unmount()
+  })
 })

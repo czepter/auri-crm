@@ -147,8 +147,8 @@ function dueLabel(invoice: Invoice): { text: string; late: boolean } | null {
       return { text: t('invoicesOverview.dueIn', left), late: false }
     }
   }
-  if (invoice.status === 'paid' && invoice.settledOn) {
-    return { text: dayMonth(invoice.settledOn, true), late: false }
+  if (invoice.status === 'paid') {
+    return invoice.paidDueOn ? { text: dayMonth(invoice.paidDueOn, true), late: false } : null
   }
   if (invoice.status === 'cancelled' && invoice.cancelledOn) {
     return { text: dayMonth(invoice.cancelledOn, true), late: false }
