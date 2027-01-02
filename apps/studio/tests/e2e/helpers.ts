@@ -68,7 +68,7 @@ export async function arrive(page: Page): Promise<void> {
   await signIn(page)
 }
 
-/** The invoice form asks for the studio's business data first, on a fresh database. */
+/** Invoice and quote forms ask for the studio's business data first, on a fresh database. */
 export async function passInvoiceGate(page: Page): Promise<void> {
   const gate = page.getByRole('dialog')
   if (!(await gate.waitFor({ timeout: 3000 }).then(() => true, () => false))) return

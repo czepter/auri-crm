@@ -1,7 +1,7 @@
 <?php
 
-use App\Enums\StaffRole;
 use App\Enums\Capability;
+use App\Enums\StaffRole;
 use App\Quotes\Actions\MarkQuoteSent;
 use App\Quotes\Actions\SendQuote;
 use App\Quotes\Enums\QuoteStatus;

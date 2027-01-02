@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { arrive } from './helpers'
+import { arrive, passInvoiceGate } from './helpers'
 
 test('keeps an introduction typed right before sending by mail', async ({ page }) => {
   const errors: string[] = []
@@ -7,6 +7,7 @@ test('keeps an introduction typed right before sending by mail', async ({ page }
 
   await arrive(page)
   await page.goto('/angebote/neu')
+  await passInvoiceGate(page)
 
   await page.getByRole('searchbox', { name: 'Projekt oder Anfrage suchen' }).fill('E2E Portrait')
   await page.getByRole('button', { name: /E2E Portrait/ }).click()
