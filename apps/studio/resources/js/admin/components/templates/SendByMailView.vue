@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, provide, ref } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
 import { Button } from '@/ui/button'
 import BackButton from '@/ui/page/BackButton.vue'
@@ -13,6 +13,7 @@ import DocumentEditor from '@/admin/components/templates/DocumentEditor.vue'
 import { Toaster } from '@/ui/sonner'
 import { fromPlainText, toPlainText } from '@/admin/documents/blocks/serialize'
 import type { EditorDocument, PaletteEntry } from '@/admin/documents/blocks/types'
+import { EDITOR_FLUSHES } from '@/admin/lib/editorFlush'
 
 // Full-screen compose view for every "per E-Mail senden": recipient, subject
 // and message on the left, the mail on the right — the split pixieset's own
@@ -94,9 +95,19 @@ const previewHtml = computed(() =>
   ),
 )
 
-function send() {
+const editorFlushes = new Set<() => Promise<void>>()
+provide(EDITOR_FLUSHES, editorFlushes)
+let flushing = false
+
+async function send() {
   // aria-disabled keeps the button focusable, so it does not stop the click itself.
-  if (props.processing || props.blocked || props.reason) return
+  if (flushing || props.processing || props.blocked || props.reason) return
+  flushing = true
+  try {
+    await Promise.all([...editorFlushes].map((flush) => flush()))
+  } finally {
+    flushing = false
+  }
   emit('send', { subject: subject.value, message: message.value })
 }
 </script>
