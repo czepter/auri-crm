@@ -26,7 +26,7 @@ test('keeps an introduction typed right before sending by mail', async ({ page }
 })
 
 /** Types into the message and sends at once; the request is stopped, so no mail leaves. */
-async function sentMessage(page: Page, addition: string): Promise<string> {
+async function sentMessage(page: Page, addition: string, { resend = false } = {}): Promise<string> {
   let body = ''
   await page.route(/\/(versenden|nachfassen)$/, async (route) => {
     if (route.request().method() !== 'POST') return route.fallback()
@@ -38,9 +38,7 @@ async function sentMessage(page: Page, addition: string): Promise<string> {
   await page.keyboard.press('Control+End')
   await page.keyboard.type(addition)
   await page.getByRole('button', { name: 'Senden', exact: true }).click()
-  // A resend asks first.
-  const confirm = page.getByRole('button', { name: 'Erneut senden' })
-  if (await confirm.isVisible()) await confirm.click()
+  if (resend) await page.getByRole('button', { name: 'Erneut senden' }).click()
   await expect.poll(() => body).not.toBe('')
 
   return body
@@ -77,5 +75,10 @@ test('sends what was typed last with an invoice', async ({ page }) => {
   else if (!page.url().endsWith('/versenden')) await page.goto(`${page.url()}/versenden`)
   await expect(page).toHaveURL(/\/rechnungen\/[^/]+\/versenden/)
 
-  expect(await sentMessage(page, ' Zusatz zur Rechnung')).toContain('Zusatz zur Rechnung')
+  const compose = page.url()
+  await page.getByRole('button', { name: 'Senden', exact: true }).click()
+  await expect(page).toHaveURL(/\/rechnungen$/)
+  await page.goto(compose)
+
+  expect(await sentMessage(page, ' Zusatz zur Rechnung', { resend: true })).toContain('Zusatz zur Rechnung')
 })
