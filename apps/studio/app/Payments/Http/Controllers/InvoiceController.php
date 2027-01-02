@@ -15,9 +15,11 @@ use App\Crm\Actions\CreateTask;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Data\ContactSuggestionData;
+use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Task;
@@ -719,7 +721,9 @@ class InvoiceController extends Controller
 
         $recipient = self::mailRecipient($invoice);
         $contact = $recipient->contact;
-        $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE))->toMail($contact ?? (object) []);
+        // A stand-in for the link send() issues, so the preview has the button the mail will have.
+        $link = $invoice->case === null ? null : new IssuedDeepLink(config('portal.url').'/link', ClientDeepLink::expiryFor(DeepLinkTarget::Invoice, $invoice->case));
+        $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE, $link))->toMail($contact ?? (object) []);
 
         return Inertia::render('Invoices/Send', [
             'invoiceId' => $invoice->public_id,
