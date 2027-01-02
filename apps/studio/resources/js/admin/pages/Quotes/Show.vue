@@ -204,7 +204,7 @@ function when(iso: string) {
           {{ $t('invoicesCreate.saveDraft') }}
         </Button>
         <div class="flex">
-          <QuoteActions :project-id="projectId" :quote="quote" :can-manage-quotes="canManageQuotes" />
+          <QuoteActions :project-id="projectId" :quote="quote" :can-manage-quotes="canManageQuotes" :before-send="() => workspace?.saveNow()" />
         </div>
       </template>
 

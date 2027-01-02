@@ -93,7 +93,7 @@ onMounted(() => {
           {{ $t('invoicesCreate.saveDraft') }}
         </Button>
         <div v-if="project && drafts.length === 1" class="flex">
-          <QuoteActions :project-id="project.id" :quote="drafts[0]" :can-manage-quotes="true" />
+          <QuoteActions :project-id="project.id" :quote="drafts[0]" :can-manage-quotes="true" :before-send="() => workspace?.saveNow()" />
         </div>
       </template>
 

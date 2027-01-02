@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import EditorJS from '@editorjs/editorjs'
 import Header from '@editorjs/header'
 import List from '@editorjs/list'
@@ -20,6 +20,7 @@ import {
 } from '@/admin/documents/blocks/printTools'
 import { ROW_SPECS } from '@/admin/documents/blocks/rowSpecs'
 import type { EditorDocument, PaletteEntry } from '@/admin/documents/blocks/types'
+import { EDITOR_FLUSHES } from '@/admin/lib/editorFlush'
 
 // The Editor.js shell. Vanilla instance rather than a wrapper package: the
 // library is framework-agnostic and its lifecycle is two calls, so a wrapper
@@ -65,6 +66,18 @@ const registry = {
   ...Object.fromEntries(ROW_SPECS.map((spec) => [spec.type, rowsTool(spec)])),
 }
 
+async function flush() {
+  // Editor.js may still report a change after the instance is gone.
+  if (editor === null) return
+
+  await editor.isReady
+  const data = (await editor.save()) as EditorDocument
+  model.value = data
+}
+
+const flushes = inject(EDITOR_FLUSHES, null)
+flushes?.add(flush)
+
 // Extracted so onMounted and the palette watcher build an instance exactly
 // one way — the tool set is only ever set at construction (see the watcher
 // below for why).
@@ -85,9 +98,7 @@ function create(data: EditorDocument): EditorJS {
     },
     // Editor.js fires onChange on every keystroke; save() is cheap (it walks
     // the block list) and the preview pane is what debounces the round trip.
-    onChange: async () => {
-      model.value = (await editor!.save()) as EditorDocument
-    },
+    onChange: () => void flush(),
   })
 
   if (props.narrow) {
@@ -102,6 +113,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  flushes?.delete(flush)
   editor?.destroy()
   editor = null
 })
