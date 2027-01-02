@@ -4,16 +4,22 @@ use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Enums\CaseContactRole;
 use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GallerySet;
 use App\Media\Models\Asset;
 use App\Models\StudioSettings;
+use App\Payments\Actions\CancelInvoice;
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Enums\CancellationKind;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Notifications\InvoiceSent;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -219,4 +225,168 @@ it('switches cleanly from a gallery session to an invoice link on the same proje
     $this->get($invoicePath)->assertOk();
     expect(session('portal_scope_gallery'))->toBeNull()
         ->and(session('portal_scope_invoice'))->toBe($invoice->public_id);
+});
+
+/** The mail link's own page for an invoice the portal itself does not show. */
+function linkedPath(Invoice $invoice): string
+{
+    $link = ClientDeepLink::query()->where('target_id', $invoice->public_id)->sole();
+
+    return "/link/{$link->public_id}/rechnung";
+}
+
+function lockPortal(string $how, ClientCase $project, Contact $contact): void
+{
+    match ($how) {
+        'hidden project' => $project->update(['portal_visible' => false]),
+        'status off for the studio' => StudioSettings::query()->first()->update(['portal_payment_status_enabled' => false]),
+        'status off for the contact' => $contact->forceFill(['portal_overrides' => ['payment_status' => false]])->save(),
+    };
+    Cache::store('redis')->flush();
+}
+
+it('opens the invoice behind the mail link when the portal does not show it', function (string $how) {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    lockPortal($how, $project, $contact);
+    $path = linkedPath($invoice);
+    Storage::disk('documents')->put('invoices/linked.pdf', '%PDF');
+    $invoice->update(['pdf_path' => 'invoices/linked.pdf']);
+
+    scopedRedeem($url)->assertStatus(409)->assertHeader('X-Inertia-Location', $path);
+
+    $props = $this->get($path)->assertOk()->viewData('page')['props'];
+    expect($props['invoice']['id'])->toBe($invoice->public_id)
+        ->and($props['payInstallmentId'])->toBeNull()
+        ->and($props['linkedBase'])->toBe($path);
+    $this->get("{$path}/pdf")->assertOk();
+    $this->get("/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}")->assertNotFound();
+})->with(['hidden project', 'status off for the studio', 'status off for the contact']);
+
+it('leads from the button of the mail to the invoice of a hidden project', function () {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    lockPortal('hidden project', $project, $contact);
+    $link = app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Invoice, $invoice->public_id);
+    $button = (new InvoiceSent($invoice, 'Rechnung', null, $link))->toMail($contact)->actionUrl;
+
+    $path = scopedRedeem($button)->headers->get('X-Inertia-Location');
+
+    expect($this->get($path)->assertOk()->viewData('page')['props']['invoice']['number'])->toBe($invoice->number);
+});
+
+it('comes back to the linked invoice after the sign-in', function () {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    lockPortal('hidden project', $project, $contact);
+    $path = linkedPath($invoice);
+    $this->travel(8)->days();
+
+    scopedRedeem($url)->assertHeader('X-Inertia-Location', '/anmelden?ziel='.rawurlencode($path));
+
+    $this->actingAs($contact, 'portal');
+    scopedRedeem($url)->assertHeader('X-Inertia-Location', $path);
+    $this->get($path)->assertOk();
+});
+
+it('answers 404 for a link that is not this invoice link', function () {
+    [$project, $invoice, $contact] = invoiceLink();
+    [$otherProject, $otherInvoice, $otherContact] = invoiceLink();
+    [$gallery] = galleryLink();
+    lockPortal('hidden project', $project, $contact);
+    lockPortal('hidden project', $otherProject, $otherContact);
+    $quote = app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Quote);
+    $foreign = linkedPath($otherInvoice);
+    $wrongTarget = '/link/'.ClientDeepLink::query()->latest('id')->where('target', DeepLinkTarget::Quote)->sole()->public_id.'/rechnung';
+
+    $this->actingAs($contact, 'portal');
+
+    foreach ([$foreign, "{$foreign}/pdf", $wrongTarget, "{$wrongTarget}/pdf"] as $path) {
+        $this->get($path)->assertNotFound();
+    }
+});
+
+it('opens nothing else with the session of an invoice link', function () {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    $second = app(IssueInvoice::class)(PaymentInstallment::factory()->for($project->paymentPlan, 'plan')->create(['amount' => 500]))->fresh();
+    app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Invoice, $second->public_id);
+    [$otherProject, $otherInvoice, $otherContact] = invoiceLink();
+    lockPortal('hidden project', $project, $contact);
+    scopedRedeem($url);
+
+    $this->get(linkedPath($second))->assertNotFound();
+    $this->get(linkedPath($otherInvoice))->assertNotFound();
+    $this->get("/projekte/{$project->public_id}/angebot")->assertRedirect();
+    $this->assertGuest('portal');
+});
+
+it('does not let another mail link session read an invoice link it never opened', function () {
+    [$project, $invoice, $contact] = invoiceLink();
+    lockPortal('hidden project', $project, $contact);
+    $form = app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Message);
+    scopedRedeem($form->url);
+
+    $this->get(linkedPath($invoice))->assertNotFound();
+});
+
+it('opens only the credit notes of the linked invoice', function () {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    [, $otherInvoice] = invoiceLink();
+    [$note, $otherNote] = collect([$invoice, $otherInvoice])->map(function (Invoice $one) {
+        $one->installments->first()->forceFill(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => today()])->save();
+
+        return app(IssueCreditNote::class)($one->fresh(), 100, 'x');
+    });
+    lockPortal('hidden project', $project, $contact);
+    $path = linkedPath($invoice);
+    scopedRedeem($url);
+
+    $props = $this->get($path)->assertOk()->viewData('page')['props'];
+    expect(array_column($props['invoice']['creditNotes'], 'id'))->toBe([$note->public_id]);
+    $this->get("{$path}/gutschrift/{$otherNote->public_id}")->assertNotFound();
+});
+
+it('shows a cancelled invoice as cancelled behind its link', function () {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    app(CancelInvoice::class)($invoice, CancellationKind::Correction, 'x');
+    lockPortal('hidden project', $project, $contact);
+    $path = linkedPath($invoice);
+    scopedRedeem($url);
+
+    $props = $this->get($path)->assertOk()->viewData('page')['props'];
+    expect($props['invoice']['status'])->toBe('cancelled')
+        ->and($props['payInstallmentId'])->toBeNull();
+    $this->get("{$path}/pdf")->assertNotFound();
+});
+
+it('closes the linked invoice with the link', function (string $how) {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    lockPortal('hidden project', $project, $contact);
+    $path = linkedPath($invoice);
+    scopedRedeem($url);
+
+    match ($how) {
+        'revoked' => ClientDeepLink::query()->update(['revoked_at' => now()]),
+        'new address' => $contact->update(['email' => 'neu@beispiel.de']),
+        'left the project' => $project->contacts()->detach($contact->id),
+    };
+
+    foreach ([$path, "{$path}/pdf"] as $url) {
+        expect($this->get($url)->status())->toBeIn([302, 404]);
+    }
+})->with(['revoked', 'new address', 'left the project']);
+
+it('offers a new link once the linked invoice has run out', function () {
+    [$project, $invoice, $contact] = invoiceLink();
+    lockPortal('hidden project', $project, $contact);
+    $path = linkedPath($invoice);
+    $this->travel(31)->days();
+    $this->actingAs($contact, 'portal');
+
+    $this->get($path)->assertRedirect('/link/abgelaufen');
+    $this->get("{$path}/pdf")->assertRedirect('/link/abgelaufen');
+});
+
+it('does not send an imported invoice to a page that is not there', function () {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    $invoice->forceFill(['imported_at' => now()])->save();
+
+    scopedRedeem($url)->assertHeader('X-Inertia-Location', "/projekte/{$project->public_id}");
 });

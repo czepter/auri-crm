@@ -174,6 +174,14 @@ Route::middleware('portal.maintenance')->group(function () {
         Route::delete('/link/{link}/fragebogen/datei/{file}', [QuestionnaireController::class, 'destroyLinkedFile'])
             ->name('portal.linked.questionnaire.file.destroy');
 
+        // The invoice behind a mail link, whatever the project and payment_status switches say. No checkout here.
+        Route::get('/link/{link}/rechnung', [PaymentController::class, 'showLinked'])
+            ->name('portal.linked.invoice.show');
+        Route::get('/link/{link}/rechnung/pdf', [PaymentController::class, 'invoiceLinked'])
+            ->name('portal.linked.invoice.pdf');
+        Route::get('/link/{link}/rechnung/gutschrift/{creditNote}', [PaymentController::class, 'creditNoteLinked'])
+            ->name('portal.linked.invoice.credit-note');
+
         // Mockup 07. Reads only the artifact M-01's queued job already
         // stored — see App\Portal\Http\Controllers\ContractController.
         Route::get('/projekte/{case}/vertrag', [ContractController::class, 'show'])

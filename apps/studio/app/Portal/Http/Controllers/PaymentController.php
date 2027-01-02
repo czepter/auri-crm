@@ -2,7 +2,9 @@
 
 namespace App\Portal\Http\Controllers;
 
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Documents\Actions\RecordDocumentView;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
@@ -18,6 +20,7 @@ use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PaymentSettings;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
+use App\Portal\Support\LinkedCase;
 use App\Quotes\Enums\QuoteStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -122,10 +125,38 @@ class PaymentController extends Controller
         string $invoice,
         InvoiceMergeData $mergeData,
     ): Response {
-        $contact = auth('portal')->user();
         [$found, $row] = $this->find($case, $invoice);
 
         $record($request, $row, 'portal');
+        $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true) && ! $one->isCancelled() && $one->remaining() > 0);
+
+        return $this->page($found, $row, $mergeData, [
+            'showSwitcher' => auth('portal')->user()->visibleProjects()->count() > 1,
+            // #408 / AURIC-810: Stripe only for full unpaid single-rate invoices.
+            'payInstallmentId' => (bool) StudioSettings::current()->payments_stripe_enabled
+                && $open !== null
+                && InvoicePaymentRule::allowsStripeCheckout($open)
+                ? $open->public_id
+                : null,
+        ]);
+    }
+
+    public function showLinked(Request $request, RecordDocumentView $record, ClientDeepLink $link, InvoiceMergeData $mergeData): Response
+    {
+        $row = $this->linked($link);
+
+        $record($request, $row, 'portal');
+
+        return $this->page($link->case, $row, $mergeData, [
+            'showSwitcher' => false,
+            'payInstallmentId' => null,
+            'linkedBase' => "/link/{$link->public_id}/rechnung",
+        ]);
+    }
+
+    /** @param array<string, mixed> $extra */
+    private function page(ClientCase $found, Invoice $row, InvoiceMergeData $mergeData, array $extra): Response
+    {
 
         // The figures the client's PDF was rendered from; status, credit notes and the button stay live.
         $frozen = $row->pdf_path === null ? null : MergeDataSnapshot::stored($row->pdf_path);
@@ -133,8 +164,7 @@ class PaymentController extends Controller
         $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true) && ! $one->isCancelled() && $one->remaining() > 0);
 
         return Inertia::render('Payments/Invoice', [
-            'contact' => ['name' => $contact->name],
-            'showSwitcher' => $contact->visibleProjects()->count() > 1,
+            'contact' => ['name' => auth('portal')->user()->name],
             'project' => ['id' => $found->public_id, 'name' => $found->name],
             'invoice' => [
                 'id' => $row->public_id,
@@ -155,14 +185,21 @@ class PaymentController extends Controller
                     ->values()
                     ->all(),
             ],
-            // #408 / AURIC-810: Stripe only for full unpaid single-rate invoices.
-            'payInstallmentId' => (bool) StudioSettings::current()->payments_stripe_enabled
-                && $open !== null
-                && InvoicePaymentRule::allowsStripeCheckout($open)
-                ? $open->public_id
-                : null,
             'paymentProcessing' => $open !== null && InvoicePaymentRule::hasPendingStripePayment($open),
+            ...$extra,
         ]);
+    }
+
+    public function invoiceLinked(ClientDeepLink $link): StreamedResponse
+    {
+        $row = $this->linked($link);
+
+        return StoredPdf::response($row, PdfFilename::for($row));
+    }
+
+    public function creditNoteLinked(ClientDeepLink $link, string $creditNote): StreamedResponse
+    {
+        return $this->creditNotePdf($this->linked($link), $creditNote);
     }
 
     /**
@@ -182,11 +219,36 @@ class PaymentController extends Controller
     public function creditNote(string $case, string $invoice, string $creditNote): StreamedResponse
     {
         [, $row] = $this->find($case, $invoice);
+
+        return $this->creditNotePdf($row, $creditNote);
+    }
+
+    private function creditNotePdf(Invoice $row, string $creditNote): StreamedResponse
+    {
         $note = $row->creditNotes->firstWhere('public_id', $creditNote);
 
         abort_if($note === null, 404);
 
         return StoredPdf::response($note, PdfFilename::for($note));
+    }
+
+    /** A mail-link session reads only the invoice whose link it opened; a real sign-in reads any linked one. */
+    private function linked(ClientDeepLink $link): Invoice
+    {
+        $invoice = session('portal_scope_invoice');
+
+        abort_if(
+            session('portal_scope_case') !== null
+            && $invoice !== $link->target_id
+            && ! isset(session('portal_narrow_links', [])["invoice:{$link->target_id}"]),
+            404,
+        );
+
+        return Invoice::query()->own()
+            ->where('case_id', LinkedCase::for($link, DeepLinkTarget::Invoice)->id)
+            ->where('public_id', $link->target_id)
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'items'])
+            ->firstOrFail();
     }
 
     /** @return array{0: ClientCase, 1: Invoice} */

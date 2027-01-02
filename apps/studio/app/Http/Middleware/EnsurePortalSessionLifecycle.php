@@ -258,6 +258,11 @@ class EnsurePortalSessionLifecycle
             return $request->routeIs('gallery.*', 'portal.gallery.*', 'portal.galleries.*') && $this->routeGallery($request)?->public_id === $gallery;
         }
 
+        // PaymentController::linked answers 404 for any other link and keeps the session.
+        if ($request->routeIs('portal.linked.invoice.*')) {
+            return true;
+        }
+
         if (! $request->routeIs('portal.payments.*')) {
             return false;
         }

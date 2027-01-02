@@ -6,7 +6,7 @@
  * demselben InvoiceDocument, aus dem die fünf Drucklayouts lesen.
  */
 import { router } from '@inertiajs/vue3'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import InvoiceSheet, { type InvoicePage } from '@/portal/components/InvoiceSheet.vue'
 import PortalDot from '@/portal/components/PortalDot.vue'
 import PortalBack from '@/portal/components/PortalBack.vue'
@@ -32,7 +32,12 @@ const props = defineProps<{
   }
   payInstallmentId: string | null
   paymentProcessing?: boolean
+  /** Set on the page a mail link opens, which has no way into the rest of the project. */
+  linkedBase?: string
 }>()
+
+const documentBase = computed(() => props.linkedBase ?? `/projekte/${props.project.id}/zahlungen/${props.invoice.id}`)
+const pdfUrl = computed(() => `${documentBase.value}/${props.linkedBase ? 'pdf' : 'rechnung'}`)
 
 const paying = ref(false)
 
@@ -50,7 +55,7 @@ function payNow() {
 
     <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
-        <PortalBack :href="`/projekte/${project.id}/zahlungen`" />
+        <PortalBack v-if="!linkedBase" :href="`/projekte/${project.id}/zahlungen`" />
         <p class="animate-rise motion-reduce:animate-none mb-4 text-small font-semibold uppercase break-words text-muted-foreground">{{ project.name }}</p>
         <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display font-normal [overflow-wrap:anywhere]">
           {{ $t('portal.invoiceTitle', { number: invoice.number }) }}
@@ -77,7 +82,7 @@ function payNow() {
           >
             <component
               :is="note.hasDocument ? 'a' : 'span'"
-              :href="note.hasDocument ? `/projekte/${project.id}/zahlungen/${invoice.id}/gutschrift/${note.id}` : undefined"
+              :href="note.hasDocument ? `${documentBase}/gutschrift/${note.id}` : undefined"
               :target="note.hasDocument ? '_blank' : undefined"
               class="min-w-0 [overflow-wrap:anywhere] text-muted-foreground"
               :class="note.hasDocument && 'hover:text-foreground'"
@@ -90,7 +95,7 @@ function payNow() {
           <a
             v-if="invoice.hasDocument"
             class="text-small [overflow-wrap:anywhere] text-muted-foreground hover:text-foreground"
-            :href="`/projekte/${project.id}/zahlungen/${invoice.id}/rechnung`"
+            :href="pdfUrl"
             target="_blank"
           >{{ $t('portal.invoiceDownload', { number: invoice.number }) }}</a>
 
