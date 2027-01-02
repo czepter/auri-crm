@@ -146,7 +146,7 @@ class InvoiceMergeData implements MergeDataProvider
      * bills a supply made when it is issued, and says so.
      *
      * An invoice written ahead of the service for money already received
-     * prints the day it arrived instead, and says so.
+     * carries the day it arrived beside it, for the header alone.
      *
      * @return array<string, string|list<array<string, string>>>
      */
@@ -171,8 +171,8 @@ class InvoiceMergeData implements MergeDataProvider
         return [
             'number' => $invoice->number,
             'date' => $invoice->issued_at->format('d.m.Y'),
-            'servicePeriod' => $receivedOn?->format('d.m.Y') ?? $invoice->service_on?->format('d.m.Y') ?? $servicePeriod,
-            ...($receivedOn === null ? [] : ['serviceLabel' => 'Zahlungseingang']),
+            'servicePeriod' => $invoice->service_on?->format('d.m.Y') ?? $servicePeriod,
+            ...($receivedOn === null ? [] : ['receivedOn' => $receivedOn->format('d.m.Y')]),
             'description' => $this->description($invoice),
             'net' => DocumentMergeData::money($figures->net),
             'vatRate' => $figures->ratePercentage(),

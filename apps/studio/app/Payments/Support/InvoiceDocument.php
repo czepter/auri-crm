@@ -107,7 +107,9 @@ final class InvoiceDocument
             metaRows: array_values(array_filter([
                 ['Rechnungsnummer', $invoice['number'] ?? ''],
                 ['Rechnungsdatum', $invoice['date'] ?? ''],
-                [$invoice['serviceLabel'] ?? 'Leistungszeitraum', $invoice['servicePeriod'] ?? ''],
+                isset($invoice['receivedOn'])
+                    ? ['Zahlungseingang', $invoice['receivedOn']]
+                    : ['Leistungszeitraum', $invoice['servicePeriod'] ?? ''],
                 ['Fällig am', $invoice['dueOn'] ?? ''],
                 ...self::taxRows($mergeData),
             ], fn (array $row) => $row[1] !== '')),

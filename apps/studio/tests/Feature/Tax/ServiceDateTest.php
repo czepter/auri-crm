@@ -8,6 +8,7 @@ use App\Payments\Actions\IssueInvoice;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
+use App\Payments\Notifications\InvoiceSent;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
@@ -159,7 +160,7 @@ it('prints the payment day only on an invoice written ahead of the service', fun
 it('keeps the label of a snapshot taken without one', function () {
     $invoice = datedInvoice(anotherBookedProject(), ['service_on' => '2026-08-10']);
     $data = app(InvoiceMergeData::class)->forInvoice($invoice);
-    unset($data['invoice']['serviceLabel']);
+    unset($data['invoice']['receivedOn']);
 
     expect(InvoiceDocument::forInvoice($invoice, $data)->metaRows)->toContain(['Leistungszeitraum', '10.08.2026']);
 });
@@ -171,4 +172,17 @@ it('dates a credit note by the date of service of its invoice', function () {
     $note = CreditNote::create(['invoice_id' => $invoice->id, 'number' => 'GS-1', 'amount' => 100, 'reason' => 'x', 'issued_at' => now()]);
 
     expect(app(InvoiceMergeData::class)->forInvoice($invoice, $note)['creditNote']['servicePeriod'])->toBe('10.08.2026');
+});
+
+it('keeps the date of service in the merge field when the header prints the payment day', function () {
+    [$rate] = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    $rate->forceFill(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-10'])->save();
+    $invoice = app(IssueInvoice::class)($rate->fresh(), null, ['service_on' => '2026-09-12', 'intro' => 'Leistungszeitraum: {{ invoice.servicePeriod }}'])
+        ->fresh(['items', 'installments', 'case', 'contact']);
+
+    $document = InvoiceDocument::forInvoice($invoice, app(InvoiceMergeData::class)->forInvoice($invoice));
+
+    expect($document->intro)->toContain('Leistungszeitraum: 12.09.2026')
+        ->and($document->metaRows)->toContain(['Zahlungseingang', '10.08.2026'])
+        ->and(InvoiceSent::mergeData($invoice)['invoice']['servicePeriod'])->toBe('12.09.2026');
 });
