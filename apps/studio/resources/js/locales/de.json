@@ -2996,6 +2996,10 @@
     "galleryGateWrite": "Schreiben Sie uns",
     "messagesBodyPlaceholder": "Ihre Nachricht …",
     "backMessages": "Zu Ihren Nachrichten",
+    "linkExpired": "Der Link ist abgelaufen. Wir schicken Ihnen einen neuen.",
+    "linkExpiredPictures": "Der Link ist abgelaufen. Wir schicken Ihnen einen neuen, er führt direkt zu Ihren Bildern.",
+    "quoteSignatureMissing": "Bitte geben Sie Ihren Vor- und Nachnamen ein.",
+    "quoteTermsMissing": "Bitte bestätigen Sie die Bedingungen.",
     "signName": "Ihr vollständiger Name"
   },
   "galleries": {
