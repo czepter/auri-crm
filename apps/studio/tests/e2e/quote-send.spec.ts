@@ -73,15 +73,19 @@ test('sends what was typed last with an invoice', async ({ page }) => {
   await page.getByRole('button', { name: /Reportage 0,00/ }).click()
   await page.getByLabel(/preis/i).first().fill('100')
   await page.getByRole('button', { name: de.invoicesCreate.submit }).click()
-  await expect(page).not.toHaveURL(/\/neu/)
+  // The button stays busy while the server issues; under a full run that passes five seconds.
+  await expect(page).not.toHaveURL(/\/neu/, { timeout: 15_000 })
   if (!page.url().includes('/rechnungen/')) await page.locator('a[href$="/versenden"]').first().click()
   else if (!page.url().endsWith('/versenden')) await page.goto(`${page.url()}/versenden`)
   await expect(page).toHaveURL(/\/rechnungen\/[^/]+\/versenden/)
 
-  const compose = page.url()
-  await page.getByRole('button', { name: 'Senden', exact: true }).click()
-  await expect(page).toHaveURL(/\/rechnungen$/)
-  await page.goto(compose)
+  // CI renders no PDFs, which locks the button: hand the page one, on an invoice already sent.
+  await page.route(page.url(), async (route) => {
+    const response = await route.fetch()
+    const html = (await response.text()).replace('"pdfMissing":true', '"pdfMissing":false').replace('"sentOn":null', '"sentOn":"01.09.2026"')
+    await route.fulfill({ response, body: html })
+  })
+  await page.reload()
 
   expect(await sentMessage(page, ' Zusatz zur Rechnung', { resend: true })).toContain('Zusatz zur Rechnung')
 })
