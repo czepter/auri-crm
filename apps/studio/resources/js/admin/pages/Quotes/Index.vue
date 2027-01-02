@@ -62,7 +62,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('quotesOverview.title')">
-          <div v-if="quotes.length" class="ml-auto flex items-center gap-2">
+          <div v-if="quotes.length" class="ml-auto flex flex-wrap items-center justify-end gap-2">
             <Button v-if="canUpload" :as="Link" variant="outline" href="/angebote/hochladen">{{ $t('quoteImport.title') }}</Button>
             <Button :as="Link" variant="default" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
           </div>

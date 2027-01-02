@@ -134,7 +134,7 @@ function open(row: Row) {
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('templates.title')">
-          <div class="ml-auto flex items-center gap-2">
+          <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
             <Input :aria-label="$t('templates.search')" v-model="query" class="min-w-60 w-60" type="search" :placeholder="$t('templates.search')" />
             <TemplateCreateDialog
               :kinds="kinds"
