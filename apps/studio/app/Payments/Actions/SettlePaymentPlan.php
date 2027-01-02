@@ -9,8 +9,12 @@ use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteRefundAttempt;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Quotes\Models\Quote;
 use App\Support\AuditLogger;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -70,23 +74,47 @@ class SettlePaymentPlan
                     throw ValidationException::withMessages(['plan' => __('payments.settleAlreadySettled')]);
                 }
 
-                $installments = $plan->installments()->with('invoice.creditNotes')->orderBy('sort_order')->get();
+                $installments = $plan->installments()->with(['invoice.creditNotes', 'invoice.items.installment', 'stripeCheckoutSessions', 'stripeCheckoutSettlements'])->orderBy('sort_order')->get();
                 $this->refuseUndatedTicks($installments);
-                $this->validateCredits($plan, $installments, $decisions);
+                $this->refuseOpenOffsetDeposits($installments);
+                $this->refuseUnvoidableFinals($plan, $installments, $decisions);
+                // A hanging refund is booked next; a session that cannot close must refuse before that.
+                if (CreditNoteRefundAttempt::query()->whereIn('invoice_id', $installments->pluck('invoice_id')->filter())->where('status', 'pending')->exists()) {
+                    $this->closeOpenSessions($installments);
+                }
+
+                $this->reconcilePendingRefunds($installments);
+                $plannedTaxLines = $this->validateCredits($plan, $installments, $decisions);
+
+                foreach ($installments as $installment) {
+                    if (! $installment->isCancelled() && (int) $installment->paid_amount === 0 && InvoicePaymentRule::hasPendingStripePayment($installment)) {
+                        throw ValidationException::withMessages(['plan' => __('payments.manualBlockedByActiveStripe')]);
+                    }
+                }
+
+                // Everything that can still refuse runs before the first Gutschrift is written.
+                $this->closeOpenSessions($installments);
 
                 // Credit notes run in their own committed transactions before the plan closes,
                 // so a later Stripe failure never rolls back an earlier refund's record.
                 $recorded = [];
 
                 foreach ($installments as $installment) {
-                    if ($installment->isCancelled() || (int) $installment->paid_amount === 0) {
+                    $decision = $this->settlementDecision($installment, $decisions);
+
+                    if ($decision === null) {
                         continue;
                     }
 
-                    $recorded[$installment->public_id] = $this->settlePaid($plan, $installment, $decisions[$installment->public_id] ?? [], $actor);
+                    $result = $this->settlePaid($plan, $installment, $decision, $actor, $plannedTaxLines[$installment->public_id] ?? null);
+
+                    // An open rate on a paid invoice is recorded when it leaves the plan below.
+                    if ((int) $installment->paid_amount > 0) {
+                        $recorded[$installment->public_id] = $result;
+                    }
                 }
 
-                return DB::transaction(function () use ($plan, $recorded, $actor) {
+                return DB::transaction(function () use ($plan, $decisions, $recorded, $actor) {
                     ClientCase::query()->whereKey($plan->case_id)->lockForUpdate()->first();
                     Quote::query()->where('case_id', $plan->case_id)->orderBy('id')->lockForUpdate()->get();
                     $locked = PaymentPlan::query()->lockForUpdate()->findOrFail($plan->id);
@@ -96,11 +124,49 @@ class SettlePaymentPlan
                     }
 
                     $dropped = [];
-                    $installments = $locked->installments()->orderBy('id')->lockForUpdate()->get()->sortBy('sort_order')->values();
+                    $installments = $locked->installments()->with('invoice.creditNotes')->orderBy('id')->lockForUpdate()->get()->sortBy('sort_order')->values();
                     $this->refuseUndatedTicks($installments);
+                    $this->refusePendingRefundAttempts($installments);
 
-                    foreach ($installments as $installment) {
-                        if ($installment->isCancelled() || (int) $installment->paid_amount > 0) {
+                    // A Schlussrechnung is voided before the invoices it deducts.
+                    foreach ($installments->sortByDesc(fn (PaymentInstallment $row) => (int) $row->invoice?->offset_amount > 0)->values() as $installment) {
+                        if ($installment->isCancelled()) {
+                            continue;
+                        }
+
+                        if ((int) $installment->paid_amount > 0) {
+                            if ($installment->invoice_id === null
+                                && $installment->status === PaymentInstallmentStatus::Partial) {
+                                $waived = $installment->remaining();
+
+                                if ($waived > 0) {
+                                    $installment->forceFill([
+                                        'amount' => (int) $installment->paid_amount,
+                                        'status' => PaymentInstallmentStatus::Paid,
+                                    ])->save();
+                                    $dropped[] = $installment->quote_id;
+                                    $recorded[$installment->public_id] = [
+                                        'action' => 'keep',
+                                        'amount' => (int) $installment->paid_amount,
+                                        'waived' => $waived,
+                                    ];
+
+                                    continue;
+                                }
+                            }
+
+                            $decision = $decisions[$installment->public_id] ?? [];
+
+                            if (($decision['action'] ?? 'keep') === 'credit' && $installment->invoice !== null) {
+                                $confirmed = (int) ($decision['amount'] ?? $installment->paid_amount);
+                                $refunded = (int) $this->settlementCreditNotes($locked, $installment)
+                                    ->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+
+                                if ($refunded !== $confirmed) {
+                                    throw ValidationException::withMessages(['plan' => __('payments.settleSumMismatch')]);
+                                }
+                            }
+
                             continue;
                         }
 
@@ -132,44 +198,374 @@ class SettlePaymentPlan
     }
 
     /**
+     * An unpaid § 19 invoice would be voided, which its paid Schlussrechnung
+     * forbids; refused before anything is written.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    private function refuseOpenOffsetDeposits(Collection $installments): void
+    {
+        foreach ($installments as $installment) {
+            $invoice = $installment->invoice;
+
+            if ($installment->isCancelled() || $invoice === null || $invoice->isCancelled() || $invoice->paidAmount() > 0) {
+                continue;
+            }
+
+            $final = CancelInvoice::deductingInvoice($invoice);
+
+            if ($final !== null && $final->paidAmount() > 0) {
+                throw ValidationException::withMessages(['plan' => __('payments.settleOffsetDepositOpen', ['number' => $invoice->number, 'final' => $final->number])]);
+            }
+        }
+    }
+
+    /**
+     * An open Schlussrechnung is voided, which a Gutschrift with VAT on a
+     * deducted § 19 invoice forbids — also one this settlement would write.
+     *
      * @param  Collection<int, PaymentInstallment>  $installments
      * @param  array<string, array{action?: string, amount?: int|null}>  $decisions
      */
-    private function validateCredits(PaymentPlan $plan, Collection $installments, array $decisions): void
+    private function refuseUnvoidableFinals(PaymentPlan $plan, Collection $installments, array $decisions): void
     {
-        $plannedByInvoice = [];
+        $live = $installments->reject->isCancelled();
+
+        foreach ($live->pluck('invoice')->filter()->unique('id') as $final) {
+            if ($final->isCancelled() || $final->offset_amount <= 0 || $final->paidAmount() > 0) {
+                continue;
+            }
+
+            $deposits = InvoiceFigures::offsetDeposits($final);
+
+            if ($deposits->contains(fn (Invoice $deposit) => $deposit->creditNotes->flatMap->tax_lines->contains(fn (array $line) => $line['rate'] > 0))) {
+                throw ValidationException::withMessages(['plan' => __('payments.cancelOffsetCredited')]);
+            }
+
+            $writesNote = $live->whereIn('invoice_id', $deposits->pluck('id'))->contains(function (PaymentInstallment $row) use ($plan, $decisions) {
+                $decision = $this->settlementDecision($row, $decisions);
+
+                return $decision !== null && $this->creditDelta($plan, $row, $decision) > 0;
+            });
+
+            // A hanging refund is booked as a Gutschrift by reconcilePendingRefunds().
+            $pending = CreditNoteRefundAttempt::query()->whereIn('invoice_id', $deposits->pluck('id'))->where('status', 'pending')->exists();
+
+            if ($writesNote || $pending) {
+                throw ValidationException::withMessages(['plan' => __('payments.settleOffsetFinalOpen', ['number' => $final->number])]);
+            }
+        }
+    }
+
+    /**
+     * How this settlement treats a row that has money behind it; null leaves
+     * it to be dropped. The one answer for checking and for writing.
+     *
+     * @param  array<string, array{action?: string, amount?: int|null}>  $decisions
+     * @return array{action?: string, amount?: int|null, without_stripe_refund?: bool}|null
+     */
+    private function settlementDecision(PaymentInstallment $installment, array $decisions): ?array
+    {
+        return match (true) {
+            $installment->isCancelled() => null,
+            (int) $installment->paid_amount > 0 => $decisions[$installment->public_id] ?? [],
+            $this->isUnpaidOnPaidCombiInvoice($installment) => ['action' => 'keep'],
+            default => null,
+        };
+    }
+
+    /** @param  array{action?: string, amount?: int|null}  $decision */
+    private function confirmedRefund(PaymentInstallment $installment, array $decision): int
+    {
+        return ($decision['action'] ?? 'keep') === 'credit' ? (int) ($decision['amount'] ?? $installment->paid_amount) : 0;
+    }
+
+    /**
+     * The gross still to be put on a Gutschrift; zero writes none.
+     *
+     * @param  array{action?: string, amount?: int|null}  $decision
+     */
+    private function creditDelta(PaymentPlan $plan, PaymentInstallment $installment, array $decision): int
+    {
+        if ($installment->invoice === null) {
+            return 0;
+        }
+
+        $booked = (int) $this->settlementCreditNotes($plan, $installment)->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+
+        return $installment->remaining() + $this->confirmedRefund($installment, $decision) - $booked;
+    }
+
+    /** @param  Collection<int, PaymentInstallment>  $installments */
+    private function closeOpenSessions(Collection $installments): void
+    {
+        foreach ($installments as $installment) {
+            if (! $installment->isCancelled() && (int) $installment->paid_amount === 0) {
+                InvoicePaymentRule::expireOpenStripeSessions($installment, errorKey: 'plan');
+            }
+        }
+    }
+
+    /**
+     * Reconciles any pending CreditNoteRefundAttempt on plan invoices against
+     * Stripe before validation so 0-EUR transport failures never permanently
+     * block keep or a changed Einbehalt while already-refunded money is booked.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    private function reconcilePendingRefunds(Collection $installments): void
+    {
+        $invoices = $installments->pluck('invoice')->filter()->unique('id');
+
+        foreach ($invoices as $invoice) {
+            $this->issueCreditNote->reconcilePending($invoice);
+            $invoice->unsetRelation('creditNotes');
+            $invoice->load(['creditNotes', 'installments.stripeCheckoutSettlements']);
+        }
 
         foreach ($installments as $installment) {
-            if ($installment->isCancelled() || (int) $installment->paid_amount === 0 || $installment->invoice === null) {
-                continue;
-            }
-
-            $decision = $decisions[$installment->public_id] ?? [];
-
-            if (($decision['action'] ?? 'keep') !== 'credit') {
-                continue;
-            }
-
-            $key = $this->settlementKey($plan, $installment);
-
-            if ($installment->invoice->creditNotes->contains('settlement_key', $key)) {
-                continue;
-            }
-
-            $invoiceId = $installment->invoice->id;
-            $amount = (int) ($decision['amount'] ?? $installment->paid_amount);
-            $remaining = $installment->invoice->paidAmount()
-                - (int) $installment->invoice->creditNotes()->sum('amount')
-                - ($plannedByInvoice[$invoiceId] ?? 0);
-
-            if ($amount < 1 || $amount > $remaining) {
-                throw ValidationException::withMessages([
-                    'amount' => __('payments.creditNoteTooLarge', ['amount' => max(0, $remaining) / 100]),
-                ]);
-            }
-
-            $plannedByInvoice[$invoiceId] = ($plannedByInvoice[$invoiceId] ?? 0) + $amount;
+            $installment->load('stripeCheckoutSettlements');
         }
+    }
+
+    /**
+     * Plans and validates every credit note sequentially (each sees the tax splits
+     * planned for earlier installments on the same invoice) BEFORE any Stripe call.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @param  array<string, array{action?: string, amount?: int|null}>  $decisions
+     * @return array<string, list<array{rate: int, net: int, vat: int}>>
+     */
+    private function validateCredits(PaymentPlan $plan, Collection $installments, array $decisions): array
+    {
+        $plannedByInvoice = [];
+        $plannedRefundByInvoice = [];
+        $plannedItemsByInvoice = [];
+        $plannedNotesByInvoice = [];
+        $plannedTaxLines = [];
+        $resumedTokens = [];
+
+        foreach ($installments as $installment) {
+            $decision = $this->settlementDecision($installment, $decisions);
+
+            if ($decision === null || $installment->invoice === null) {
+                continue;
+            }
+
+            $isCredit = ($decision['action'] ?? 'keep') === 'credit';
+            $skipStripeRefund = (int) $installment->paid_amount === 0 || (bool) ($decision['without_stripe_refund'] ?? false);
+
+            if (! $isCredit) {
+                $alreadyRefund = (int) $this->settlementCreditNotes($plan, $installment)
+                    ->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+
+                if ($alreadyRefund > 0) {
+                    throw ValidationException::withMessages([
+                        'amount' => __('payments.settleAlreadyExceedsAmount', ['refunded' => $alreadyRefund / 100]),
+                    ]);
+                }
+
+                if ($installment->remaining() <= 0) {
+                    continue;
+                }
+            }
+
+            $confirmedRefund = $this->confirmedRefund($installment, $decision);
+            $invoiceId = $installment->invoice->id;
+            $resolved = $this->resolveCreditPlan($plan, $installment, $confirmedRefund);
+
+            if ($resolved['deltaCredit'] === 0) {
+                continue;
+            }
+
+            $resumedTokens[] = $resolved['partKey'];
+
+            $simulatedEarlier = collect($plannedNotesByInvoice[$invoiceId] ?? []);
+            $plannedFigures = $this->issueCreditNote->preflight(
+                $installment->invoice,
+                $resolved['deltaCredit'],
+                refundInstallment: $installment,
+                itemIds: $resolved['itemIds'],
+                settlementKey: $resolved['partKey'],
+                additionalPlannedOnInvoice: $plannedByInvoice[$invoiceId] ?? 0,
+                additionalPlannedItemIds: $plannedItemsByInvoice[$invoiceId] ?? [],
+                simulatedEarlierCreditNotes: $simulatedEarlier,
+                checkStripe: $resolved['deltaRefund'] > 0 && ! $skipStripeRefund,
+                refundAmount: $resolved['deltaRefund'],
+                additionalPlannedRefundOnInvoice: $plannedRefundByInvoice[$invoiceId] ?? 0,
+            );
+
+            if ($plannedFigures !== null) {
+                $plannedByInvoice[$invoiceId] = ($plannedByInvoice[$invoiceId] ?? 0) + $resolved['deltaCredit'];
+                $plannedRefundByInvoice[$invoiceId] = ($plannedRefundByInvoice[$invoiceId] ?? 0) + $resolved['deltaRefund'];
+
+                if ($resolved['itemIds'] !== null) {
+                    $plannedItemsByInvoice[$invoiceId] = [...($plannedItemsByInvoice[$invoiceId] ?? []), ...$resolved['itemIds']];
+                }
+
+                $plannedTaxLines[$installment->public_id] = $plannedFigures->rates;
+                $simulatedNote = new CreditNote([
+                    'amount' => $resolved['deltaCredit'],
+                    'refund_amount' => $resolved['deltaRefund'],
+                    'credited_item_ids' => $resolved['itemIds'],
+                    'tax_lines' => $plannedFigures->rates,
+                    'settlement_key' => $resolved['partKey'],
+                ]);
+                $plannedNotesByInvoice[$invoiceId][] = $simulatedNote;
+            }
+        }
+
+        $this->refusePendingRefundAttempts($installments, $resumedTokens);
+
+        return $plannedTaxLines;
+    }
+
+    /**
+     * @param  Collection<int, PaymentInstallment>  $installments
+     * @param  list<string>  $resumedTokens
+     */
+    private function refusePendingRefundAttempts(Collection $installments, array $resumedTokens = []): void
+    {
+        $invoiceIds = $installments->pluck('invoice_id')->filter()->unique()->values()->all();
+
+        if ($invoiceIds === []) {
+            return;
+        }
+
+        $pending = CreditNoteRefundAttempt::query()
+            ->whereIn('invoice_id', $invoiceIds)
+            ->where('status', 'pending')
+            ->when($resumedTokens !== [], fn ($q) => $q->whereNotIn('request_token', $resumedTokens))
+            ->orderBy('id')
+            ->first();
+
+        if ($pending !== null) {
+            throw ValidationException::withMessages([
+                'plan' => __('payments.settlePendingRefund', ['amount' => ((int) $pending->amount) / 100]),
+            ]);
+        }
+    }
+
+    /**
+     * @return Collection<int, CreditNote>
+     */
+    private function settlementCreditNotes(PaymentPlan $plan, PaymentInstallment $installment): Collection
+    {
+        $invoice = $installment->invoice;
+
+        if ($invoice === null) {
+            return collect();
+        }
+
+        $key = $this->settlementKey($plan, $installment);
+
+        return CreditNote::query()
+            ->where('invoice_id', $invoice->id)
+            ->where(fn ($q) => $q->where('settlement_key', $key)->orWhere('settlement_key', 'like', $key.':part:%'))
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * @return array{alreadyRefund: int, deltaCredit: int, deltaRefund: int, partKey: string, itemIds: list<int>|null, notes: Collection<int, CreditNote>}
+     */
+    private function resolveCreditPlan(PaymentPlan $plan, PaymentInstallment $installment, int $confirmedRefund): array
+    {
+        $invoice = $installment->invoice;
+        $invoice->load('creditNotes');
+        $invoice->loadMissing(['items.installment', 'installments.stripeCheckoutSettlements', 'installments.plan.case']);
+
+        if ($invoice->creditNotes->contains('refund_allocation_unclear', true)) {
+            throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);
+        }
+
+        $documentedStripeOnInvoice = (int) $invoice->creditNotes
+            ->filter(fn (CreditNote $note) => filled($note->stripe_refund_id) || $note->stripe_refund_skipped_at !== null)
+            ->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+        $totalInvoiceStripeRefunded = (int) $invoice->installments
+            ->flatMap(fn (PaymentInstallment $row) => $row->stripeCheckoutSettlements)
+            ->where('applied', true)
+            ->sum('refunded_amount');
+
+        if ($totalInvoiceStripeRefunded > $documentedStripeOnInvoice) {
+            throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);
+        }
+
+        $stripeRefunded = (int) $installment->stripeCheckoutSettlements
+            ->where('applied', true)
+            ->sum('refunded_amount');
+        $key = $this->settlementKey($plan, $installment);
+        $rateItemIds = $this->rateItemIds($installment);
+        $rateItemId = $rateItemIds[0] ?? null;
+        $documentedStripeForInstallment = (int) $invoice->creditNotes
+            ->filter(function (CreditNote $note) use ($key, $rateItemId): bool {
+                if (! filled($note->stripe_refund_id) && $note->stripe_refund_skipped_at === null) {
+                    return false;
+                }
+
+                if ($note->settlement_key === $key || ($note->settlement_key !== null && str_starts_with($note->settlement_key, $key.':part:'))) {
+                    return true;
+                }
+
+                if ($note->credited_item_ids === null) {
+                    return true;
+                }
+
+                return $rateItemId !== null && in_array($rateItemId, array_map('intval', $note->credited_item_ids), true);
+            })
+            ->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+
+        if ($stripeRefunded > $documentedStripeForInstallment) {
+            throw ValidationException::withMessages(['plan' => __('payments.settleRefundStateUnclear')]);
+        }
+
+        $notes = $this->settlementCreditNotes($plan, $installment);
+        $alreadyRefund = (int) $notes->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+
+        if ($alreadyRefund > $confirmedRefund) {
+            throw ValidationException::withMessages([
+                'amount' => __('payments.settleAlreadyExceedsAmount', ['refunded' => $alreadyRefund / 100]),
+            ]);
+        }
+
+        $unpaid = $installment->remaining();
+        $deltaRefund = $confirmedRefund - $alreadyRefund;
+        $deltaCredit = $unpaid + $deltaRefund;
+
+        if ($deltaCredit === 0) {
+            return ['alreadyRefund' => $alreadyRefund, 'deltaCredit' => 0, 'deltaRefund' => 0, 'partKey' => $key, 'itemIds' => null, 'notes' => $notes];
+        }
+
+        $partKey = $notes->isEmpty() ? $key : "{$key}:part:".($notes->count() + 1);
+        $hasUnallocated = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->credited_item_ids === null);
+        $invoiceFigures = InvoiceFigures::forInvoice($invoice);
+        $itemIds = (count($invoiceFigures->rates) > 1 && $hasUnallocated) ? null : $rateItemIds;
+
+        return ['alreadyRefund' => $alreadyRefund, 'deltaCredit' => $deltaCredit, 'deltaRefund' => $deltaRefund, 'partKey' => $partKey, 'itemIds' => $itemIds, 'notes' => $notes];
+    }
+
+    private function isUnpaidOnPaidCombiInvoice(PaymentInstallment $installment): bool
+    {
+        return ! $installment->isCancelled()
+            && (int) $installment->paid_amount === 0
+            && $installment->invoice !== null
+            && $installment->invoice->paidAmount() > 0
+            && $installment->remaining() > 0;
+    }
+
+    /** @return list<int>|null */
+    private function rateItemIds(PaymentInstallment $installment): ?array
+    {
+        $invoice = $installment->invoice;
+
+        if ($invoice === null) {
+            return null;
+        }
+
+        $invoice->loadMissing('items');
+        $item = $invoice->items->firstWhere('payment_installment_id', $installment->id);
+
+        return $item !== null ? [(int) $item->id] : null;
     }
 
     /**
@@ -194,33 +590,52 @@ class SettlePaymentPlan
 
     /**
      * @param  array{action?: string, amount?: int|null}  $decision
+     * @param  list<array{rate: int, net: int, vat: int}>|null  $plannedTaxLines
      * @return array<string, mixed>
      */
-    private function settlePaid(PaymentPlan $plan, PaymentInstallment $installment, array $decision, ?User $actor): array
+    private function settlePaid(PaymentPlan $plan, PaymentInstallment $installment, array $decision, ?User $actor, ?array $plannedTaxLines = null): array
     {
-        if (($decision['action'] ?? 'keep') !== 'credit' || $installment->invoice === null) {
+        if ($installment->invoice === null) {
             return ['action' => 'keep', 'amount' => (int) $installment->paid_amount];
         }
 
-        $key = $this->settlementKey($plan, $installment);
-        $existing = CreditNote::query()->where('settlement_key', $key)->first();
+        $isCredit = ($decision['action'] ?? 'keep') === 'credit';
+        $skipStripeRefund = (bool) ($decision['without_stripe_refund'] ?? false);
+        $confirmedRefund = $this->confirmedRefund($installment, $decision);
 
-        if ($existing !== null) {
-            return ['action' => 'credit', 'amount' => (int) $existing->amount, 'number' => $existing->number];
+        if (! $isCredit && $installment->remaining() <= 0) {
+            return ['action' => 'keep', 'amount' => (int) $installment->paid_amount];
         }
 
-        $amount = (int) ($decision['amount'] ?? $installment->paid_amount);
+        $resolved = $this->resolveCreditPlan($plan, $installment, $confirmedRefund);
+
+        if ($resolved['deltaCredit'] === 0) {
+            return [
+                'action' => $isCredit ? 'credit' : 'keep',
+                'amount' => $isCredit ? $resolved['alreadyRefund'] : (int) $installment->paid_amount,
+                'number' => $resolved['notes']->last()?->number,
+            ];
+        }
+
         $note = ($this->issueCreditNote)(
             $installment->invoice,
-            $amount,
-            __('payments.settleCreditReason'),
+            $resolved['deltaCredit'],
+            $isCredit ? __('payments.settleCreditReason') : __('payments.settleVoidReason'),
             $actor,
-            idempotencyKey: $key,
-            settlementKey: $key,
+            idempotencyKey: $resolved['partKey'],
+            settlementKey: $resolved['partKey'],
             refundInstallment: $installment,
+            skipStripeRefund: ! $isCredit || $skipStripeRefund,
+            itemIds: $resolved['itemIds'],
+            plannedTaxLines: $plannedTaxLines,
+            refundAmount: $resolved['deltaRefund'],
         );
 
-        return ['action' => 'credit', 'amount' => (int) $note->amount, 'number' => $note->number];
+        return [
+            'action' => $isCredit ? 'credit' : 'keep',
+            'amount' => $isCredit ? $resolved['alreadyRefund'] + $resolved['deltaRefund'] : (int) $installment->paid_amount,
+            'number' => $note->number,
+        ];
     }
 
     private function settlementKey(PaymentPlan $plan, PaymentInstallment $installment): string
@@ -234,7 +649,17 @@ class SettlePaymentPlan
         $invoice = $installment->invoice;
 
         if ($invoice === null) {
+            InvoicePaymentRule::expireOpenStripeSessions($installment, errorKey: 'plan');
             $amount = (int) $installment->amount;
+
+            // Keep installments that ever held a Stripe Checkout Session so a late
+            // webhook still resolves the cancelled row and raises StripePaymentConflict.
+            if ($installment->stripe_checkout_session_id !== null || $installment->stripeCheckoutSessions()->exists()) {
+                $installment->update(['status' => PaymentInstallmentStatus::Cancelled, 'cancelled_at' => now()]);
+
+                return ['action' => 'void', 'amount' => $amount];
+            }
+
             $installment->delete();
 
             return ['action' => 'delete', 'amount' => $amount];
@@ -244,6 +669,7 @@ class SettlePaymentPlan
         // retired whole. ponytail: the open rate alone leaves the plan and the
         // invoice keeps its number; a Gutschrift covers the paid part.
         if ($invoice->paidAmount() > 0) {
+            InvoicePaymentRule::expireOpenStripeSessions($installment, errorKey: 'plan');
             $installment->update(['status' => PaymentInstallmentStatus::Cancelled, 'cancelled_at' => now()]);
             $installment->plan->decrement('total', $installment->amount);
 

@@ -23,9 +23,16 @@ class GalleryPublicationController extends Controller
             'subject' => ['nullable', 'string', 'max:255'],
             'message' => ['nullable', 'string'],
             'include_password' => ['sometimes', 'boolean'],
+            'album_reminder_after_days' => ['nullable', 'integer', 'min:1', 'max:365'],
         ]);
 
-        $subject = $validated['subject'] ?? null;
+        if (array_key_exists('album_reminder_after_days', $validated)) {
+            $gallery->update(['album_reminder_after_days' => $validated['album_reminder_after_days']]);
+        }
+
+        $subject = filled($validated['subject'] ?? null)
+            ? $validated['subject']
+            : (filled($validated['message'] ?? null) ? ($gallery->title ?: __('gallery.published_subject')) : null);
 
         $publish->announce($gallery, auth('staff')->user(), $subject, $validated['message'] ?? null, $request->boolean('include_password'));
 

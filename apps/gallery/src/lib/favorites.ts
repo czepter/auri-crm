@@ -52,12 +52,19 @@ export async function fetchFavorites(
   versionPublicId: string,
   pass?: string | null,
   guestPass?: string | null,
+  requiresVerifiedEmail = true,
 ): Promise<Set<string>> {
-  if (!guestPass) return new Set()
+  const query = guestPass
+    ? `guest_pass=${encodeURIComponent(guestPass)}`
+    : !requiresVerifiedEmail
+      ? `guest_id=${encodeURIComponent(guestId())}`
+      : null
+
+  if (!query) return new Set()
 
   try {
     const response = await fetch(
-      `${apiBase}${favoritesPath(versionPublicId)}?guest_pass=${encodeURIComponent(guestPass)}`,
+      `${apiBase}${favoritesPath(versionPublicId)}?${query}`,
       { headers: passHeader(pass) },
     )
     if (!response.ok) return new Set()
@@ -70,12 +77,12 @@ export async function fetchFavorites(
   }
 }
 
-export type FavoriteResult = boolean | 'signin' | 'failed'
+export type FavoriteResult = boolean | 'signin' | 'throttled' | 'failed'
 
 /**
  * Sets one asset's mark to `on`; resolves to the state the api now holds.
- * 'signin' when the guest pass is missing, expired or refused, 'failed' for
- * anything else — in both cases nothing changed on the server.
+ * 'signin' when the guest pass is missing, expired or refused, 'throttled' on
+ * 429, 'failed' for anything else — in all error cases nothing changed.
  */
 export async function markFavorite(
   apiBase: string,
@@ -84,16 +91,24 @@ export async function markFavorite(
   on: boolean,
   pass?: string | null,
   guestPass?: string | null,
+  requiresVerifiedEmail = true,
 ): Promise<FavoriteResult> {
-  if (!guestPass) return 'signin'
+  const payload = guestPass
+    ? { guest_pass: guestPass, favorited: on }
+    : !requiresVerifiedEmail
+      ? { guest_id: guestId(), favorited: on }
+      : null
+
+  if (!payload) return 'signin'
 
   try {
     const response = await fetch(`${apiBase}${favoritesPath(versionPublicId, key)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', ...passHeader(pass) },
-      body: JSON.stringify({ guest_pass: guestPass, favorited: on }),
+      body: JSON.stringify(payload),
     })
     if (response.status === 401 || response.status === 403) return 'signin'
+    if (response.status === 429) return 'throttled'
     if (!response.ok) return 'failed'
 
     const body: { favorited: boolean } = await response.json()

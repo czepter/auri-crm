@@ -95,7 +95,8 @@ class PackageController extends Controller
             ...$package->only(['name', 'description', 'is_active']),
             'gallery_preset_id' => $package->galleryPreset?->public_id,
             'items' => $package->items->map(fn (PackageItem $item) => [
-                ...$item->only(['title', 'description', 'quantity', 'unit_price', 'vat_rate', 'selectable', 'selected', 'outcome']),
+                ...$item->only(['title', 'description', 'quantity', 'unit_price', 'selectable', 'selected', 'outcome']),
+                'tax_category' => $item->taxCategory()->value,
                 'id' => $item->public_id,
             ])->all(),
         ];

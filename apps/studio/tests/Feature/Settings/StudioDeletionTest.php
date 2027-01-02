@@ -5,6 +5,7 @@ use App\Crm\Models\FormInstanceField;
 use App\Crm\Models\Task;
 use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
+use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Media\Models\Asset;
@@ -12,19 +13,24 @@ use App\Models\AuditLog;
 use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Actions\IssueCreditNote;
+use App\Payments\Models\Invoice;
 use App\Privacy\Actions\DeleteTenant;
+use App\Privacy\Actions\StudioDeletionConfirmation;
 use App\Privacy\Models\StudioExport;
 use App\Privacy\Notifications\Studio\StudioDeletionCode;
 use App\Quotes\Models\Quote;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Settings\Enums\StudioExportKind;
 use App\Support\AuditLogger;
+use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
@@ -149,5 +155,104 @@ it('locks out after five wrong codes, even for the right one', function () {
     }
 
     $this->post(CODE_PATH, ['code' => $code])->assertSessionHasErrors('code');
+    expect(StudioSettings::query()->sole()->deletion_requested_at)->toBeNull();
+});
+
+it('includes tenant-scoped invoice count and studio name on the deletion screen', function () {
+    $owner = staffMember(StaffRole::Admin);
+    app(UpdateStudioSetting::class)('display_name', 'Nordlicht Fotografie', $owner);
+
+    Invoice::query()->forceCreate(['number' => 'RE-2026-0001', 'issued_at' => now()]);
+    Invoice::query()->forceCreate(['number' => 'RE-2026-0002', 'issued_at' => now()]);
+
+    DB::table('invoices')->insert([
+        'tenant_id' => (string) Str::uuid(),
+        'public_id' => strtolower(Str::random(24)),
+        'number' => 'RE-2026-9999',
+        'issued_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $props = $this->actingAs($owner, 'staff')
+        ->get(CODE_PATH)
+        ->assertOk()
+        ->viewData('page')['props'];
+
+    expect(integerIdPaths($props))->toBe([])
+        ->and($props['studioName'])->toBe('Nordlicht Fotografie')
+        ->and($props['counts']['invoices'])->toBe(2)
+        ->and($props['counts'])->toHaveKeys(['projects', 'invoices', 'contacts', 'galleries', 'files']);
+});
+
+it('hides studio deletion from every non-admin role', function (StaffRole $role) {
+    $user = staffMember($role);
+
+    $this->actingAs($user, 'staff')->get(CODE_PATH)->assertNotFound();
+    $this->actingAs($user, 'staff')->post(CODE_PATH.'/code')->assertNotFound();
+    $this->actingAs($user, 'staff')->post(CODE_PATH, ['code' => '123456'])->assertNotFound();
+    $this->actingAs($user, 'staff')->delete(CODE_PATH)->assertNotFound();
+
+    Notification::assertNothingSent();
+    expect(StudioSettings::query()->sole()->deletion_requested_at)->toBeNull();
+})->with([
+    StaffRole::Manager,
+    StaffRole::Contributor,
+    StaffRole::Reader,
+]);
+
+it('consumes a deletion code once across two tabs and does not overwrite an active request', function () {
+    $owner = staffMember(StaffRole::Admin);
+
+    $this->actingAs($owner, 'staff')->post(CODE_PATH.'/code')->assertRedirect();
+    $code = mailedCode($owner);
+
+    // Tab 1 redeems the code and schedules deletion (grace period, not immediate delete).
+    $this->post(CODE_PATH, ['code' => $code])->assertSessionHasNoErrors();
+    $scheduledAt = StudioSettings::query()->sole()->deletion_requested_at;
+    expect($scheduledAt)->not->toBeNull();
+
+    // Tab 2 submits the same code afterwards and is rejected cleanly.
+    $this->post(CODE_PATH, ['code' => $code])->assertSessionHasErrors('code');
+    expect(StudioSettings::query()->sole()->deletion_requested_at->equalTo($scheduledAt))->toBeTrue();
+});
+
+it('isolates deletion codes per tenant', function () {
+    $owner = staffMember(StaffRole::Admin);
+
+    $this->actingAs($owner, 'staff')->post(CODE_PATH.'/code')->assertRedirect();
+    $code = mailedCode($owner);
+
+    $originalTenant = config('tenancy.tenant_id');
+    $otherTenant = (string) Str::uuid();
+
+    try {
+        config(['tenancy.tenant_id' => $otherTenant]);
+        expect(fn () => app(StudioDeletionConfirmation::class)->redeem($owner, $code))
+            ->toThrow(ValidationException::class);
+    } finally {
+        config(['tenancy.tenant_id' => $originalTenant]);
+    }
+
+    // Tenant A's code is still untouched and valid.
+    $this->actingAs($owner, 'staff')->post(CODE_PATH, ['code' => $code])->assertSessionHasNoErrors();
+    expect(StudioSettings::query()->sole()->deletion_requested_at)->not->toBeNull();
+});
+
+it('never exposes studio deletion on the api surface', function () {
+    $owner = staffMember(StaffRole::Admin);
+    $bearer = 'Bearer '.$owner->createToken('mcp', array_map(fn ($c) => $c->value, Capability::cases()))->plainTextToken;
+
+    useSurface(Surface::API);
+
+    $this->withHeader('Authorization', $bearer)
+        ->withHeader('Idempotency-Key', 'del-1')
+        ->postJson('/api/einstellungen/studio-loeschen', ['code' => '123456'])
+        ->assertNotFound();
+
+    $this->withHeader('Authorization', $bearer)
+        ->postJson(CODE_PATH, ['code' => '123456'])
+        ->assertNotFound();
+
     expect(StudioSettings::query()->sole()->deletion_requested_at)->toBeNull();
 });

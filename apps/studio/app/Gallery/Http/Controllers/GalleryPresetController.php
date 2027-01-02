@@ -11,6 +11,7 @@ use App\Gallery\Support\GalleryPermissions;
 use App\Http\Controllers\Controller;
 use App\Media\Enums\ZipBuildSize;
 use App\Support\AuditLogger;
+use App\Support\LiveUpdate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,11 +63,13 @@ class GalleryPresetController extends Controller
             'downloads_enabled' => $gallery->downloads_enabled,
             'lists_enabled' => $gallery->lists_enabled,
             'comments_enabled' => $gallery->comments_enabled,
-            ...$gallery->only(['view_mode', 'download_rule', 'download_sizes', 'permissions', 'intro_enabled', 'expiry_reminder']),
+            ...$gallery->only(['view_mode', 'watermark_text', 'download_rule', 'download_sizes', 'permissions', 'intro_enabled', 'expiry_reminder', 'album_extra_price_cents']),
             'sets' => $gallery->sets()->orderBy('position')->get()->map->only(['name', 'access'])->all(),
             'mail_template_family_id' => $gallery->preset?->mail_template_family_id,
             ...$this->expiryOf($gallery),
         ]);
+
+        $gallery->update(['gallery_preset_id' => $preset->id]);
 
         AuditLogger::record(
             event: 'gallery_preset.created',
@@ -74,6 +77,8 @@ class GalleryPresetController extends Controller
             context: ['name' => $preset->name, 'from_gallery' => $gallery->public_id],
             subject: $preset->public_id,
         );
+
+        LiveUpdate::publish();
 
         return back();
     }
@@ -98,12 +103,13 @@ class GalleryPresetController extends Controller
         $validated = $request->validate(['gallery_preset_id' => ['required', 'string']]);
         $preset = GalleryPreset::query()->where('public_id', $validated['gallery_preset_id'])->firstOrFail();
 
-        $gallery->update(array_filter([
-            'design' => $preset->design,
-            'downloads_enabled' => $preset->downloads_enabled,
-            'lists_enabled' => $preset->lists_enabled,
-            'comments_enabled' => $preset->comments_enabled,
-        ], fn ($value) => $value !== null));
+        DB::transaction(function () use ($gallery, $preset): void {
+            $locked = Gallery::query()->whereKey($gallery->id)->lockForUpdate()->firstOrFail();
+            $locked->update([
+                ...$preset->birthAttributes(),
+                'gallery_preset_id' => $preset->id,
+            ]);
+        });
 
         AuditLogger::record(
             event: 'gallery_preset.applied',
@@ -111,6 +117,8 @@ class GalleryPresetController extends Controller
             context: ['preset' => $preset->public_id],
             subject: $gallery->public_id,
         );
+
+        LiveUpdate::publish();
 
         return back();
     }
@@ -130,7 +138,7 @@ class GalleryPresetController extends Controller
 
         return [
             'expiry_mode' => 'days',
-            'expiry_days' => max(1, $gallery->created_at->diffInDays($gallery->expires_at)),
+            'expiry_days' => max(1, (int) round($gallery->created_at->startOfDay()->diffInDays($gallery->expires_at->startOfDay()))),
         ];
     }
 
@@ -192,6 +200,7 @@ class GalleryPresetController extends Controller
             'sets.*.name' => ['required', 'string', 'max:120'],
             'sets.*.access' => ['required', Rule::in([GallerySet::INTERNAL, GallerySet::GUESTS])],
             'view_mode' => ['nullable', Rule::in(['none', 'text', 'logo', 'locked'])],
+            'watermark_text' => ['nullable', 'string', 'max:80'],
             'download_rule' => ['nullable', Rule::in(['open', 'after_payment', 'off'])],
             'download_sizes' => ['nullable', 'array', 'min:1'],
             'download_sizes.*' => ['string', Rule::enum(ZipBuildSize::class)],
@@ -199,6 +208,7 @@ class GalleryPresetController extends Controller
             'permissions' => ['nullable', 'array'],
             'intro_enabled' => ['nullable', 'boolean'],
             'expiry_reminder' => ['nullable', 'boolean'],
+            'album_extra_price_cents' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'mail_template_family_id' => ['nullable', 'string', Rule::exists('document_templates', 'family_id')->where('type', 'mail')],
         ]);
     }

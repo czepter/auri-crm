@@ -109,6 +109,7 @@ class MergeFieldVocabulary
         'creditNote.vatRate' => '19 %',
         'creditNote.vat' => '79,83 €',
         'creditNote.gross' => '500,00 €',
+        'creditNote.refundAmount' => '500,00 €',
         'creditNote.vatNote' => 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',
         'creditNote.invoiceNumber' => 'RE-2026-17',
         'creditNote.invoiceDate' => '15.08.2026',

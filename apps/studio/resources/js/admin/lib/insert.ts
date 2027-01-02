@@ -1,3 +1,4 @@
+import type { TaxCategory } from '@/lib/taxCategory'
 import type { QuoteRow } from '@/admin/components/quote/quotePayload'
 import { centsToEuros, formatEurosRounded } from '@/lib/money'
 
@@ -77,14 +78,21 @@ export function recentOptions(
     .filter((option): option is InsertOption => option !== null)
 }
 
-export function packageRows(pkg: App.Catalog.Data.PackageData): QuoteRow[] {
+/** The catalog price in the unit of the document it goes into. */
+function priceIn(item: { unitPrice: number | null; netPrice?: number | null; endPrice?: number | null }, included?: boolean): string {
+  const price = included === undefined ? item.unitPrice : included ? item.endPrice : item.netPrice
+
+  return centsToEuros(price ?? null)
+}
+
+export function packageRows(pkg: App.Catalog.Data.PackageData, included?: boolean): QuoteRow[] {
   return pkg.items.map((item) => ({
     title: item.title,
     description: item.description ?? '',
     quantity: item.quantity,
-    unitPrice: centsToEuros(item.unitPrice),
+    unitPrice: priceIn(item, included),
     discount: '',
-    vatRate: item.vatRate,
+    taxCategory: item.taxCategory as TaxCategory,
     selectable: item.selectable,
     selected: item.selected,
     outcome: item.outcome ?? '',
@@ -95,14 +103,14 @@ export function packageRows(pkg: App.Catalog.Data.PackageData): QuoteRow[] {
 }
 
 /** Eine Zeile aus der Bibliothek ist per Definition gemerkt. */
-export function itemRow(item: App.Catalog.Data.CatalogItemData): QuoteRow {
+export function itemRow(item: App.Catalog.Data.CatalogItemData, included?: boolean): QuoteRow {
   return {
     title: item.title,
     description: item.description ?? '',
     quantity: 1,
-    unitPrice: centsToEuros(item.unitPrice),
+    unitPrice: priceIn(item, included),
     discount: '',
-    vatRate: null,
+    taxCategory: item.taxCategory as TaxCategory,
     selectable: false,
     selected: false,
     outcome: '',

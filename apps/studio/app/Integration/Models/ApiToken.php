@@ -5,10 +5,12 @@ namespace App\Integration\Models;
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
 use App\Enums\Capability;
+use App\Models\User;
 use Database\Factories\Integration\ApiTokenFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use InvalidArgumentException;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -36,7 +38,9 @@ class ApiToken extends Model
     use HasFactory;
     use HasPublicId;
 
-    protected $fillable = ['name', 'scopes', 'rate_limit_per_minute'];
+    protected $fillable = ['name', 'scopes', 'rate_limit_per_minute', 'user_id'];
+
+    protected $hidden = ['user_id'];
 
     protected function casts(): array
     {
@@ -58,9 +62,27 @@ class ApiToken extends Model
         });
     }
 
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function isUsable(): bool
+    {
+        if ($this->isRevoked()) {
+            return false;
+        }
+
+        return $this->user_id !== null && $this->user !== null;
+    }
+
     public function allows(Capability $capability): bool
     {
-        return ! $this->isRevoked() && in_array($capability->value, $this->scopes ?? [], true);
+        if (! $this->isUsable() || ! in_array($capability->value, $this->scopes ?? [], true)) {
+            return false;
+        }
+
+        return $this->user->role->allows($capability);
     }
 
     public function isRevoked(): bool

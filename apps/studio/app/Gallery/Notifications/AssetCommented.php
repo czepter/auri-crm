@@ -36,6 +36,8 @@ class AssetCommented extends Notification implements AboutCase
     public function toArray(object $notifiable): array
     {
         return [
+            'title' => 'Neuer Kommentar',
+            'url' => "/galerien/{$this->gallery->public_id}",
             'gallery_public_id' => $this->gallery->public_id,
             'gallery_title' => $this->gallery->title,
             'asset_key' => $this->comment->asset_key,

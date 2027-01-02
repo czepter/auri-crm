@@ -3,6 +3,7 @@
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Staff\Models\Passkey;
+use App\Staff\Support\WebAuthn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
@@ -32,6 +33,11 @@ function enrolPasskey(User $user, ?SoftwareAuthenticator $device = null, int $co
     ])->assertSessionHasNoErrors();
 
     return $device;
+}
+
+function pendingCeremony(array $payload = []): array
+{
+    return [...$payload, 'options' => '{}', 'expires_at' => now()->addMinute()->timestamp];
 }
 
 function loginOptions(): array
@@ -240,4 +246,39 @@ it('deletes a passkey only with the password and only the own one', function () 
 
     expect(Passkey::pluck('id')->all())->toBe([$foreign->id])
         ->and(AuditLog::where('event', 'staff.passkey.deleted')->count())->toBe(1);
+});
+
+it('rejects an oversized sign-in credential without decoding it', function (string $credential) {
+    $this->mock(WebAuthn::class)->shouldNotReceive('authenticate');
+
+    $this->withSession(['passkey.request' => pendingCeremony()])
+        ->post('/login/passkey', ['credential' => $credential])
+        ->assertSessionHasErrors('credential');
+
+    expect(Auth::guard('staff')->check())->toBeFalse();
+})->with([
+    'oversized' => fn () => '{"id":"'.str_repeat('A', WebAuthn::MAX_CREDENTIAL).'"}',
+    'deeply nested' => fn () => str_repeat('[', 100_000).str_repeat(']', 100_000),
+]);
+
+it('counts a sign-in attempt before it decodes the credential', function () {
+    $this->mock(WebAuthn::class)->shouldReceive('authenticate')->once()->andReturnUsing(function () {
+        expect(RateLimiter::attempts('staff-login|127.0.0.1'))->toBe(1);
+
+        return null;
+    });
+
+    $this->withSession(['passkey.request' => pendingCeremony()])
+        ->post('/login/passkey', ['credential' => '{}'])
+        ->assertSessionHasErrors('credential');
+});
+
+it('rejects an oversized registration credential without decoding it', function () {
+    $user = User::factory()->create(['password' => 'password']);
+    $this->mock(WebAuthn::class)->shouldNotReceive('register');
+
+    $this->actingAs($user, 'staff')
+        ->withSession(['passkey.creation' => pendingCeremony(['user_id' => $user->id])])
+        ->post('/profil/passkeys', ['name' => 'MacBook', 'credential' => str_repeat('A', WebAuthn::MAX_CREDENTIAL + 1)])
+        ->assertSessionHasErrors('credential');
 });

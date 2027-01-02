@@ -4,7 +4,7 @@ namespace App\Quotes\Support\Layouts;
 
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Support\VatLines;
+use App\Tax\Support\TaxRates;
 use Illuminate\Support\Number;
 
 /**
@@ -15,7 +15,7 @@ use Illuminate\Support\Number;
  */
 class ClassicQuoteLayout implements QuoteLayoutRenderer
 {
-    public function render(Quote $quote, array $mergeData, string $templateBody): string
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string
     {
         $studio = $mergeData['studio'] ?? [];
         $studioLine = collect([$studio['name'] ?? null, $studio['street'] ?? null])
@@ -32,6 +32,7 @@ class ClassicQuoteLayout implements QuoteLayoutRenderer
             .'</div>'
             .$templateBody
             .$this->items($quote)
+            .$appendix
             .'</div>';
     }
 
@@ -115,13 +116,16 @@ class ClassicQuoteLayout implements QuoteLayoutRenderer
 
         if ($quote->discount_amount > 0) {
             $rows[] = '<tr><td>Rabatt</td><td class="doc-num">−'.$this->money($quote->discount_amount).'</td></tr>';
+        }
+
+        if ($quote->discount_amount > 0 || $quote->prices_include_vat) {
             $rows[] = '<tr><td>Netto</td><td class="doc-num">'.$this->money($quote->net).'</td></tr>';
         }
 
         // #412: eine Zeile je Steuersatz — bei einem Satz ist das
         // genau die eine Zeile, die hier immer stand.
         foreach ($quote->vatLines() as $line) {
-            $rows[] = '<tr><td>USt. '.VatLines::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
+            $rows[] = '<tr><td>'.($quote->prices_include_vat ? 'enthaltene ' : '').'USt. '.TaxRates::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
         }
         $rows[] = '<tr class="dlc-total"><td>Gesamtbetrag</td><td class="doc-num">'.$this->money($quote->net + ($quote->vat_amount ?? 0)).'</td></tr>';
 

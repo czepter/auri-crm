@@ -279,13 +279,24 @@ img { max-width: 100%; height: auto; }
 .cmts { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s4); }
 /* No comments yet: the write line moves up under the actions instead of standing at the foot of an empty rail. */
 .cmts:empty { display: none; }
-.cmt .who { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.cmt .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 4px; }
 .cmt .who b { font:600 var(--text-small)/var(--text-small--line-height) var(--sans); color: var(--void-ink); }
 .cmt .who span { font:400 var(--text-small)/var(--text-small--line-height) var(--sans); color: var(--void-ink-2); font-variant-numeric: tabular-nums; }
+.cmt.studio .who .badge {
+  padding: 0 8px; border: 1px solid var(--void-line); border-radius: var(--r-sm);
+  font:600 var(--text-small)/var(--text-small--line-height) var(--sans); font-style: normal; color: var(--void-ink);
+}
 /* A guest's line is quieter than the couple's own — same rail, different standing. */
 .cmt.anon .who b { color: var(--void-ink-2); font-weight: 600; }
 .cmt p { font:400 var(--text-small)/var(--text-small--line-height) var(--sans); color: var(--void-ink); margin: 0; }
 
+.commentform { display: flex; flex-direction: column; gap: 8px; }
+.nameinput {
+  width: 100%; min-height: 40px; padding: 12px; border: 1px solid var(--void-line); border-radius: var(--r);
+  background: var(--void-2); color: var(--void-ink);
+  font:400 var(--text-small)/var(--text-small--line-height) var(--sans);
+}
+.nameinput:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .writeform {
   display: flex; align-items: center; min-height: 40px; padding-right: var(--s1);
   border: 1px solid var(--void-line); border-radius: var(--r); background: var(--void-2);
@@ -300,7 +311,8 @@ img { max-width: 100%; height: auto; }
 .sendbtn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .pinform:not([hidden]) { display: grid; gap: var(--s4); }
 .cstatus { margin: 0; font:400 var(--text-small)/var(--text-small--line-height) var(--sans); color: var(--void-ink-2); }
-.write input {
+.cstatus.err { color: var(--accent); }
+.writeform input {
   flex: 1; min-width: 0; padding: 12px; border: 0; background: transparent; color: var(--void-ink); outline: none;
   font:400 var(--text-small)/var(--text-small--line-height) var(--sans);
 }

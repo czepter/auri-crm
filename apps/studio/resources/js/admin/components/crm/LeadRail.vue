@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { computed } from "vue"
 import { Link } from "@inertiajs/vue3"
 import RailHistory from "@/admin/components/crm/RailHistory.vue"
 import { dayWithWeekday as day } from "@/admin/lib/dates"
+import { classifyDateConflicts } from "@/admin/lib/inquiryReply"
 import RailSection from "@/ui/page/RailSection.vue"
 
-defineProps<{
+const props = defineProps<{
     typeLabel: string
     sourceLabel: string | null
     dated: boolean
@@ -12,6 +14,8 @@ defineProps<{
     conflicts: App.Crm.Data.DateConflictData[]
     thread: App.Crm.Data.ThreadEntryData[]
 }>()
+
+const classified = computed(() => classifyDateConflicts("2000-01-01", props.conflicts))
 </script>
 
 <template>
@@ -36,9 +40,19 @@ defineProps<{
         </div>
     </RailSection>
 
-    <RailSection v-if="conflicts.length" :title="$t('lead.conflicts')">
+    <RailSection v-if="classified.blocking.length" :title="$t('lead.conflicts')">
         <div
-            v-for="(conflict, index) in conflicts"
+            v-for="(conflict, index) in classified.blocking"
+            :key="index"
+            class="-mx-2 flex gap-2 rounded-lg bg-paper px-2 py-2 text-small "
+        >
+            <span class="font-semibold text-due">{{ conflict.label ?? conflict.projectName }}</span>
+        </div>
+    </RailSection>
+
+    <RailSection v-if="classified.competing.length" :title="$t('lead.competingConflicts')">
+        <div
+            v-for="(conflict, index) in classified.competing"
             :key="index"
             class="-mx-2 flex gap-2 rounded-lg bg-paper px-2 py-2 text-small "
         >

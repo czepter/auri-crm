@@ -19,7 +19,7 @@ const forwarded = useForwardProps(delegatedProps)
     :class="cn('relative w-full', props.class)"
   >
     <slot />
-    <ComboboxTrigger class="absolute inset-y-0 right-0 flex w-8 cursor-pointer items-center justify-center text-muted-foreground" tabindex="-1">
+    <ComboboxTrigger class="absolute inset-y-0 right-0 flex w-8 cursor-pointer items-center justify-center text-muted-foreground" tabindex="-1" aria-label="Auswahl öffnen">
       <ChevronDown class="size-[13px]" />
     </ComboboxTrigger>
   </ComboboxAnchor>

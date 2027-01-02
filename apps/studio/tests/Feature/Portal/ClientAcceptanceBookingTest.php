@@ -42,7 +42,7 @@ function acceptableProject(): array
     return [$project, $contact, $quote];
 }
 
-it('books the project when the client accepts in the portal', function () {
+it('does not auto-book the project when the client accepts in the portal', function () {
     [$project, $contact] = acceptableProject();
 
     $this->actingAs($contact, 'portal')
@@ -50,29 +50,30 @@ it('books the project when the client accepts in the portal', function () {
         ->assertRedirect();
 
     $project->refresh();
-    expect($project->isBooked())->toBeTrue()
+    expect($project->isBooked())->toBeFalse()
         ->and($project->booked_by_id)->toBeNull()
-        ->and($project->booked_via)->toBe(BookedVia::Quote);
+        ->and($project->booked_via)->toBeNull();
 });
 
-it('books the project when the quote is accepted through its share link', function () {
+it('does not auto-book the project when the quote is accepted through its share link', function () {
     [$project, , $quote] = acceptableProject();
 
     $this->post("/angebot/{$quote->share_token}/teilen/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
 
-    expect($project->fresh()->booked_via)->toBe(BookedVia::Quote);
+    expect($project->fresh()->isBooked())->toBeFalse()
+        ->and($project->fresh()->booked_via)->toBeNull();
 });
 
-it('books once when the client accepts twice', function () {
+it('writes no booking audit log when the client accepts twice', function () {
     [$project, , $quote] = acceptableProject();
 
     $this->post("/angebot/{$quote->share_token}/teilen/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
     $this->post("/angebot/{$quote->share_token}/teilen/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
 
-    expect(AuditLog::where('event', 'project.booked')->where('subject', $project->public_id)->count())->toBe(1);
+    expect(AuditLog::where('event', 'project.booked')->where('subject', $project->public_id)->count())->toBe(0);
 });
 
-it('waits for the signature when the project has a contract', function () {
+it('still books on contract signature when the project has a contract', function () {
     Storage::fake('documents');
     [$project, $contact] = acceptableProject();
     renderedContract($project);
@@ -100,7 +101,7 @@ it('does not book a project whose contract is still a draft', function () {
     expect($project->fresh()->isBooked())->toBeFalse();
 });
 
-it('waits for a contract not yet drawn up when every project needs one', function () {
+it('does not book on acceptance when every project needs a contract', function () {
     StudioSettings::query()->update(['contract_mode' => ContractMode::Always->value]);
     [$project, , $quote] = acceptableProject();
 
@@ -109,12 +110,13 @@ it('waits for a contract not yet drawn up when every project needs one', functio
     expect($project->fresh()->isBooked())->toBeFalse();
 });
 
-it('books on acceptance when contracts are off, whatever rows exist', function () {
+it('does not auto-book on acceptance even when contracts are off', function () {
     StudioSettings::query()->update(['contract_mode' => ContractMode::Off->value]);
     [$project, , $quote] = acceptableProject();
     Contract::factory()->for($project, 'case')->for(DocumentTemplate::factory(), 'template')->create();
 
     $this->post("/angebot/{$quote->share_token}/teilen/annehmen", ['signature' => 'Anna Beispiel'])->assertRedirect();
 
-    expect($project->fresh()->booked_via)->toBe(BookedVia::Quote);
+    expect($project->fresh()->isBooked())->toBeFalse()
+        ->and($project->fresh()->booked_via)->toBeNull();
 });

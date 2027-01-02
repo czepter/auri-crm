@@ -2,6 +2,7 @@
 
 use App\Automation\Console\Commands\ActivateWaveOneWorkflowsCommand;
 use App\Automation\Console\Commands\RecoverWorkflowRunsCommand;
+use App\Automation\Console\Commands\RemindAlbumSelectionCommand;
 use App\Automation\Console\Commands\RunStudioWorkflowsCommand;
 use App\Automation\Console\Commands\StartYearlyWorkflowsCommand;
 use App\Automation\Console\Commands\TickWorkflowRunsCommand;
@@ -28,6 +29,7 @@ use App\Http\Middleware\EnsurePortalMaintenanceClosure;
 use App\Http\Middleware\EnsurePortalSessionLifecycle;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\MarkSilentWrite;
+use App\Http\Middleware\NoStoreWhenSignedIn;
 use App\Http\Middleware\RequireStudioOnboarding;
 use App\Integration\Console\Commands\CheckIntegrationsCommand;
 use App\Integration\Console\Commands\CreateApiTokenCommand;
@@ -42,7 +44,6 @@ use App\Models\StudioSettings;
 use App\Notifications\Console\Commands\BuildMailTemplatesCommand;
 use App\Notifications\Console\Commands\SendTelegramBundlesCommand;
 use App\Notifications\Console\Commands\SetTelegramWebhookCommand;
-use App\Payments\Console\Commands\BackfillInvoiceVatCommand;
 use App\Payments\Console\Commands\DetectOverdueInstallmentsCommand;
 use App\Portal\Support\ReturnTo;
 use App\Privacy\Console\Commands\DeleteDueStudio;
@@ -52,6 +53,7 @@ use App\Releases\Console\Commands\FetchReleasesCommand;
 use App\Staff\Console\Commands\RemindOnboardingCommand;
 use App\Staff\Console\Commands\SendMorningBriefingCommand;
 use App\Staff\Console\Commands\SendStudioDigestsCommand;
+use App\Support\SettingsAccessDeniedException;
 use App\Support\Surface;
 use Aws\Exception\AwsException;
 use Illuminate\Console\Scheduling\Schedule;
@@ -75,7 +77,6 @@ return Application::configure(basePath: dirname(__DIR__))
     // Commands, which this codebase has never used — so each has to be named
     // here explicitly; nothing in that directory is auto-discovered.
     ->withCommands([
-        BackfillInvoiceVatCommand::class,
         DetectOverdueInstallmentsCommand::class,
         ExpireQuotesCommand::class,
         ReapIncompleteMultipartUploads::class,
@@ -83,6 +84,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ListOrphanedFiles::class,
         ImportLegacyGalleriesCommand::class,
         RemindGalleryExpiryCommand::class,
+        RemindAlbumSelectionCommand::class,
         PurgeRemovedImagesCommand::class,
         CutoverSnapshotCommand::class,
         CutoverRestoreCommand::class,
@@ -177,6 +179,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // request logs — see App\Http\Middleware\AssignRequestId.
         $middleware->prepend(AssignRequestId::class);
 
+        // Prepended, so a 404 from route model binding passes through it too.
+        $middleware->web(prepend: [NoStoreWhenSignedIn::class]);
         $middleware->web(append: [
             EnsurePortalSessionLifecycle::class,
             HandleInertiaRequests::class,
@@ -252,8 +256,9 @@ return Application::configure(basePath: dirname(__DIR__))
          */
         $exceptions->respond(function (SymfonyResponse $response, Throwable $exception, Request $request) {
             $handled = [403, 404];
+            $status = $response->getStatusCode();
 
-            if (Surface::current() !== Surface::PORTAL || ! in_array($response->getStatusCode(), $handled, true)) {
+            if (! in_array($status, $handled, true)) {
                 return $response;
             }
 
@@ -263,15 +268,38 @@ return Application::configure(basePath: dirname(__DIR__))
                 return $response;
             }
 
-            // Route model binding throws before HandleInertiaRequests runs —
-            // it is appended to the `web` group, behind SubstituteBindings —
-            // so the root view this surface uses has to be named again here
-            // rather than assumed to have been set.
-            Inertia::setRootView('app-'.Surface::PORTAL);
-            Inertia::share(app(HandleInertiaRequests::class)->share($request));
+            if (Surface::current() === Surface::PORTAL) {
+                // Route model binding throws before HandleInertiaRequests runs —
+                // it is appended to the `web` group, behind SubstituteBindings —
+                // so the root view this surface uses has to be named again here
+                // rather than assumed to have been set.
+                Inertia::setRootView('app-'.Surface::PORTAL);
+                Inertia::share(app(HandleInertiaRequests::class)->share($request));
 
-            return Inertia::render('Error', ['status' => $response->getStatusCode()])
-                ->toResponse($request)
-                ->setStatusCode($response->getStatusCode());
+                return Inertia::render('Error', ['status' => $status])
+                    ->toResponse($request)
+                    ->setStatusCode($status);
+            }
+
+            if (Surface::current() === Surface::ADMIN && $request->isMethod('GET') && $request->hasSession() && $request->user('staff') !== null) {
+                $isSettingsDenied = $exception instanceof SettingsAccessDeniedException;
+                $forbidden = $status === 403 || $isSettingsDenied;
+                $area = $isSettingsDenied
+                    ? 'settings'
+                    : ($request->is('team', 'team/*') ? 'team' : null);
+
+                Inertia::setRootView('app-'.Surface::ADMIN);
+                Inertia::share(app(HandleInertiaRequests::class)->share($request));
+
+                return Inertia::render('Error', [
+                    'status' => $status,
+                    'forbidden' => $forbidden,
+                    'area' => $area,
+                ])
+                    ->toResponse($request)
+                    ->setStatusCode($status);
+            }
+
+            return $response;
         });
     })->create();

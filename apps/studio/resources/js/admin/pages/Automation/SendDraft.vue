@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { router } from '@inertiajs/vue3'
 import SendByMailView from '@/admin/components/templates/SendByMailView.vue'
-import { toPlainText } from '@/admin/documents/blocks/serialize'
+import { fromPlainText, toPlainText } from '@/admin/documents/blocks/serialize'
 import type { EditorDocument } from '@/admin/documents/blocks/types'
 
 const props = defineProps<{
@@ -12,9 +12,7 @@ const props = defineProps<{
   mailHtml: string
 }>()
 
-const message: EditorDocument = {
-  blocks: props.body.split(/\n{2,}/).map((text) => ({ type: 'paragraph', data: { text } })),
-}
+const message: EditorDocument = fromPlainText(props.body)
 
 function cancel() {
   router.visit('/posteingang')

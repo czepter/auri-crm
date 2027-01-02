@@ -32,8 +32,11 @@ class StartZipBuild
         ?string $waiterEmail,
         int $freshHours,
         bool $guests = false,
+        bool $enforceSizeGate = true,
     ): void {
-        abort_unless(GalleryDownloadGate::allowsSize($version->gallery, $size), 422);
+        if ($enforceSizeGate) {
+            abort_unless(GalleryDownloadGate::allowsSize($version->gallery, $size), 422);
+        }
 
         $build = ZipBuild::query()->firstOrNew([
             'gallery_version_id' => $version->id,

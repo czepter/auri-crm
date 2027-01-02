@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, wa
 import { useElementBounding, useMediaQuery, useWindowSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import { router, useForm, usePage } from '@inertiajs/vue3'
+import GalleryEmailSheet from '@/portal/components/GalleryEmailSheet.vue'
 import GalleryGates from '@/portal/components/GalleryGates.vue'
 import type { VisitOptions } from '@inertiajs/core'
 import GalleryIntro from '@/portal/components/GalleryIntro.vue'
@@ -42,7 +43,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/ui/alert-dialog'
-import { albumLabel, albumOver } from '@/portal/lib/galleryAlbum'
+import { albumLabel, albumOver, albumSurchargeCents } from '@/portal/lib/galleryAlbum'
 
 type Branding = { displayName: string | null }
 type Asset = { key: string; width: number | null; height: number | null; src: string; private?: boolean }
@@ -55,7 +56,20 @@ type List = {
   changedAt: string | null
   locked?: boolean
 }
-type Album = { count: number; limit: number | null; status: 'draft' | 'sent' | 'accepted'; sentAt: string | null; acceptedAt: string | null }
+type Album = {
+  count: number
+  limit: number | null
+  status: 'draft' | 'sent' | 'accepted'
+  locked?: boolean
+  deadlineOn?: string | null
+  deadlinePassed?: boolean
+  extraPriceCents?: number | null
+  extraCount?: number
+  surchargeCents?: number
+  sentAt: string | null
+  acceptedAt: string | null
+  submittedNote?: string | null
+}
 
 const props = defineProps<{
   gallery: {
@@ -76,6 +90,7 @@ const props = defineProps<{
   offers: { downloads: boolean; original: boolean; lists: boolean; comments: boolean; hide: boolean; share: boolean }
   intro: boolean
   locked: boolean
+  needsEmailVerification?: boolean
   downloadAfterPayment: boolean
   // Nur für den Kunden: die Rechnung, die den Download freigibt.
   payUrl: string | null
@@ -328,6 +343,7 @@ const selected = ref(new Set<string>())
 const chosen = computed(() => [...selected.value])
 const allPrivate = computed(() => chosen.value.length > 0 && chosen.value.every((key) => isPrivate.value.has(key)))
 const sheetOpen = ref(false)
+const emailSheetOpen = ref(false)
 const listPicker = ref(false)
 const toast = ref<{ text: string; undo: string[] | null } | null>(null)
 let toastTimer: ReturnType<typeof setTimeout> | undefined
@@ -441,6 +457,8 @@ function favoriteSelected() {
 }
 
 function addSelectedTo(list: List) {
+  if (list.locked) return
+
   return guard.run(async () => {
     const send = listSender(actions.value, list.id)
     const result = await listSelection(chosen.value, list.keys, (key) => send(key, true))
@@ -475,15 +493,42 @@ function remove(list: List) {
   router.delete(`${actions.value}/listen/${list.listId}`, { preserveScroll: true })
 }
 
+const albumNote = ref(props.album?.submittedNote ?? '')
+
+watch(() => props.album?.submittedNote, (note) => {
+  albumNote.value = note ?? ''
+})
+
+const albumLocked = computed(() =>
+  !!props.album && (props.album.locked ?? (props.album.status === 'sent' || props.album.status === 'accepted')),
+)
+
+const albumSurcharge = computed(() => {
+  if (!props.album) return 0
+  if (typeof props.album.surchargeCents === 'number') return props.album.surchargeCents
+
+  return albumSurchargeCents({
+    count: props.album.count,
+    limit: props.album.limit,
+    extraPriceCents: props.album.extraPriceCents ?? null,
+  })
+})
+
 function sendAlbum() {
-  router.post(`${actions.value}/listen/album/senden`, {}, { preserveScroll: true })
+  router.post(
+    `${actions.value}/listen/album/senden`,
+    { submitted_note: albumNote.value.trim() || null },
+    { preserveScroll: true },
+  )
 }
 
 function onList(list: List, key: string) {
   return list.keys.includes(key)
 }
 
-function toggle(list: Pick<List, 'id'>, key: string, options: VisitOptions = {}) {
+function toggle(list: Pick<List, 'id' | 'locked'>, key: string, options: VisitOptions = {}) {
+  if (list.locked) return
+
   router.post(
     `${actions.value}/listen/${list.id}/bild`,
     { key },
@@ -535,7 +580,7 @@ const bursting = ref<string | null>(null)
 
 // The menu only earns its place once there is a second list to choose.
 const hasNamedLists = computed(() => !!props.lists?.some((l) => l.name !== null))
-const hasFavourites = computed(() => !!props.lists?.some((l) => l.keys.length))
+const hasFavourites = computed(() => albumLocked.value || !!props.lists?.some((l) => l.keys.length))
 
 function isHeart(key: string) {
   if (pending.value.has(key)) return pending.value.get(key)!
@@ -581,6 +626,13 @@ function noteHeart(text: string) {
 }
 
 async function heart(key: string) {
+  if (!props.lists && props.needsEmailVerification) {
+    slideshow.value = null
+    emailSheetOpen.value = true
+
+    return
+  }
+
   const server = isFavourite(key)
   const want = !server
 
@@ -789,6 +841,10 @@ const COVER_INPUT = [
 
         <span v-if="offers.lists && album" data-testid="album-counter" class="text-body font-semibold tabular-nums whitespace-nowrap">{{ albumLabel(album, t) }}</span>
 
+        <Button v-if="needsEmailVerification && (offers.lists || offers.comments)" data-testid="bar-request-email" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="emailSheetOpen = true">
+          {{ $t('gallery.emailConfirmAction') }}
+        </Button>
+
         <Button v-if="lists && shown.length" class="min-h-11 max-[760px]:ml-auto max-[760px]:shrink-0" variant="portal-ghost" type="button" @click="startSelecting()">
           {{ $t('gallery.select') }}
         </Button>
@@ -944,9 +1000,11 @@ const COVER_INPUT = [
         :unhiding="active === HIDDEN"
         :hearted="isFavourite"
         :private-keys="lists ? isPrivate : null"
-        :paused="sheetOpen"
+        :needs-email-verification="needsEmailVerification"
+        :paused="sheetOpen || emailSheetOpen"
         @favorite="heart"
         @private="privateFromView"
+        @request-email="emailSheetOpen = true"
         @slideshow="(i) => { openAt = null; slideshow = { index: i, from: 'single' } }"
       />
 
@@ -958,6 +1016,7 @@ const COVER_INPUT = [
         :label="slideshowLabel"
         :favorites="offers.lists"
         :hearted="isFavourite"
+        :paused="emailSheetOpen || sheetOpen"
         @favorite="heart"
         @end="endSlideshow"
       />
@@ -989,30 +1048,64 @@ const COVER_INPUT = [
               </template>
             </div>
 
-            <div v-if="list.id === 'album' && album" class="mb-4 flex flex-wrap items-center gap-4 text-small text-muted-foreground">
-              <template v-if="album.status === 'accepted'">
-                <span>{{ $t('gallery.albumAccepted', { date: dayDate(album.acceptedAt!) }) }}</span>
-                <Button v-if="messaging" as="a" variant="portal-ghost" href="/nachrichten">{{ $t('gallery.albumRequestChange') }}</Button>
-              </template>
-              <template v-else>
-                <span v-if="album.status === 'sent'">{{ $t('gallery.albumSent', { date: dayDate(album.sentAt!) }) }}</span>
-                <span v-if="albumOver(album)" class="text-due">{{ $t('gallery.albumOver', { over: albumOver(album) }) }}</span>
-                <AlertDialog v-if="album.status === 'draft' && album.count">
-                  <AlertDialogTrigger as-child>
-                    <Button variant="portal" type="button">{{ $t('gallery.albumSend') }}</Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>{{ $t('gallery.albumSendTitle', { count: album.count }) }}</AlertDialogTitle>
-                      <AlertDialogDescription>{{ $t('gallery.albumSendBody') }}</AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>{{ $t('gallery.albumSendCancel') }}</AlertDialogCancel>
-                      <AlertDialogAction @click="sendAlbum">{{ $t('gallery.albumSendAction', { count: album.count }) }}</AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </template>
+            <div v-if="list.id === 'album' && album" class="mb-4 flex flex-col gap-2 text-small text-muted-foreground">
+              <div v-if="album.deadlineOn || album.extraPriceCents != null" class="flex flex-wrap items-center gap-4">
+                <span v-if="album.deadlinePassed && album.status === 'draft'" data-testid="album-deadline-expired" class="font-semibold text-due">
+                  {{ $t('gallery.albumDeadlineExpired') }}
+                </span>
+                <span v-else-if="album.deadlineOn">
+                  {{ $t('gallery.albumDeadline', { date: dayDate(album.deadlineOn) }) }}
+                </span>
+                <span v-if="album.extraPriceCents != null && albumSurcharge === 0 && album.limit !== null">
+                  {{ $t('gallery.albumExtraPrice', { price: formatEuros(album.extraPriceCents) }) }}
+                </span>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-4">
+                <template v-if="albumLocked">
+                  <span v-if="album.status === 'accepted' && album.acceptedAt">{{ $t('gallery.albumAccepted', { date: dayDate(album.acceptedAt) }) }}</span>
+                  <span v-else-if="album.sentAt">{{ $t('gallery.albumSent', { date: dayDate(album.sentAt) }) }}</span>
+                  <span data-testid="album-locked">{{ $t('gallery.albumLocked') }}</span>
+                  <span v-if="albumSurcharge > 0 && albumOver(album) > 0" data-testid="album-surcharge" class="font-semibold text-foreground">
+                    {{ $t('gallery.albumSurcharge', { count: albumOver(album), amount: formatEuros(albumSurcharge) }, albumOver(album)) }}
+                  </span>
+                  <Button v-if="messaging" as="a" variant="portal-ghost" href="/nachrichten">{{ $t('gallery.albumRequestChange') }}</Button>
+                </template>
+                <template v-else>
+                  <span v-if="albumSurcharge > 0 && albumOver(album) > 0" data-testid="album-surcharge" class="font-semibold text-due">
+                    {{ $t('gallery.albumSurcharge', { count: albumOver(album), amount: formatEuros(albumSurcharge) }, albumOver(album)) }}
+                  </span>
+                  <span v-else-if="albumOver(album)" class="text-due">{{ $t('gallery.albumOver', { over: albumOver(album) }) }}</span>
+                  <AlertDialog v-if="album.status === 'draft' && album.count">
+                    <AlertDialogTrigger as-child>
+                      <Button variant="portal" type="button">{{ $t('gallery.albumSend') }}</Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>{{ $t('gallery.albumSendTitle', { count: album.count }) }}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          {{ $t('gallery.albumSendBody') }}
+                          <template v-if="albumSurcharge > 0 && albumOver(album) > 0">
+                            {{ ' ' }}{{ $t('gallery.albumSurcharge', { count: albumOver(album), amount: formatEuros(albumSurcharge) }, albumOver(album)) }}
+                          </template>
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <div class="flex flex-col gap-2 py-2">
+                        <Label for="album-submitted-note">{{ $t('gallery.albumNoteLabel') }}</Label>
+                        <Input id="album-submitted-note" v-model="albumNote" type="text" maxlength="2000" />
+                      </div>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>{{ $t('gallery.albumSendCancel') }}</AlertDialogCancel>
+                        <AlertDialogAction @click="sendAlbum">{{ $t('gallery.albumSendAction', { count: album.count }) }}</AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </template>
+              </div>
+
+              <p v-if="albumLocked && album.submittedNote" class="m-0 text-small text-foreground">
+                {{ album.submittedNote }}
+              </p>
             </div>
 
             <div
@@ -1081,8 +1174,9 @@ const COVER_INPUT = [
           <button
             v-for="list in lists?.filter((l) => l.name !== null)"
             :key="list.id"
-            class="min-h-11 cursor-pointer border-0 bg-transparent p-0 text-left text-body text-foreground"
+            class="min-h-11 cursor-pointer border-0 bg-transparent p-0 text-left text-body text-foreground disabled:cursor-default disabled:opacity-40"
             type="button"
+            :disabled="list.locked"
             @click="addSelectedTo(list)"
           >
             {{ list.name }}
@@ -1106,6 +1200,7 @@ const COVER_INPUT = [
       </div>
 
       <GalleryPrivateSheet v-if="sheetOpen" :count="toChange(chosen, isPrivate, true).length" @confirm="confirmSheet" @cancel="sheetOpen = false" />
+      <GalleryEmailSheet v-if="emailSheetOpen" :gallery-id="gallery.id" @close="emailSheetOpen = false" />
 
       <!-- Die Live-Region steht vor ihrem Text; erst dann sagt ein Screenreader ihn an. -->
       <div role="status" aria-live="polite" data-tokens class="pointer-events-none fixed inset-x-0 z-60 flex justify-center px-4" :style="{ bottom: toastBottom }">

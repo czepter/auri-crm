@@ -243,6 +243,7 @@ export function quoteItem(
         discountAmount: 0,
         netTotal: item.lineTotal,
         vatRate: null,
+        taxCategory: 'standard',
         selectable: false,
         selected: true,
         outcome: null,
@@ -261,6 +262,28 @@ const brandtItems: App.Quotes.Data.QuoteItemData[] = [
     quoteItem({ id: 'qi-b2', title: 'Fotobuch 30×30', quantity: 1, lineTotal: 48000 }),
 ]
 
+function figuresOf(row: Partial<App.Quotes.Data.QuoteData> & Pick<App.Quotes.Data.QuoteData, 'net'>): App.Quotes.Data.QuoteFiguresData {
+    const vatLines = row.vatLines ?? []
+    const vatAmount = row.vatAmount ?? 0
+    const gross = row.net + (row.vatMode === 'small_business' ? 0 : vatAmount)
+
+    return {
+        lines: (row.items ?? []).map((item) => item.netTotal),
+        shown: (row.items ?? []).map((item) => item.netTotal),
+        subtotal: row.net + (row.discountAmount ?? 0),
+        discountAmount: row.discountAmount ?? 0,
+        net: row.net,
+        vatLines,
+        vatAmount,
+        gross,
+        timeAmount: 0,
+        hourlyRate: row.hourlyRate ?? 0,
+        stages: [],
+        span: { min: row.net, preselected: row.net, max: row.net },
+        groups: {},
+    }
+}
+
 export function quoteOf(
     row: Partial<App.Quotes.Data.QuoteData> & Pick<App.Quotes.Data.QuoteData, 'id' | 'number' | 'net' | 'items'>,
 ): App.Quotes.Data.QuoteData {
@@ -269,6 +292,7 @@ export function quoteOf(
         imported: false,
         fileName: null,
         vatCoversTime: true,
+        figures: figuresOf(row),
         timeAmount: null,
         acceptedVia: null,
         showcaseCount: 0,
@@ -293,6 +317,7 @@ export function quoteOf(
         vatRate: 0,
         vatNote: 'Kleinunternehmer nach § 19 UStG',
         vatAmount: 0,
+        pricesIncludeVat: true,
         intro: null,
         outro: null,
         hourlyRate: null,
@@ -353,8 +378,8 @@ export const catalogPackages: App.Catalog.Data.PackageData[] = [
         isActive: true,
         itemCount: 2,
         items: [
-            { id: 'pi-1', title: 'Hochzeitsreportage Ganztag', description: 'bis 14 Std. am Hochzeitstag', quantity: 1, unitPrice: 300000, vatRate: null, selectable: false, selected: true, outcome: null, hasImage: false },
-            { id: 'pi-2', title: 'Online-Galerie', description: null, quantity: 1, unitPrice: 0, vatRate: null, selectable: false, selected: true, outcome: null, hasImage: false },
+            { id: 'pi-1', title: 'Hochzeitsreportage Ganztag', description: 'bis 14 Std. am Hochzeitstag', quantity: 1, unitPrice: 300000, vatRate: null, taxCategory: 'standard', netPrice: null, endPrice: null, selectable: false, selected: true, outcome: null, hasImage: false },
+            { id: 'pi-2', title: 'Online-Galerie', description: null, quantity: 1, unitPrice: 0, vatRate: null, taxCategory: 'standard', netPrice: null, endPrice: null, selectable: false, selected: true, outcome: null, hasImage: false },
         ],
         portalOffered: false,
         portalPriceMode: 'exact',
@@ -364,7 +389,7 @@ export const catalogPackages: App.Catalog.Data.PackageData[] = [
         price: 300000,
         requestedCount: 0,
         bookedCount: 0,
-        showcaseCount: 0, galleryPresetId: null, albumLimit: null,
+        showcaseCount: 0, galleryPresetId: null, albumLimit: null, albumExtraPriceCents: null,
     },
 ]
 
@@ -374,9 +399,9 @@ export const contacts: QuoteContact[] = [
 ]
 
 export const catalogItems: App.Catalog.Data.CatalogItemData[] = [
-    { id: 'ci-1', title: 'Zweitfotografin', description: 'ganztägig', unitPrice: 66000 },
-    { id: 'ci-2', title: 'Fotobuch 30×30', description: '40 Seiten, Leinen', unitPrice: 48000 },
-    { id: 'ci-3', title: 'Anreise über 50 km', description: null, unitPrice: 4500 },
+    { id: 'ci-1', title: 'Zweitfotografin', description: 'ganztägig', unitPrice: 66000, taxCategory: 'standard', netPrice: null, endPrice: null },
+    { id: 'ci-2', title: 'Fotobuch 30×30', description: '40 Seiten, Leinen', unitPrice: 48000, taxCategory: 'standard', netPrice: null, endPrice: null },
+    { id: 'ci-3', title: 'Anreise über 50 km', description: null, unitPrice: 4500, taxCategory: 'standard', netPrice: null, endPrice: null },
 ]
 
 /** Der Nachrichtenreiter: ein Thread, auf den die Kundin zuletzt geschrieben hat. */
@@ -551,6 +576,9 @@ export const studioSettings: App.Settings.Data.StudioSettingsData = {
   vatMode: 'standard',
   vatRate: 1900,
   vatNote: null,
+  pricesIncludeVat: false,
+  taxedFrom: null,
+  zeroRateNote: null,
   quoteValidityDays: 14,
   paymentTermDays: 14,
   depositPercentage: 30,

@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { formatEuros } from '@/lib/money'
-import { clientChooses, isCharged } from '@/lib/quoteTotals'
+import { clientChooses, isCharged } from '@/lib/quoteChoice'
 
 const props = defineProps<{ quote: App.Quotes.Data.QuoteData }>()
 

@@ -12,23 +12,11 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 
 /**
- * Mockup 01's *Zahlungen* column: money the machine has already chased and
- * not got.
- *
- * The mockup's second row, an installment never issued, arrived with
- * AURIC-94: a due rate without an invoice is planned for the client, so the
- * row asks for the invoice instead of a call. One per project, because the
- * invoice form it opens is one per project.
- *
- * The gate is overdue_notified_at rather than an AutomationRun count:
- * DetectOverdueInstallments already stamps the moment the studio's own scan
- * first noticed, and the Stripe webhook stamps the same field. That is the
- * dunning trail the mockup's row actually describes.
+ * Mockup 01's *Zahlungen* column: due rates missing an invoice, and rates
+ * escalated to "Anrufen" 7 days after their automatic 2nd reminder.
  */
 class ReadPaymentColumn
 {
-    private const DUNNING_EXHAUSTED_DAYS = 3;
-
     /**
      * @return Collection<int, DomainRowData>
      */
@@ -36,13 +24,21 @@ class ReadPaymentColumn
     {
         $viewer ??= auth('staff')->user();
 
-        $mine = fn ($query) => $query->when($viewer !== null, fn ($query) => $query->whereHas(
-            'plan',
-            fn ($query) => $query->whereIn(
-                'case_id',
-                ClientCase::query()->visibleTo($viewer)->select('cases.id'),
-            ),
-        ));
+        $mine = fn ($query) => $query->when($viewer !== null, fn ($query) => $query->where(fn ($scope) => $scope
+            ->whereHas(
+                'plan',
+                fn ($plan) => $plan->whereIn(
+                    'case_id',
+                    ClientCase::query()->visibleTo($viewer)->select('cases.id'),
+                ),
+            )
+            ->orWhereHas(
+                'invoice',
+                fn ($invoice) => $invoice->whereIn(
+                    'case_id',
+                    ClientCase::query()->visibleTo($viewer)->select('cases.id'),
+                ),
+            )));
 
         $uninvoiced = PaymentInstallment::query()
             ->missingInvoice()
@@ -71,19 +67,23 @@ class ReadPaymentColumn
                 );
             });
 
-        return $uninvoiced->concat(PaymentInstallment::query()
-            ->where('status', PaymentInstallmentStatus::Scheduled)
-            ->late()
+        $escalated = PaymentInstallment::query()
+            ->whereIn('status', PaymentInstallmentStatus::open())
+            ->whereNull('cancelled_at')
             ->invoiced()
-            ->whereNotNull('overdue_notified_at')
-            ->where('overdue_notified_at', '<=', now()->subDays(self::DUNNING_EXHAUSTED_DAYS))
+            ->own()
+            ->whereNotNull('reminder_escalated_at')
+            ->where(fn ($q) => $q->whereNull('payment_plan_id')->orWhereHas('plan', fn ($plan) => $plan->whereNull('settled_at')))
+            ->whereHas('invoice', fn ($invoice) => $invoice->whereNull('cancelled_at')->whereNull('imported_at'))
             ->tap($mine)
-            ->with('plan.case')
-            ->orderBy('overdue_notified_at')
+            ->with(['plan.case', 'invoice.case', 'invoice.contact', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+            ->orderBy('reminder_escalated_at')
             ->get()
+            ->filter(fn (PaymentInstallment $installment) => $installment->case() !== null && $installment->remaining() > 0)
             ->map(function (PaymentInstallment $installment) {
-                $project = $installment->plan->case;
-                $days = (int) $installment->payableOn()->copy()->startOfDay()->diffInDays(today());
+                $project = $installment->case();
+                $days = max(0, (int) $installment->payableOn()->copy()->startOfDay()->diffInDays(PaymentInstallment::studioToday()));
+                $phone = $project->primaryContact()?->phone ?? $installment->invoice?->contact?->phone;
 
                 return new DomainRowData(
                     projectId: $project->public_id,
@@ -91,13 +91,14 @@ class ReadPaymentColumn
                     what: 'Rate überfällig',
                     emphasis: "seit {$days} Tagen",
                     whatTail: sprintf(
-                        '%s',
-                        Number::currency($installment->amount / 100, 'EUR', 'de', 0),
+                        ' · %s',
+                        Number::currency($installment->remaining() / 100, 'EUR', 'de', 0),
                     ),
-                    action: RowActionData::tel('Anrufen', $project->primaryContact()?->phone),
+                    action: RowActionData::tel('Anrufen', $phone),
                     hot: true,
                 );
-            }))
-            ->values();
+            });
+
+        return $uninvoiced->concat($escalated)->values();
     }
 }

@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * P-06 (#225). One selection a client made inside one gallery — "Favoriten",
@@ -32,7 +33,7 @@ class GalleryList extends Model
 
     public const ALBUM = 'Album';
 
-    protected $fillable = ['gallery_id', 'contact_id', 'name', 'is_album', 'sent_at', 'sent_by_contact_id', 'accepted_at', 'accepted_by_user_id'];
+    protected $fillable = ['gallery_id', 'contact_id', 'name', 'is_album', 'sent_at', 'sent_by_contact_id', 'accepted_at', 'accepted_by_user_id', 'submitted_note', 'reopened_at'];
 
     protected function casts(): array
     {
@@ -40,6 +41,7 @@ class GalleryList extends Model
             'is_album' => 'boolean',
             'sent_at' => 'immutable_datetime',
             'accepted_at' => 'immutable_datetime',
+            'reopened_at' => 'immutable_datetime',
         ];
     }
 
@@ -73,10 +75,9 @@ class GalleryList extends Model
         };
     }
 
-    /** Once the studio has accepted, the couple asks for changes by message. */
     public function isLocked(): bool
     {
-        return $this->accepted_at !== null;
+        return $this->sent_at !== null || $this->accepted_at !== null;
     }
 
     /**
@@ -113,12 +114,94 @@ class GalleryList extends Model
         ]);
     }
 
-    /** The album selection: one per client per gallery, made on first use like the heart. */
+    /**
+     * Deterministic active album list from a preloaded gallery album collection
+     * (accepted > sent > latest reopened > earliest id).
+     *
+     * @param  Collection<int, self>  $lists
+     */
+    public static function pickActive(Collection $lists): ?self
+    {
+        if ($lists->isEmpty()) {
+            return null;
+        }
+
+        $ordered = $lists->sortBy('id')->values();
+
+        return $ordered->first(fn (self $list) => $list->accepted_at !== null)
+            ?? $ordered->first(fn (self $list) => $list->sent_at !== null)
+            ?? $ordered->filter(fn (self $list) => $list->reopened_at !== null)
+                ->sortByDesc(fn (self $list) => [$list->reopened_at->getTimestamp(), -$list->id])
+                ->first()
+            ?? $ordered->first();
+    }
+
+    /** Studio view: deterministic active album list (accepted > sent > reopened > earliest id). */
+    public static function activeAlbumFor(Gallery $gallery): ?self
+    {
+        $lists = static::query()
+            ->where('gallery_id', $gallery->id)
+            ->where('is_album', true)
+            ->orderBy('id')
+            ->with('items')
+            ->get()
+            ->each->setRelation('gallery', $gallery);
+
+        return static::pickActive($lists);
+    }
+
+    /**
+     * Read-only couple resolution: if any album list on the gallery is locked
+     * or was reopened by the studio, both partners see that same list; otherwise
+     * a contact's existing legacy row wins without merging, falling back to the
+     * gallery's shared album row.
+     */
+    public static function findAlbumFor(Gallery $gallery, Contact $contact): ?self
+    {
+        $lists = static::query()
+            ->where('gallery_id', $gallery->id)
+            ->where('is_album', true)
+            ->orderBy('id')
+            ->with('items')
+            ->get()
+            ->each->setRelation('gallery', $gallery);
+
+        if ($lists->isEmpty()) {
+            return null;
+        }
+
+        return $lists->first(fn (self $list) => $list->accepted_at !== null)
+            ?? $lists->first(fn (self $list) => $list->sent_at !== null)
+            ?? $lists->filter(fn (self $list) => $list->reopened_at !== null)
+                ->sortByDesc(fn (self $list) => [$list->reopened_at->getTimestamp(), -$list->id])
+                ->first()
+            ?? $lists->firstWhere('contact_id', $contact->id)
+            ?? $lists->first();
+    }
+
+    /**
+     * The couple's album selection: serialized on the Gallery row so parallel
+     * first requests create one row without requiring a unique index that would
+     * fail on legacy duplicates.
+     */
     public static function albumFor(Gallery $gallery, Contact $contact): self
     {
-        return static::query()->firstOrCreate(
-            ['gallery_id' => $gallery->id, 'contact_id' => $contact->id, 'is_album' => true],
-            ['name' => self::ALBUM],
-        );
+        return DB::transaction(function () use ($gallery, $contact): self {
+            Gallery::query()->whereKey($gallery->id)->lockForUpdate()->firstOrFail();
+
+            $existing = static::findAlbumFor($gallery, $contact);
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $created = static::create([
+                'gallery_id' => $gallery->id,
+                'contact_id' => $contact->id,
+                'is_album' => true,
+                'name' => self::ALBUM,
+            ]);
+
+            return $created->setRelation('gallery', $gallery)->setRelation('items', collect());
+        });
     }
 }

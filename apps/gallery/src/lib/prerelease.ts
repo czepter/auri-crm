@@ -37,7 +37,7 @@ export async function signUpForPrerelease(
   website: string,
   elapsed: number | null,
 ): Promise<PrereleaseSignupResult> {
-  const response = await callApi(apiBase, `/api/galleries/${galleryId}/benachrichtigung`, requestId, {
+  const response = await callApi(apiBase, `/api/galleries/${encodeURIComponent(galleryId)}/benachrichtigung`, requestId, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify({ email, website, elapsed }),

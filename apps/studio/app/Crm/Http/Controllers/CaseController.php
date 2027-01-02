@@ -30,12 +30,14 @@ use App\Crm\Models\Stage;
 use App\Crm\Models\TaskTemplate;
 use App\Crm\Screens\CaseGalleryData;
 use App\Crm\Screens\CaseHeaderData;
+use App\Crm\Screens\ReadCaseDocuments;
 use App\Crm\Screens\ReadCaseScreen;
 use App\Crm\Screens\ReadUpcoming;
 use App\Crm\Support\CrmVocabulary;
 use App\Crm\Support\OtherSuggestions;
 use App\Crm\Support\StageSettingsPayload;
 use App\Crm\Support\TaskAnchors;
+use App\Documents\Data\DocumentViewData;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Enums\DocumentTemplateType;
 use App\Documents\Models\DocumentTemplate;
@@ -44,6 +46,8 @@ use App\Engagement\Data\ThreadData;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Payments\Data\InvoiceRowData;
+use App\Payments\Models\Invoice;
+use App\Payments\Screens\ReadInvoiceReminders;
 use App\Quotes\Actions\AcceptQuoteAndBook;
 use App\Quotes\Actions\ReadCaseQuote;
 use App\Quotes\Screens\ReadQuoteList;
@@ -177,6 +181,7 @@ class CaseController extends Controller
             // it and you get a scope that is wrong while the work happens
             // anyway.
             'scope' => LiveUpdate::live($this->screen->scope($case)),
+            'documents' => LiveUpdate::live(app(ReadCaseDocuments::class)($case, auth('staff')->user())),
             ...array_map(LiveUpdate::live(...), app(ReadCaseQuote::class)($case)),
             // C-25: what this type asks of a project, and what this project
             // answers. Definitions and values apart, because a value under a
@@ -209,6 +214,7 @@ class CaseController extends Controller
                 'capturedAt' => $case->lead->captured_at->toIso8601String(),
             ]),
             'stalled' => LiveUpdate::live($this->stalled($case)),
+            'bookingResult' => LiveUpdate::live(fn () => LeadBookingController::pendingResultFor(auth('staff')->user(), $case) ?? request()->session()->get('bookingResult')),
         ]);
     }
 
@@ -485,11 +491,21 @@ class CaseController extends Controller
     {
         $this->authorize('view', $case);
 
+        $instances = $case->formInstances()->with(['fields.currentAnswer', 'fields.files', 'views'])->get();
+
         return Inertia::render('Projects/Forms', [
             'header' => LiveUpdate::live($this->header($case)),
-            'formInstances' => LiveUpdate::live(FormInstanceData::collect(
-                $case->formInstances()->with(['fields.currentAnswer', 'fields.files'])->get()
-            )),
+            'formInstances' => LiveUpdate::live(FormInstanceData::collect($instances)),
+            'viewsByForm' => LiveUpdate::live($instances->mapWithKeys(function ($instance) {
+                $counting = $instance->views->where('counts', true);
+
+                return [$instance->public_id => [
+                    'viewedAt' => $counting->min('viewed_at')?->toIso8601String(),
+                    'lastViewedAt' => $counting->max('viewed_at')?->toIso8601String(),
+                    'viewCount' => $counting->count(),
+                    'views' => $instance->views->sortByDesc('viewed_at')->map(DocumentViewData::fromModel(...))->values()->all(),
+                ]];
+            })->all()),
             'formTemplates' => LiveUpdate::live(FormTemplate::active()->orderBy('name')->get()
                 ->map(fn (FormTemplate $template) => ['value' => $template->public_id, 'label' => $template->name])
                 ->all()),
@@ -503,11 +519,15 @@ class CaseController extends Controller
     {
         $this->authorize('managePaymentPlan', $case);
 
+        $invoices = $case->invoices()
+            ->with(['installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views'])
+            ->get();
+        $legacySent = ReadInvoiceReminders::legacySentMap($invoices);
+
         return Inertia::render('Projects/Invoices', [
             'header' => LiveUpdate::live($this->header($case)),
             'invoices' => LiveUpdate::live(InvoiceRowData::collect(
-                $case->invoices()->with(['installments', 'creditNotes', 'contact', 'case', 'views'])->get()
-                    ->map(InvoiceRowData::fromModel(...))
+                $invoices->map(fn (Invoice $invoice) => InvoiceRowData::fromModel($invoice, $legacySent))
             )),
         ]);
     }
@@ -523,8 +543,9 @@ class CaseController extends Controller
     ): Response {
         $this->authorize('view', $case);
 
-        $thread = $case->activeThread()->with('messages.contact', 'messages.author')->first()
-            ?? $case->latestThread()->with('messages.contact', 'messages.author')->first();
+        $thread = $case->visibleActiveThread()
+            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
+        $thread?->load(['messages.contact', 'messages.author']);
 
         return Inertia::render('Projects/Messages', [
             'header' => LiveUpdate::live($this->header($case)),
@@ -678,7 +699,7 @@ class CaseController extends Controller
 
         $dates = $shoots->pluck('date')->filter()->map(fn ($date) => $date->format('Y-m-d'))
             ->unique()->values()->all();
-        $conflictsByDate = $this->availability->forDates($dates);
+        $conflictsByDate = $this->availability->forDates($dates, viewer: auth('staff')->user());
 
         return $shoots->map(function (Shoot $shoot) use ($conflictsByDate) {
             $date = $shoot->date?->format('Y-m-d');

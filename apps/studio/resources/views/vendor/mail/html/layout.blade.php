@@ -54,12 +54,12 @@
     
     
   </head>
-  <body style="word-spacing:normal;background-color:#f4f4f5;">
-    
-    
-      <div
-         aria-roledescription="email" style="background-color:#f4f4f5;" role="article" lang="und" dir="auto"
-      >
+  
+      <body  style="word-spacing:normal;background-color:#f4f4f5;">
+        
+        <div
+           aria-roledescription="email" role="article" lang="und" dir="auto" style="word-spacing:normal;background-color:#f4f4f5;"
+        >
         
       
       <!--[if mso | IE]><table align="center" border="0" cellpadding="0" cellspacing="0" class="" role="presentation" style="width:600px;" width="600" bgcolor="#ffffff" ><tr><td style="line-height:0px;font-size:0px;mso-line-height-rule:exactly;"><![endif]-->
@@ -274,7 +274,7 @@
     
     @endif
       </div>
+      </body>
     
-  </body>
 </html>
   

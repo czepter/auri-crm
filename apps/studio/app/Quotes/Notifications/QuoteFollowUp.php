@@ -8,6 +8,7 @@ use App\Crm\Models\Contact;
 use App\Crm\Support\MailRecipient;
 use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
+use App\Notifications\Support\ComposedParagraph;
 use App\Quotes\Models\Quote;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -69,7 +70,7 @@ class QuoteFollowUp extends Notification
         $message = (new MailMessage)->subject($this->customSubject);
 
         foreach (preg_split('/\n{2,}/', trim($this->customMessage)) as $paragraph) {
-            $message->line($paragraph);
+            $message->line(ComposedParagraph::line($paragraph));
         }
 
         if ($this->link !== null) {

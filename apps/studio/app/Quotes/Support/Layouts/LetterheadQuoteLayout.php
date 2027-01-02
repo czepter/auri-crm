@@ -5,7 +5,7 @@ namespace App\Quotes\Support\Layouts;
 use App\Documents\Support\LetterheadPage;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Support\VatLines;
+use App\Tax\Support\TaxRates;
 use Illuminate\Support\Number;
 
 /**
@@ -15,7 +15,7 @@ use Illuminate\Support\Number;
  */
 class LetterheadQuoteLayout implements QuoteLayoutRenderer
 {
-    public function render(Quote $quote, array $mergeData, string $templateBody): string
+    public function render(Quote $quote, array $mergeData, string $templateBody, string $appendix): string
     {
         return LetterheadPage::render(
             $mergeData['studio'] ?? [],
@@ -26,7 +26,7 @@ class LetterheadQuoteLayout implements QuoteLayoutRenderer
                 ['Gültig bis', $quote->valid_until?->format('d.m.Y') ?? ''],
             ], fn (array $row) => $row[1] !== '')),
             $this->recipient($quote),
-            $templateBody.$this->items($quote),
+            $templateBody.$this->items($quote).$appendix,
         );
     }
 
@@ -75,11 +75,14 @@ class LetterheadQuoteLayout implements QuoteLayoutRenderer
 
             if ($quote->discount_amount > 0) {
                 $summary .= '<tr><td>Rabatt</td><td class="doc-num">−'.$this->money($quote->discount_amount).'</td></tr>';
+            }
+
+            if ($quote->discount_amount > 0 || $quote->prices_include_vat) {
                 $summary .= '<tr><td>Netto</td><td class="doc-num">'.$this->money($quote->net).'</td></tr>';
             }
 
             foreach ($quote->vatLines() as $line) {
-                $summary .= '<tr><td>USt. '.VatLines::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
+                $summary .= '<tr><td>'.($quote->prices_include_vat ? 'enthaltene ' : '').'USt. '.TaxRates::percent($line['rate']).' %</td><td class="doc-num">'.$this->money($line['vat']).'</td></tr>';
             }
             $summary .= '<tr class="dlh-total"><td>Gesamtbetrag</td><td class="doc-num">'.$this->money($quote->net + ($quote->vat_amount ?? 0)).'</td></tr>';
         }

@@ -26,6 +26,8 @@ final class OAuthAuthorizationCode
 
         Cache::put(self::PREFIX.$code, [
             'user_id' => $user->id,
+            'role' => $user->role->value,
+            'stamp' => $user->credentialStamp(),
             'client_id' => $clientId,
             'redirect_uri' => $redirectUri,
             'code_challenge' => $codeChallenge,
@@ -39,7 +41,7 @@ final class OAuthAuthorizationCode
      * Single-use: gone from the cache the moment this is called, whether or
      * not the caller goes on to find the payload valid.
      *
-     * @return array{user_id: int, client_id: string, redirect_uri: string, code_challenge: string, scopes: list<string>}|null
+     * @return array{user_id: int, role?: string, stamp?: string, client_id: string, redirect_uri: string, code_challenge: string, scopes: list<string>}|null
      */
     public static function consume(string $code): ?array
     {

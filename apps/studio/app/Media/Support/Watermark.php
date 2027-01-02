@@ -4,13 +4,10 @@ namespace App\Media\Support;
 
 use GdImage;
 
-/**
- * Diagonal, halbtransparent über das ganze Bild gekachelt: ein Rand-Stempel
- * ließe sich abschneiden. Ohne Logo steht der Text; mit Logo das Logo, der
- * Text bleibt für Fälle, in denen das Studio keines hochgeladen hat.
- */
 final class Watermark
 {
+    public const POSITIONS = ['bottom_right', 'center', 'tiled'];
+
     private const FONT = __DIR__.'/../../../resources/fonts/LiberationSans-Bold.ttf';
 
     private const ANGLE = 30;
@@ -18,20 +15,123 @@ final class Watermark
     public function __construct(
         public readonly string $text,
         public readonly ?string $logoBytes = null,
+        public readonly string $position = 'tiled',
     ) {}
 
-    /** Trennt die zwischengespeicherten Bilder je Text und Logo-Stand. */
+    /** Trennt die zwischengespeicherten Bilder je Text, Position und Logo-Stand. */
     public function key(): string
     {
-        return substr(sha1($this->text.'|'.($this->logoBytes === null ? '' : sha1($this->logoBytes))), 0, 16);
+        return substr(sha1($this->text.'|'.$this->position.'|'.($this->logoBytes === null ? '' : sha1($this->logoBytes))), 0, 16);
     }
 
     public function paint(GdImage $image): void
     {
         imagealphablending($image, true);
 
+        match ($this->position) {
+            'bottom_right' => $this->paintBottomRight($image),
+            'center' => $this->paintCenter($image),
+            default => $this->paintTiled($image),
+        };
+    }
+
+    private function paintTiled(GdImage $image): void
+    {
         $mark = $this->logoBytes !== null ? $this->logoTile($image) : null;
-        $mark !== null ? $this->tile($image, $mark) : $this->tileText($image);
+        if ($mark !== null) {
+            $this->tile($image, $mark);
+
+            return;
+        }
+
+        if ($this->text !== '') {
+            $this->tileText($image);
+        }
+    }
+
+    private function paintCenter(GdImage $image): void
+    {
+        $mark = $this->logoBytes !== null ? $this->scaledLogo($image, 0.30, 0.45, 0.45) : null;
+        if ($mark !== null) {
+            $x = intdiv(imagesx($image) - imagesx($mark), 2);
+            $y = intdiv(imagesy($image) - imagesy($mark), 2);
+            imagecopy($image, $mark, $x, $y, 0, 0, imagesx($mark), imagesy($mark));
+
+            return;
+        }
+
+        if ($this->text === '') {
+            return;
+        }
+
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $size = $this->fitTextSize(max(16, (int) round($width / 16)), (int) round($width * 0.85));
+        [$minX, $minY, $textW, $textH] = $this->textMetrics($size);
+
+        $x = intdiv($width - $textW, 2) - $minX;
+        $y = intdiv($height - $textH, 2) - $minY;
+        $this->drawText($image, $size, 0, $x, $y);
+    }
+
+    private function paintBottomRight(GdImage $image): void
+    {
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $margin = max(12, (int) round(min($width, $height) * 0.04));
+
+        $mark = $this->logoBytes !== null ? $this->scaledLogo($image, 0.18, 0.25, 0.55) : null;
+        if ($mark !== null) {
+            $x = max(0, $width - $margin - imagesx($mark));
+            $y = max(0, $height - $margin - imagesy($mark));
+            imagecopy($image, $mark, $x, $y, 0, 0, imagesx($mark), imagesy($mark));
+
+            return;
+        }
+
+        if ($this->text === '') {
+            return;
+        }
+
+        $size = $this->fitTextSize(max(12, (int) round($width / 28)), max(40, $width - $margin * 2));
+        [$minX, , $textW, , $maxY] = $this->textMetrics($size);
+
+        $x = $width - $margin - $textW - $minX;
+        $y = $height - $margin - $maxY;
+        $this->drawText($image, $size, 0, $x, $y);
+    }
+
+    private function fitTextSize(int $size, int $maxWidth): int
+    {
+        [, , $textW] = $this->textMetrics($size);
+        if ($textW > $maxWidth && $textW > 0) {
+            return max(10, (int) floor($size * $maxWidth / $textW));
+        }
+
+        return $size;
+    }
+
+    /** @return array{int, int, int, int, int} [minX, minY, width, height, maxY] */
+    private function textMetrics(int $size): array
+    {
+        $box = imagettfbbox($size, 0, self::FONT, $this->text);
+        $xs = [$box[0], $box[2], $box[4], $box[6]];
+        $ys = [$box[1], $box[3], $box[5], $box[7]];
+        $minX = min($xs);
+        $maxX = max($xs);
+        $minY = min($ys);
+        $maxY = max($ys);
+
+        return [$minX, $minY, $maxX - $minX, $maxY - $minY, $maxY];
+    }
+
+    private function drawText(GdImage $image, int $size, int $angle, int $x, int $y): void
+    {
+        $light = imagecolorallocatealpha($image, 255, 255, 255, 72);
+        $dark = imagecolorallocatealpha($image, 0, 0, 0, 96);
+
+        imagettftext($image, $size, $angle, $x + 1, $y + 1, $dark, self::FONT, $this->text);
+        imagettftext($image, $size, $angle, $x, $y, $light, self::FONT, $this->text);
     }
 
     private function tileText(GdImage $image): void
@@ -42,18 +142,17 @@ final class Watermark
         $stepX = (int) ($box[2] - $box[0]) + $size * 3;
         $stepY = $size * 7;
 
-        $light = imagecolorallocatealpha($image, 255, 255, 255, 80);
-        $dark = imagecolorallocatealpha($image, 0, 0, 0, 100);
-
         foreach ($this->grid($image, $stepX, $stepY) as [$x, $y]) {
-            imagettftext($image, $size, self::ANGLE, $x + 1, $y + 1, $dark, self::FONT, $this->text);
-            imagettftext($image, $size, self::ANGLE, $x, $y, $light, self::FONT, $this->text);
+            $this->drawText($image, $size, self::ANGLE, $x, $y);
         }
     }
 
     private function tile(GdImage $image, GdImage $mark): void
     {
-        foreach ($this->grid($image, imagesx($mark) * 2, imagesy($mark) * 2) as [$x, $y]) {
+        $stepX = max(1, imagesx($mark) * 2);
+        $stepY = max(1, imagesy($mark) * 2);
+
+        foreach ($this->grid($image, $stepX, $stepY) as [$x, $y]) {
             imagecopy($image, $mark, $x, $y - imagesy($mark), 0, 0, imagesx($mark), imagesy($mark));
         }
     }
@@ -72,21 +171,9 @@ final class Watermark
 
     private function logoTile(GdImage $image): ?GdImage
     {
-        $logo = @imagecreatefromstring((string) $this->logoBytes);
-        if ($logo === false) {
+        $scaled = $this->scaledLogo($image, 1 / 6, 0.35, 0.45);
+        if ($scaled === null) {
             return null;
-        }
-
-        $width = max(60, (int) round(imagesx($image) / 6));
-        $scaled = imagescale($logo, $width);
-        imagealphablending($scaled, false);
-        imagesavealpha($scaled, true);
-
-        for ($y = 0; $y < imagesy($scaled); $y++) {
-            for ($x = 0; $x < imagesx($scaled); $x++) {
-                $alpha = (imagecolorat($scaled, $x, $y) >> 24) & 0x7F;
-                imagesetpixel($scaled, $x, $y, (imagecolorat($scaled, $x, $y) & 0xFFFFFF) | ((127 - (int) ((127 - $alpha) * 0.45)) << 24));
-            }
         }
 
         $rotated = imagerotate($scaled, self::ANGLE, imagecolorallocatealpha($scaled, 0, 0, 0, 127));
@@ -94,5 +181,43 @@ final class Watermark
         imagesavealpha($rotated, true);
 
         return $rotated;
+    }
+
+    private function scaledLogo(GdImage $image, float $widthRatio, float $maxHeightRatio, float $opacity): ?GdImage
+    {
+        $logo = @imagecreatefromstring((string) $this->logoBytes);
+        if ($logo === false) {
+            return null;
+        }
+
+        $srcW = max(1, imagesx($logo));
+        $srcH = max(1, imagesy($logo));
+        $targetW = max(48, (int) round(imagesx($image) * $widthRatio));
+        $maxH = max(24, (int) round(imagesy($image) * $maxHeightRatio));
+        $targetH = max(1, (int) round($srcH * ($targetW / $srcW)));
+
+        if ($targetH > $maxH) {
+            $targetH = max(1, $maxH);
+            $targetW = max(1, (int) round($srcW * ($targetH / $srcH)));
+        }
+
+        $scaled = imagescale($logo, $targetW, $targetH);
+        if ($scaled === false) {
+            return null;
+        }
+
+        imagealphablending($scaled, false);
+        imagesavealpha($scaled, true);
+
+        for ($y = 0; $y < imagesy($scaled); $y++) {
+            for ($x = 0; $x < imagesx($scaled); $x++) {
+                $rgba = imagecolorat($scaled, $x, $y);
+                $alpha = ($rgba >> 24) & 0x7F;
+                $newAlpha = 127 - (int) round((127 - $alpha) * $opacity);
+                imagesetpixel($scaled, $x, $y, ($rgba & 0xFFFFFF) | ($newAlpha << 24));
+            }
+        }
+
+        return $scaled;
     }
 }

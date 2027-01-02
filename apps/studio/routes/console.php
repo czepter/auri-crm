@@ -54,6 +54,7 @@ Schedule::command('notifications:remind-onboarding')->dailyAt('09:00')->timezone
 
 // Die Erinnerung vor Ablauf einer Galerie, mit der Morgenpost des Studios.
 Schedule::command('galleries:remind-expiry')->dailyAt('09:00')->timezone($studioTimezone)->withoutOverlapping();
+Schedule::command('galleries:remind-album-selection')->dailyAt('09:00')->timezone($studioTimezone);
 
 // Die Versionsliste aus release-log. Nachts, weil ein Release von Hand
 // geschnitten wird und der Punkt in der Seitenleiste ein paar Stunden später

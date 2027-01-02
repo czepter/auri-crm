@@ -12,12 +12,17 @@ use App\Crm\Enums\StagePipeline;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Lead;
 use App\Crm\Support\CrmVocabulary;
+use App\Engagement\Actions\ReplyToInquiry;
+use App\Engagement\Data\MessageData;
+use App\Engagement\Exceptions\InquiryReplyDeliveryException;
+use App\Engagement\Models\Message;
 use App\Enums\Capability;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -190,6 +195,82 @@ class LeadController extends Controller
         }
 
         return $this->state($lead);
+    }
+
+    public function reply(Request $request, ClientCase $case, ReplyToInquiry $reply): JsonResponse
+    {
+        $validated = $request->validate([
+            'subject' => ['required', 'string', 'max:255', 'not_regex:/\{\{.*\}\}/s'],
+            'body' => ['required', 'string', 'max:5000', 'not_regex:/\{\{.*\}\}/s'],
+            'send_token' => ['nullable', 'string', 'max:64'],
+            'expected_latest_message_id' => ['nullable', 'string', 'max:64'],
+        ], [
+            'subject.not_regex' => 'Der Betreff enthält ein nicht aufgelöstes Feld.',
+            'body.not_regex' => 'Die Nachricht enthält ein nicht aufgelöstes Feld.',
+        ]);
+
+        $actor = $this->actor($request);
+
+        if ($actor === null) {
+            throw ValidationException::withMessages(['actor' => 'Nachrichten senden braucht einen Zugang mit Mitarbeiter.']);
+        }
+
+        $explicitToken = trim((string) ($validated['send_token'] ?? ''));
+        $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
+        $sendToken = $explicitToken !== ''
+            ? $explicitToken
+            : ($idempotencyKey === ''
+                ? null
+                : 'api:'.hash('sha256', $actor->getKey().'|'.$idempotencyKey));
+
+        $findBySendToken = fn (string $token): ?Message => Message::query()
+            ->whereHas('thread', fn (Builder $q) => $q->where('case_id', $case->id))
+            ->whereNotNull('author_id')
+            ->whereJsonContains('send_tokens', $token)
+            ->with('thread')
+            ->latest('id')
+            ->first();
+
+        if ($sendToken !== null) {
+            $existing = $findBySendToken($sendToken);
+
+            if ($existing !== null && ($existing->subject !== $validated['subject'] || $existing->body !== $validated['body'])) {
+                return response()->json([
+                    'message' => 'This Idempotency-Key was already used with a different request.',
+                ], 422);
+            }
+        }
+
+        try {
+            $message = $reply(
+                $case,
+                $actor,
+                $validated['subject'],
+                $validated['body'],
+                $sendToken,
+                $request->exists('expected_latest_message_id'),
+                $validated['expected_latest_message_id'] ?? null,
+            );
+        } catch (InquiryReplyDeliveryException $e) {
+            return response()->json([
+                'message' => $e->getMessage(),
+                'errors' => ['mail' => [$e->getMessage()]],
+                ...($sendToken !== null ? ['send_token' => $sendToken] : []),
+            ], 502);
+        }
+
+        if ($message === null && $sendToken !== null) {
+            $message = $findBySendToken($sendToken) ?? abort(404);
+        }
+
+        $lead = $case->lead()->firstOrFail();
+
+        return response()->json([
+            'threadId' => $message->thread->public_id,
+            'subject' => $message->subject,
+            'stage' => $lead->stage->key,
+            'message' => MessageData::fromModel($message->load('author')),
+        ], 201);
     }
 
     /** The correction: a lead closed by mistake stands in its stage again. */

@@ -2,6 +2,7 @@
 
 namespace App\Engagement\Data;
 
+use App\Engagement\Models\Message;
 use App\Engagement\Models\Thread;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -25,7 +26,11 @@ class ThreadData extends Data
         return new self(
             id: $thread->public_id,
             subject: $thread->subject,
-            messages: $thread->messages->map(MessageData::fromModel(...))->all(),
+            messages: $thread->messages
+                ->reject(fn (Message $message) => $message->delivery_state === 'sending')
+                ->map(MessageData::fromModel(...))
+                ->values()
+                ->all(),
             // Exactly who a reply would reach: SendStaffReply's own set, so
             // the composer cannot name somebody the mail never goes to.
             recipients: $thread->participants()

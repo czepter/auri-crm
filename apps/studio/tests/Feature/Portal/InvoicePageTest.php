@@ -18,6 +18,7 @@ use App\Payments\Jobs\RenderInvoiceJob;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
@@ -168,6 +169,14 @@ function portalInvoicePage(Contact $contact, ClientCase $project, Invoice $invoi
         ->viewData('page')['props'];
 }
 
+/** @return list<array{0: string, 1: string}> the header rows that date the supply */
+function serviceRows(Invoice $invoice): array
+{
+    $rows = InvoiceDocument::forInvoice($invoice->fresh(), app(InvoiceMergeData::class)->forInvoice($invoice->fresh()))->metaRows;
+
+    return array_values(array_filter($rows, fn (array $row) => in_array($row[0], ['Leistungszeitraum', 'Zahlungseingang'], true)));
+}
+
 it('shows the lines frozen with the issued invoice, not what the quote says now', function () {
     [$project, $contact, $invoice] = portalFinalInvoice(frozen: true);
 
@@ -209,6 +218,7 @@ it('keeps Leistungszeitraum unchanged when paid_on is backfilled after issue wit
     $this->travelTo('2026-08-20 10:00:00');
     [$project, $contact, $invoice] = portalIssuedInvoice();
     Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $invoice->forceFill(['service_on' => '2026-09-15'])->save();
     $rate = $invoice->installments()->sole();
     $rate->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => null, 'paid_amount' => 0, 'settled_via' => null]);
 
@@ -219,17 +229,17 @@ it('keeps Leistungszeitraum unchanged when paid_on is backfilled after issue wit
         $invoice->update(['pdf_path' => $path]);
     }
 
-    $before = collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])->pluck(1, 0)['Leistungszeitraum'];
-    expect($before)->toBe('15.09.2026');
+    $rows = fn () => collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])
+        ->whereIn(0, ['Leistungszeitraum', 'Zahlungseingang'])->values()->all();
+    expect($rows())->toBe([['Leistungszeitraum', '15.09.2026']]);
 
     // Backfill a payment date lying before issued_at.
     $this->travelTo('2026-08-25 10:00:00');
     app(DateTickedInstallment::class)($rate->fresh(), '2026-07-14');
 
-    $after = collect(portalInvoicePage($contact, $project, $invoice->fresh())['invoice']['metaRows'])->pluck(1, 0)['Leistungszeitraum'];
     $pdfHtml = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh(['items.installment', 'installments', 'contact', 'case']));
 
-    expect($after)->toBe('15.09.2026')
+    expect($rows())->toBe([['Leistungszeitraum', '15.09.2026']])
         ->and($pdfHtml)->toContain('15.09.2026')
         ->and($pdfHtml)->not->toContain('14.07.2026');
 })->with(['without PDF' => false, 'pre-v0.9.5 PDF without snapshot' => true]);
@@ -246,15 +256,13 @@ it('does not change Leistungszeitraum on an imported invoice when a payment is r
         null,
     );
 
-    $before = app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'];
+    $before = serviceRows($import);
 
     $this->travelTo('2026-08-25 10:00:00');
     app(MarkInstallmentPaid::class)($import->installments()->sole(), SettledVia::Transfer, '2026-08-05', null);
 
-    $after = app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'];
-
-    expect($before)->toBe('15.09.2026')
-        ->and($after)->toBe('15.09.2026');
+    expect($before)->toBe([['Leistungszeitraum', '15.09.2026']])
+        ->and(serviceRows($import))->toBe($before);
 });
 
 it('hides Zahlbar bis on paid invoices in Portal and newly rendered PDF while keeping already-sent PDFs untouched', function () {
@@ -289,6 +297,7 @@ it('keeps Leistungszeitraum unchanged when paid_on_changed moves a post-issue da
     $this->travelTo('2026-08-20 10:00:00');
     [$project, $contact, $invoice] = portalIssuedInvoice();
     Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $invoice->forceFill(['service_on' => '2026-09-15'])->save();
     $rate = $invoice->installments()->sole();
 
     // Case A: paid_on was after issued_at (no Leistungszeitraum override); editing it to before issued_at must NOT rewrite Leistungszeitraum.
@@ -296,21 +305,20 @@ it('keeps Leistungszeitraum unchanged when paid_on_changed moves a post-issue da
     $this->travelTo('2026-08-26 10:00:00');
     app(DateTickedInstallment::class)($rate->fresh(), '2026-07-14');
 
-    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])
-        ->toBe('15.09.2026');
+    expect(serviceRows($invoice))->toBe([['Leistungszeitraum', '15.09.2026']]);
 
-    // Case B: rate was paid BEFORE issue (08.08.2026); fixing a typo to 09.08.2026 keeps the at-issue Leistungszeitraum (08.08.2026).
+    // Case B: rate was paid BEFORE issue (08.08.2026); fixing a typo to 09.08.2026 keeps the at-issue Zahlungseingang (08.08.2026).
     $this->travelTo('2026-08-20 10:00:00');
     [$project2, , $invoice2] = portalIssuedInvoice();
     Shoot::factory()->for($project2, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $invoice2->forceFill(['service_on' => '2026-09-15'])->save();
     $rate2 = $invoice2->installments()->sole();
     $rate2->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-08', 'paid_amount' => $rate2->amount, 'settled_via' => null]);
 
     $this->travelTo('2026-08-26 10:00:00');
     app(DateTickedInstallment::class)($rate2->fresh(), '2026-08-09');
 
-    expect(app(InvoiceMergeData::class)->forInvoice($invoice2->fresh())['invoice']['servicePeriod'])
-        ->toBe('08.08.2026');
+    expect(serviceRows($invoice2))->toBe([['Zahlungseingang', '08.08.2026']]);
 });
 
 it('keeps Leistungszeitraum unchanged when an imported invoice is marked paid within the exact same second', function () {
@@ -328,28 +336,28 @@ it('keeps Leistungszeitraum unchanged when an imported invoice is marked paid wi
     // Same timestamp (no travelTo): must still detect payment happened after import via monotonic audit id.
     app(MarkInstallmentPaid::class)($import->installments()->sole(), SettledVia::Transfer, '2026-08-05', null);
 
-    expect(app(InvoiceMergeData::class)->forInvoice($import->fresh())['invoice']['servicePeriod'])
-        ->toBe('15.09.2026');
+    expect(serviceRows($import))->toBe([['Leistungszeitraum', '15.09.2026']]);
 });
 
 it('keeps at-issue Leistungszeitraum when a pre-issue payment is undone after issue, and avoids redundant audit queries on unpaid invoices', function () {
     $this->travelTo('2026-08-20 10:00:00');
     [$project, , $invoice] = portalIssuedInvoice();
     Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $invoice->forceFill(['service_on' => '2026-09-15'])->save();
     $rate = $invoice->installments()->sole();
 
-    // Rate was paid BEFORE issue on 2026-08-08 -> at-issue Leistungszeitraum is 08.08.2026.
+    // Rate was paid BEFORE issue on 2026-08-08 -> at-issue Zahlungseingang is 08.08.2026.
     $rate->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-08', 'paid_amount' => $rate->amount, 'settled_via' => SettledVia::Transfer]);
-    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])->toBe('08.08.2026');
+    expect(serviceRows($invoice))->toBe([['Zahlungseingang', '08.08.2026']]);
 
     // Undo after issue -> must still preserve 08.08.2026.
     $this->travelTo('2026-08-25 10:00:00');
     app(UndoInstallmentPayment::class)($rate->fresh());
-    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])->toBe('08.08.2026');
+    expect(serviceRows($invoice))->toBe([['Zahlungseingang', '08.08.2026']]);
 
     // Re-pay after undo -> must STILL preserve 08.08.2026.
     app(MarkInstallmentPaid::class)($rate->fresh(), SettledVia::Transfer, '2026-08-26', 'REF-REPAY');
-    expect(app(InvoiceMergeData::class)->forInvoice($invoice->fresh())['invoice']['servicePeriod'])->toBe('08.08.2026');
+    expect(serviceRows($invoice))->toBe([['Zahlungseingang', '08.08.2026']]);
 
     // Unpaid invoice with no payment audit events executes at most 1 audit_logs query (not 2).
     [, , $unpaid] = portalIssuedInvoice();

@@ -23,8 +23,8 @@ use App\Quotes\Support\Layouts\MinimalQuoteLayout;
 use App\Quotes\Support\Layouts\QuoteLayoutRenderer;
 use App\Quotes\Support\Layouts\StructuredQuoteLayout;
 use App\Quotes\Support\QuoteRange;
-use App\Quotes\Support\VatLines;
 use App\Support\GotenbergClient;
+use App\Tax\Support\TaxRates;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 
@@ -57,8 +57,7 @@ class RenderQuotePdf
         $quote = $quote->asSeenByClient();
 
         if ($quote->vat_mode === null) {
-            $quote = clone $quote;
-            $quote->forceFill(Quote::computeVat($quote->net, $quote->items, $quote->vatTime()));
+            $quote = (clone $quote)->fillLiveVat();
         }
 
         if ($quote->recipient_street === null && $quote->recipient_postcode === null && $quote->recipient_city === null) {
@@ -88,12 +87,11 @@ class RenderQuotePdf
             escape: true,
         ).$this->letter($quote->intro, $data);
 
-        $body = $quote->isConfigurable()
-            ? $this->recipient($quote).$templateBody.$this->sliderItems($quote)
-            : $this->layoutRenderer($layoutOverride)->render($quote, $data, $templateBody);
+        $appendix = $this->paymentStages($quote).$this->letter($quote->outro, $data);
 
-        $body .= $this->paymentStages($quote);
-        $body .= $this->letter($quote->outro, $data);
+        $body = $quote->isConfigurable()
+            ? $this->recipient($quote).$templateBody.$this->sliderItems($quote).$appendix
+            : $this->layoutRenderer($layoutOverride)->render($quote, $data, $templateBody, $appendix);
 
         return $this->renderer->wrap(DocumentTemplateType::Quote, $body, trim('Angebot '.$quote->number));
     }
@@ -196,7 +194,7 @@ class RenderQuotePdf
         }
 
         if ($accepted && $hideDiscount) {
-            $amounts = DiscountCalculator::spread($amounts, (int) $quote->net);
+            $amounts = DiscountCalculator::spread($amounts, $quote->priced());
         }
 
         $timeRow = match (true) {
@@ -244,7 +242,7 @@ class RenderQuotePdf
                 ? $this->row('Zwischensumme', $this->money($quote->subtotal())).$this->row('Rabatt', '−'.$this->money($quote->discount_amount))
                 : '',
             default => $this->row('Rabatt', $quote->discount_type === DiscountType::Percentage
-                ? VatLines::percent((int) $quote->discount_value).' %'
+                ? TaxRates::percent((int) $quote->discount_value).' %'
                 : '−'.$this->money((int) $quote->discount_value)),
         };
 
@@ -261,13 +259,13 @@ class RenderQuotePdf
         $rows = $this->row('Netto', $this->money($quote->net));
 
         foreach ($quote->vatLines() as $line) {
-            $rows .= $this->row('USt. '.VatLines::percent($line['rate']).' %', $this->money($line['vat']));
+            $rows .= $this->row(($quote->prices_include_vat ? 'enthaltene ' : '').'USt. '.TaxRates::percent($line['rate']).' %', $this->money($line['vat']));
         }
 
         return $rows.$this->row('Gesamt', $this->money($quote->gross()));
     }
 
-    /** Both ends as AcceptQuote would store them: VatLines over the lines that end charges. */
+    /** Both ends as AcceptQuote would store them: rateLines() over the lines that end charges. */
     private function range(Quote $quote): string
     {
         $selectable = QuoteRange::selectable($quote)->pluck('id');
@@ -277,7 +275,7 @@ class RenderQuotePdf
 
         $label = match (true) {
             $quote->vat_mode !== 'standard' => 'Spanne',
-            $rates->count() === 1 => 'Spanne inkl. '.VatLines::percent($rates->first()).' % USt.',
+            $rates->count() === 1 => 'Spanne inkl. '.TaxRates::percent($rates->first()).' % USt.',
             default => 'Spanne inkl. USt.',
         };
 
@@ -290,10 +288,10 @@ class RenderQuotePdf
      */
     private function payable(Quote $quote, int $hours, Collection $selectedItemIds): array
     {
-        $net = QuoteRange::totalFor($quote, $hours, $selectedItemIds);
+        $price = QuoteRange::totalFor($quote, $hours, $selectedItemIds);
 
         if ($quote->vat_mode !== 'standard') {
-            return ['gross' => $net, 'lines' => []];
+            return ['gross' => $price, 'lines' => []];
         }
 
         $items = $quote->items->map(function (QuoteItem $item) use ($selectedItemIds) {
@@ -302,9 +300,10 @@ class RenderQuotePdf
 
             return $item;
         });
-        $lines = VatLines::fromItems($items, (int) $quote->vat_rate, $net, $quote->vatTime($hours));
+        $included = (bool) $quote->prices_include_vat;
+        $lines = Quote::rateLines($items, (int) $quote->vat_rate, $price, $quote->vatTime($hours), $included);
 
-        return ['gross' => $net + array_sum(array_column($lines, 'vat')), 'lines' => $lines];
+        return ['gross' => $included ? $price : $price + array_sum(array_column($lines, 'vat')), 'lines' => $lines];
     }
 
     /** Ohne Titel die alte Zeile; mit Titel dessen Name, darunter Beschreibung, Stunden und Bildschätzung. */

@@ -90,6 +90,7 @@ const nav: App.Gallery.Data.GalleryNavData = {
         description: null,
       })),
     },
+    { key: 'auswahl', label: 'galleryRecord.tab.auswahl', href: '/galerien/g-rahn/auswahl', count: 54, countTo: null, children: [] },
     { key: 'gestaltung', label: 'galleryRecord.tab.gestaltung', href: '/galerien/g-rahn/gestaltung', count: null, countTo: null, children: [] },
     { key: 'einstellungen', label: 'galleryRecord.tab.einstellungen', href: '/galerien/g-rahn/einstellungen/zugang', count: null, countTo: null, children: [] },
     { key: 'aktivitaet', label: 'galleryRecord.tab.aktivitaet', href: '/galerien/g-rahn/aktivitaet', count: 96, countTo: null, children: [] },
@@ -104,7 +105,7 @@ const meta = {
     gallery,
     siblings: [{ id: 'g-rahn-trauung', title: 'Rahn — Trauung', assetCount: 96, open: false }],
     presets: [],
-    figures: { published: 3, assets: 412, expiresAt: '2026-11-30', marked: 64, downloaded: 21, viewed: 96 },
+    figures: { published: 3, assets: 412, expiresAt: '2026-11-30', marked: 64, downloaded: 21, viewed: 96, recent: { viewed: 14, marked: 31, downloaded: 6 } },
     sets,
     assets,
     versions: [

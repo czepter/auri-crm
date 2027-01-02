@@ -15,7 +15,9 @@ use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Support\VatLines;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxRates;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
@@ -59,10 +61,56 @@ class InvoiceMergeData implements MergeDataProvider
 
         return [
             ...app(DocumentMergeData::class)->forCase($case),
-            'contact' => CaseMergeData::contact($invoice->contact ?? $case?->primaryContact()),
+            'contact' => $this->resolveRecipient($invoice, $case, $creditNote !== null),
             'invoice' => $this->invoice($invoice, $case),
             'creditNote' => $this->creditNote($creditNote, $case),
         ];
+    }
+
+    /**
+     * Recipient frozen on the issued original invoice, if any. Never falls
+     * back to another contact; returns null when nothing usable is stored.
+     *
+     * @return array<string, string>|null
+     */
+    public static function storedRecipient(Invoice $invoice): ?array
+    {
+        if ($invoice->pdf_path === null) {
+            return null;
+        }
+
+        $stored = MergeDataSnapshot::stored($invoice->pdf_path);
+        $contact = is_array($stored['contact'] ?? null) ? $stored['contact'] : null;
+        $name = is_string($contact['name'] ?? null) ? trim($contact['name']) : '';
+
+        if ($name === '' || $name === '[gelöscht]') {
+            return null;
+        }
+
+        return $contact;
+    }
+
+    /** @return array<string, string> */
+    private function resolveRecipient(Invoice $invoice, ?ClientCase $case, bool $forCreditNote): array
+    {
+        $stored = self::storedRecipient($invoice);
+
+        if ($stored !== null) {
+            return $stored;
+        }
+
+        if ($invoice->contact !== null) {
+            return CaseMergeData::contact($invoice->contact);
+        }
+
+        if ($forCreditNote) {
+            return [
+                ...CaseMergeData::contact(null),
+                'name' => '[gelöscht]',
+            ];
+        }
+
+        return CaseMergeData::contact($case?->primaryContact());
     }
 
     /**
@@ -97,9 +145,8 @@ class InvoiceMergeData implements MergeDataProvider
      * yet leaves it empty rather than guessing. An invoice without a project
      * bills a supply made when it is issued, and says so.
      *
-     * An Anzahlung whose transfer arrived before the paperwork prints the
-     * day it arrived instead: § 14 Abs. 4 Nr. 6 UStG asks for the Zeitpunkt
-     * der Vereinnahmung in an Abs. 5 case, and the shoot is still ahead.
+     * An invoice written ahead of the service for money already received
+     * carries the day it arrived beside it, for the header alone.
      *
      * @return array<string, string|list<array<string, string>>>
      */
@@ -110,30 +157,39 @@ class InvoiceMergeData implements MergeDataProvider
         $dueOn = $invoice->isPaid()
             ? ''
             : ($installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '');
-        $receivedOn = $this->receivedOn($invoice, $installments);
-        $servicePeriod = $project === null
-            ? $invoice->issued_at->format('d.m.Y')
-            : $project->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y') ?? '';
+        // § 14 Abs. 4 Nr. 6 UStG: the day of receipt only stands in for a supply still ahead of the invoice.
+        $receivedOn = $invoice->service_on === null || $invoice->issued_at->toDateString() < $invoice->service_on->toDateString()
+            ? $this->receivedOn($invoice, $installments)
+            : null;
+        // An unsaved preview prints what the form holds: issuing refuses it without a date.
+        $servicePeriod = match (true) {
+            ! $invoice->exists => '',
+            $project === null => $invoice->issued_at->format('d.m.Y'),
+            default => $project->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y') ?? '',
+        };
 
         return [
             'number' => $invoice->number,
             'date' => $invoice->issued_at->format('d.m.Y'),
-            'servicePeriod' => $receivedOn?->format('d.m.Y') ?? $servicePeriod,
+            'servicePeriod' => $invoice->service_on?->format('d.m.Y') ?? $servicePeriod,
+            ...($receivedOn === null ? [] : ['receivedOn' => $receivedOn->format('d.m.Y')]),
             'description' => $this->description($invoice),
             'net' => DocumentMergeData::money($figures->net),
             'vatRate' => $figures->ratePercentage(),
             'vat' => DocumentMergeData::money($figures->vat),
             'gross' => DocumentMergeData::money($figures->gross),
-            'vatNote' => $figures->vatNote ?? '',
+            'vatNote' => $figures->vatNote ?? $invoice->zero_rate_note ?? '',
             // #412: structured rather than a `{{ }}` path — a template body
             // cannot loop, so this is read by the layouts
             // (App\Payments\Support\InvoiceDocument) and by nothing else.
             'vatLines' => array_map(fn (array $line) => [
-                'rate' => VatLines::percent($line['rate']).' %',
+                'rate' => TaxRates::percent($line['rate']).' %',
                 'net' => DocumentMergeData::money($line['net']),
                 'vat' => DocumentMergeData::money($line['vat']),
             ], $figures->rates),
             'smallBusiness' => $figures->smallBusiness,
+            'offset' => $figures->offset > 0 ? DocumentMergeData::money($figures->offset) : '',
+            'offsetTotal' => $figures->offset > 0 ? DocumentMergeData::money($figures->net + $figures->vat) : '',
             'dueOn' => $dueOn,
             'paymentTerm' => $dueOn === '' ? '' : "Zahlbar bis {$dueOn} ohne Abzug.",
             // #411: rates alone print as the one line of what they bill, or as
@@ -142,6 +198,12 @@ class InvoiceMergeData implements MergeDataProvider
             ...($invoice->items->whereNull('payment_installment_id')->isEmpty()
                 ? $this->finalInvoice($invoice)
                 : $this->positionLines($invoice, $figures)),
+            // Typed positions: the payment taken off is part of what they total.
+            ...($figures->offset > 0 && $invoice->items->whereNull('payment_installment_id')->isNotEmpty() ? [
+                'totalNet' => DocumentMergeData::money($figures->net),
+                'totalVat' => DocumentMergeData::money($figures->vat),
+                'totalGross' => DocumentMergeData::money($figures->net + $figures->vat),
+            ] : []),
         ];
     }
 
@@ -175,7 +237,7 @@ class InvoiceMergeData implements MergeDataProvider
             return is_string($from) && $from !== '' ? CarbonImmutable::parse($from) : null;
         });
 
-        if (! $atIssue->every(fn (?CarbonInterface $date) => $date !== null && $date->lt($invoice->issued_at))) {
+        if (! $atIssue->every(fn (?CarbonInterface $date) => $date !== null && $date->toDateString() < $invoice->issued_at->toDateString())) {
             return null;
         }
 
@@ -247,28 +309,80 @@ class InvoiceMergeData implements MergeDataProvider
     }
 
     /**
+     * The same numbers the document prints, for the form it is written in.
+     *
+     * @return array<string, mixed>
+     */
+    public function editorFigures(Invoice $invoice): array
+    {
+        $figures = InvoiceFigures::forInvoice($invoice);
+        [$smallBusiness, $defaultRate] = $this->lineTax($invoice);
+        $lines = $invoice->items->map(function (InvoiceItem $item) use ($invoice, $smallBusiness, $defaultRate): int {
+            if ($item->payment_installment_id === null) {
+                return $item->asQuoteItem()->discountedLineTotal();
+            }
+
+            $picked = InvoiceFigures::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $invoice);
+
+            return $invoice->prices_include_vat ? $picked->gross : $picked->net;
+        })->values()->all();
+        $free = $invoice->items->whereNull('payment_installment_id')->map(fn (InvoiceItem $item) => $item->asQuoteItem());
+
+        return [
+            'figures' => [
+                'lines' => $lines,
+                'subtotal' => array_sum($lines),
+                'discountAmount' => Quote::computeTotals($free, $invoice->discount_type, $invoice->discount_value)['discount_amount'],
+                'net' => $figures->net,
+                'vatLines' => $figures->rates,
+                'vatAmount' => $figures->vat,
+                'total' => $figures->net + $figures->vat,
+                'offset' => $figures->offset,
+                'gross' => $figures->gross,
+            ],
+            'vatSettings' => [
+                'mode' => $figures->smallBusiness ? 'small_business' : 'standard',
+                'rate' => $figures->rate,
+                'note' => $figures->vatNote,
+            ],
+        ];
+    }
+
+    /** @return array{0: bool, 1: int} whether the positions are untaxed, and the rate of one without its own */
+    private function lineTax(Invoice $invoice): array
+    {
+        $frozen = $invoice->exists && $invoice->vat_mode !== null;
+
+        return [
+            ($frozen ? $invoice->vat_mode : StudioSettings::current()->vat_mode) === 'small_business',
+            $frozen ? (int) $invoice->vat_rate : TaxContext::for(now())->rate(TaxCategory::Standard),
+        ];
+    }
+
+    /**
      * #480: the positions as the quote's builder wrote them. A position picked
-     * from a payment plan prints the installment's net — its gross split at
-     * the line's rate — so the lines add up to what the plan asks for.
+     * from a payment plan prints the installment in the invoice's price mode,
+     * so the lines add up to what the plan asks for.
      *
      * @return array{lines: list<array<string, string>>, deposits: list<array<string, string>>, totalNet: string, totalVat: string, totalGross: string, deviation: string}
      */
     private function positionLines(Invoice $invoice, InvoiceFigures $figures): array
     {
-        $frozen = $invoice->exists && $invoice->vat_mode !== null;
-        $smallBusiness = ($frozen ? $invoice->vat_mode : StudioSettings::current()->vat_mode) === 'small_business';
-        $defaultRate = $frozen ? (int) $invoice->vat_rate : StudioSettings::current()->effectiveVatRate();
+        [$smallBusiness, $defaultRate] = $this->lineTax($invoice);
+        $included = (bool) $invoice->prices_include_vat;
         $free = $invoice->items->whereNull('payment_installment_id')->map(fn (InvoiceItem $item) => $item->asQuoteItem());
         $discount = Quote::computeTotals($free, $invoice->discount_type, $invoice->discount_value)['discount_amount'];
 
-        $lines = $invoice->items->map(function (InvoiceItem $item) use ($invoice, $smallBusiness, $defaultRate) {
+        $lines = $invoice->items->map(function (InvoiceItem $item) use ($invoice, $smallBusiness, $defaultRate, $included) {
             if ($item->payment_installment_id !== null) {
                 $picked = InvoiceFigures::forInstallment($item->installment, $item->vat_rate, $smallBusiness, $defaultRate, $invoice);
                 $rateLabel = $picked->smallBusiness
                     ? ''
-                    : implode(' / ', array_map(fn (array $line) => VatLines::percent($line['rate']).' %', $picked->rates));
+                    : implode(' / ', array_map(fn (array $line) => TaxRates::percent($line['rate']).' %', $picked->rates));
 
-                return ['title' => $item->title, 'description' => (string) $item->description, 'quantity' => '1', 'unitPrice' => DocumentMergeData::money($picked->net), 'discount' => '', 'total' => DocumentMergeData::money($picked->net), 'vatRate' => $rateLabel];
+                $price = DocumentMergeData::money($included ? $picked->gross : $picked->net);
+
+                return ['title' => $item->title, 'description' => (string) $item->description, 'quantity' => '1', 'unitPrice' => $price, 'discount' => '', 'total' => $price, 'vatRate' => $rateLabel];
             }
 
             $rate = (int) ($item->vat_rate ?? $defaultRate);
@@ -281,7 +395,7 @@ class InvoiceMergeData implements MergeDataProvider
                 'unitPrice' => DocumentMergeData::money((int) $item->unit_price),
                 'discount' => $line->discount_amount > 0 ? '−'.DocumentMergeData::money((int) $line->discount_amount) : '',
                 'total' => DocumentMergeData::money($line->discountedLineTotal()),
-                'vatRate' => $smallBusiness ? '' : VatLines::percent($rate).' %',
+                'vatRate' => $smallBusiness ? '' : TaxRates::percent($rate).' %',
             ];
         })->values()->all();
 
@@ -315,7 +429,8 @@ class InvoiceMergeData implements MergeDataProvider
         // was_final is what was issued; null on a preview and on invoices older than the column.
         $final = $invoice->installments->first(fn (PaymentInstallment $row) => $invoice->was_final ?? $row->isFinal());
         $assigned = $final?->assignedQuote();
-        $quote = ($assigned ?? ($final?->hasUnclearQuote() ? null : $final?->acceptedQuote()))?->asSeenByClient();
+        $source = $assigned ?? ($final?->hasUnclearQuote() ? null : $final?->acceptedQuote());
+        $quote = $source?->asSeenByClient();
 
         if ($quote === null) {
             return ['lines' => [], 'deposits' => [], 'totalNet' => '', 'totalVat' => '', 'totalGross' => '', 'deviation' => ''];
@@ -341,17 +456,24 @@ class InvoiceMergeData implements MergeDataProvider
             ];
         }
 
-        $vat = $quote->vat_mode === 'standard' ? (int) $quote->vat_amount : 0;
+        $switched = InvoiceFigures::taxedAfterSwitch($quote, $invoice);
+        $repriced = $switched === null ? null : QuoteLines::repriced($source, $invoice);
+        $vat = match (true) {
+            $repriced !== null => array_sum(array_column($repriced, 'vat')),
+            $quote->vat_mode === 'standard' => (int) $quote->vat_amount,
+            default => 0,
+        };
+        $net = $repriced === null ? (int) $quote->net : array_sum(array_column($repriced, 'net'));
         $deposits = InvoiceFigures::deposits($invoice);
         $deviation = $this->deviation($invoice, $final, $deposits);
 
         return [
-            'lines' => $quote->hasSlider() ? $this->sliderLine($quote) : $this->quoteLines($quote),
+            'lines' => $quote->hasSlider() ? $this->sliderLine($quote, $switched) : $this->quoteLines($quote, $switched),
             'deposits' => $this->deposits($deposits),
             'deviation' => $deviation === 0 ? '' : ($deviation > 0 ? '+' : '−').DocumentMergeData::money(abs($deviation)),
-            'totalNet' => DocumentMergeData::money((int) $quote->net),
+            'totalNet' => DocumentMergeData::money($net),
             'totalVat' => DocumentMergeData::money($vat),
-            'totalGross' => DocumentMergeData::money((int) $quote->net + $vat),
+            'totalGross' => DocumentMergeData::money($net + $vat),
         ];
     }
 
@@ -362,7 +484,7 @@ class InvoiceMergeData implements MergeDataProvider
      *
      * @return list<array<string, string>>
      */
-    private function quoteLines(Quote $quote): array
+    private function quoteLines(Quote $quote, ?TaxContext $switched = null): array
     {
         $lines = $quote->items
             ->reject(fn (QuoteItem $item) => $quote->isConfigurable() && ! $item->isCharged())
@@ -373,7 +495,7 @@ class InvoiceMergeData implements MergeDataProvider
                 'unitPrice' => $item->isIncluded() ? '' : DocumentMergeData::money((int) $item->unit_price),
                 'discount' => $item->discount_amount > 0 ? '−'.DocumentMergeData::money((int) $item->discount_amount) : '',
                 'total' => $item->isIncluded() ? 'enthalten' : DocumentMergeData::money($item->discountedLineTotal()),
-                'vatRate' => VatLines::percent((int) ($item->vat_rate ?? $quote->vat_rate)).' %',
+                'vatRate' => TaxRates::percent($switched?->rate($item->taxCategory()) ?? (int) ($item->vat_rate ?? $quote->vat_rate)).' %',
             ])
             ->values()
             ->all();
@@ -401,10 +523,10 @@ class InvoiceMergeData implements MergeDataProvider
      *
      * @return list<array<string, string>>
      */
-    private function sliderLine(Quote $quote): array
+    private function sliderLine(Quote $quote, ?TaxContext $switched): array
     {
         $hours = (int) ($quote->hours ?? $quote->min_hours ?? 0);
-        $lines = $this->quoteLines($quote);
+        $lines = $this->quoteLines($quote, $switched);
         $position = $quote->items->take((int) $quote->time_sort_order)->filter(fn (QuoteItem $item) => $item->isCharged())->count();
 
         array_splice($lines, $position, 0, [[
@@ -414,7 +536,7 @@ class InvoiceMergeData implements MergeDataProvider
             'unitPrice' => DocumentMergeData::money((int) $quote->hourly_rate),
             'discount' => '',
             'total' => DocumentMergeData::money($hours * (int) $quote->hourly_rate),
-            'vatRate' => VatLines::percent((int) $quote->vat_rate).' %',
+            'vatRate' => TaxRates::percent($switched?->standard ?? (int) $quote->vat_rate).' %',
         ]]);
 
         return $lines;
@@ -442,6 +564,7 @@ class InvoiceMergeData implements MergeDataProvider
                     'vat' => DocumentMergeData::money($deposit['figures']->vat),
                     'gross' => DocumentMergeData::money($deposit['figures']->gross),
                     'vatAmount' => $deposit['figures']->vat,
+                    'untaxed' => $deposit['invoice']->vat_mode === 'small_business',
                 ];
             })
             ->all();
@@ -479,29 +602,45 @@ class InvoiceMergeData implements MergeDataProvider
      */
     private function creditNote(?CreditNote $creditNote, ?ClientCase $project): array
     {
-        $keys = ['number', 'date', 'servicePeriod', 'description', 'reason', 'net', 'vatRate', 'vat', 'gross', 'vatNote', 'invoiceNumber', 'invoiceDate'];
+        $keys = ['number', 'date', 'servicePeriod', 'description', 'reason', 'net', 'vatRate', 'vat', 'gross', 'refundAmount', 'vatNote', 'invoiceNumber', 'invoiceDate'];
 
         if ($creditNote === null) {
             return array_fill_keys($keys, '') + ['vatLines' => [], 'smallBusiness' => false];
         }
 
         $invoice = $creditNote->invoice;
-        $figures = InvoiceFigures::forInvoice($invoice)->share((int) $creditNote->amount);
+        $selectedIds = is_array($creditNote->credited_item_ids) && $creditNote->credited_item_ids !== []
+            ? array_values(array_map('intval', $creditNote->credited_item_ids))
+            : null;
+
+        $figures = InvoiceFigures::forCreditNote($creditNote);
+        $refundCents = $creditNote->effectiveRefundAmount();
+
+        if ($selectedIds !== null) {
+            $invoice->loadMissing(['items.installment', 'installments.plan.case']);
+            $description = $this->descriptionForItems($invoice, $selectedIds);
+        } else {
+            $description = $this->description($invoice);
+        }
 
         return [
             'number' => $creditNote->number,
             'date' => $creditNote->issued_at->format('d.m.Y'),
-            'servicePeriod' => $project?->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y')
+            'servicePeriod' => $invoice->service_on?->format('d.m.Y')
+                ?? $project?->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y')
                 ?? $invoice->issued_at->format('d.m.Y'),
-            'description' => $this->description($invoice),
+            'description' => $description,
             'reason' => $creditNote->reason,
             'net' => DocumentMergeData::money($figures->net),
             'vatRate' => $figures->ratePercentage(),
             'vat' => DocumentMergeData::money($figures->vat),
             'gross' => DocumentMergeData::money($figures->gross),
-            'vatNote' => $figures->vatNote ?? '',
+            'refundAmount' => DocumentMergeData::money($refundCents),
+            'refundAmountCents' => $refundCents,
+            'grossCents' => (int) $creditNote->amount,
+            'vatNote' => $figures->vatNote ?? (in_array(0, array_column($figures->rates, 'rate'), true) ? $creditNote->invoice->zero_rate_note : null) ?? '',
             'vatLines' => array_map(fn (array $line) => [
-                'rate' => VatLines::percent($line['rate']).' %',
+                'rate' => TaxRates::percent($line['rate']).' %',
                 'net' => DocumentMergeData::money($line['net']),
                 'vat' => DocumentMergeData::money($line['vat']),
             ], $figures->rates),
@@ -509,5 +648,31 @@ class InvoiceMergeData implements MergeDataProvider
             'invoiceNumber' => $invoice->number,
             'invoiceDate' => $invoice->issued_at->format('d.m.Y'),
         ];
+    }
+
+    /** @param  list<int>  $itemIds */
+    private function descriptionForItems(Invoice $invoice, array $itemIds): string
+    {
+        $selected = $invoice->items
+            ->filter(fn (InvoiceItem $item) => in_array((int) $item->id, $itemIds, true))
+            ->values();
+
+        if ($selected->isEmpty() || $selected->count() === $invoice->items->count()) {
+            return $this->description($invoice);
+        }
+
+        if ($selected->whereNull('payment_installment_id')->isNotEmpty()) {
+            return $selected->pluck('title')->implode(', ');
+        }
+
+        if ($selected->contains(fn (InvoiceItem $item) => $item->installment !== null && $item->title !== PaymentPlanData::labelForInstallment($item->installment))) {
+            return $selected->pluck('title')->implode('; ');
+        }
+
+        $rates = $selected
+            ->map(fn (InvoiceItem $item) => $item->installment !== null ? PaymentPlanData::labelForInstallment($item->installment) : $item->title)
+            ->implode(', ');
+
+        return collect([$invoice->case?->name, $rates])->filter()->implode(' — ');
     }
 }

@@ -2,6 +2,9 @@
 
 namespace App\Settings\Http\Controllers;
 
+use App\Catalog\Models\CatalogItem;
+use App\Catalog\Models\Package;
+use App\Catalog\Models\PackageItem;
 use App\Concerns\AuthorizesStaffSettings;
 use App\Concerns\FramesPreview;
 use App\Documents\Enums\DocumentTemplateType;
@@ -9,9 +12,11 @@ use App\Documents\Models\DocumentTemplate;
 use App\Documents\Support\MailDefaults;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
+use App\Models\User;
 use App\Notifications\Support\MailPreview;
 use App\Payments\Actions\RenderInvoicePdf;
 use App\Payments\Enums\SettledVia;
+use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeEvent;
 use App\Payments\Support\SampleInvoiceData;
@@ -20,6 +25,8 @@ use App\Quotes\Actions\RenderQuotePdf;
 use App\Quotes\Enums\QuoteLayout;
 use App\Quotes\Support\SampleQuoteData;
 use App\Settings\Actions\AdaptClientRegister;
+use App\Settings\Actions\ChangePriceMode;
+use App\Settings\Actions\ChangeTaxStatus;
 use App\Settings\Actions\StoreStudioLogo;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Settings\Data\PaymentSettingsData;
@@ -30,11 +37,17 @@ use App\Settings\Rules\ValidIban;
 use App\Settings\Support\LogoResponse;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Models\TaxRate;
+use App\Tax\Support\PriceMode;
+use App\Tax\Support\TaxRates;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -79,6 +92,16 @@ class StudioSettingsController extends Controller
                 'address' => $row->mail_from_address === null,
             ]),
             'settings' => LiveUpdate::live(StudioSettingsData::current()),
+            'reducedRate' => LiveUpdate::live(TaxRates::at(TaxCategory::Reduced, now())),
+            'plannedRates' => LiveUpdate::live(TaxRate::query()->whereDate('valid_from', '>', now()->toDateString())->orderBy('valid_from')->get()
+                ->map(fn (TaxRate $rate) => ['category' => $rate->category->value, 'rate' => $rate->rate, 'validFrom' => $rate->valid_from->toDateString()])->all()),
+            'untaxedSinceSwitch' => LiveUpdate::live($pane === 'general' && $row->taxed_since !== null
+                ? Invoice::query()->own()->where('vat_mode', 'small_business')->whereNull('cancelled_at')
+                    ->whereRaw('coalesce(service_on, issued_at::date) >= ?', [$row->taxed_since->toDateString()])
+                    ->orderBy('id')->get()
+                    ->map(fn (Invoice $invoice) => ['id' => $invoice->public_id, 'number' => $invoice->number])->all()
+                : []),
+            'inexactNetPrices' => LiveUpdate::live($pane === 'general' ? self::inexactNetPrices() : []),
             'mailReplyMissing' => LiveUpdate::live($pane === 'email' && $row->replyAddress() === null),
             'stripe' => LiveUpdate::live($pane === 'payment' ? PaymentSettingsData::current() : null),
             'stripeStatus' => LiveUpdate::live($pane === 'payment' ? [
@@ -206,17 +229,12 @@ class StudioSettingsController extends Controller
     }
 
     /**
-     * Serves the one stored logo — the same file RenderContractJob's
-     * `studio.logoPath` merge field points at — behind the settings screen's
-     * own auth gate rather than a public path a filename could be guessed
-     * against. A future portal-branding read (T-08's Impressum) reaches the
-     * same StudioSettings' logo_path this does; nothing here is
-     * admin-specific beyond the gate itself.
+     * Every authenticated staff member sees the studio logo in the sidebar, so
+     * routes/admin.php's `audience:staff` middleware is the gate rather than
+     * manage_settings.
      */
     public function logo(): StreamedResponse
     {
-        $this->authorizeSettings();
-
         $path = StudioSettings::current()->logo_path;
 
         abort_if($path === null, 404);
@@ -241,15 +259,99 @@ class StudioSettingsController extends Controller
         $validated = $request->validate([
             'vat_mode' => ['required', 'in:standard,small_business'],
             'vat_rate' => ['required', 'integer', 'min:0', 'max:10000'],
+            'vat_rate_reduced' => ['sometimes', 'required', 'integer', 'min:0', 'max:10000'],
+            'vat_valid_from' => ['nullable', 'date'],
+            'vat_limit_exceeded' => ['sometimes', 'boolean'],
+            'prices_include_vat' => ['sometimes', 'boolean'],
             'vat_note' => ['nullable', 'string', 'max:2000'],
+            'zero_rate_note' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
         $actor = auth('staff')->user();
-        app(UpdateStudioSetting::class)('vat_mode', $validated['vat_mode'], $actor);
-        app(UpdateStudioSetting::class)('vat_rate', $validated['vat_rate'], $actor);
-        app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
+
+        try {
+            DB::transaction(function () use ($validated, $actor) {
+                app(ChangeTaxStatus::class)(
+                    $validated['vat_mode'],
+                    isset($validated['vat_valid_from']) ? CarbonImmutable::parse($validated['vat_valid_from']) : null,
+                    $actor,
+                    (bool) ($validated['vat_limit_exceeded'] ?? false),
+                );
+                if ($validated['vat_mode'] === 'standard' && isset($validated['prices_include_vat'])) {
+                    app(ChangePriceMode::class)((bool) $validated['prices_include_vat'], $actor);
+                }
+                $this->setRates(
+                    $validated['vat_rate'],
+                    $validated['vat_rate_reduced'] ?? null,
+                    CarbonImmutable::parse($validated['vat_valid_from'] ?? now()),
+                    $actor,
+                );
+                app(UpdateStudioSetting::class)('vat_note', $validated['vat_note'] ?? null, $actor);
+
+                if (array_key_exists('zero_rate_note', $validated)) {
+                    app(UpdateStudioSetting::class)('zero_rate_note', $validated['zero_rate_note'], $actor);
+                }
+            });
+        } finally {
+            // A rollback must not leave the refused values in the settings cache.
+            StudioSettings::forgetCurrent();
+        }
 
         return back();
+    }
+
+    /** @return list<array{title: string, price: int}> end prices that no net price reproduces */
+    private static function inexactNetPrices(): array
+    {
+        if (! StudioSettings::current()->prices_include_vat) {
+            return [];
+        }
+
+        $priced = [
+            ...CatalogItem::query()->whereNotNull('unit_price')->get()->map(fn (CatalogItem $item) => [$item->title, (int) $item->unit_price, TaxCategory::tryFrom((string) $item->tax_category) ?? TaxCategory::Standard]),
+            ...PackageItem::query()->whereNotNull('unit_price')->get()->map(fn (PackageItem $item) => [$item->title, (int) $item->unit_price, $item->taxCategory()]),
+            ...Package::query()->whereNotNull('hourly_rate')->get()->map(fn (Package $package) => [$package->name, (int) $package->hourly_rate, TaxCategory::Standard]),
+        ];
+
+        return array_values(array_map(
+            fn (array $row) => ['title' => $row[0], 'price' => $row[1]],
+            array_filter($priced, fn (array $row) => PriceMode::converted(PriceMode::converted($row[1], $row[2], false), $row[2], true) !== $row[1]),
+        ));
+    }
+
+    private function setRates(int $standard, ?int $reduced, CarbonImmutable $from, ?User $actor): void
+    {
+        $standardChanged = $standard !== TaxRates::at(TaxCategory::Standard, now());
+        $reducedChanged = $reduced !== null && $reduced !== TaxRates::at(TaxCategory::Reduced, now());
+
+        // Both rates share one date: the one left as it is must not undo a change planned before it.
+        if ($standardChanged || ! $reducedChanged) {
+            $this->setRate(TaxCategory::Standard, $standard, StudioSettings::current()->vat_rate, $from, $actor);
+        }
+
+        if ($reduced !== null && ($reducedChanged || ! $standardChanged)) {
+            $this->setRate(TaxCategory::Reduced, $reduced, TaxRates::at(TaxCategory::Reduced, CarbonImmutable::parse('1970-01-01')), $from, $actor);
+        }
+
+        app(UpdateStudioSetting::class)('vat_rate', TaxRates::at(TaxCategory::Standard, now()), $actor);
+    }
+
+    private function setRate(TaxCategory $category, int $rate, int $before, CarbonImmutable $from, ?User $actor): void
+    {
+        $current = TaxRates::at($category, $from);
+
+        if ($rate === $current) {
+            return;
+        }
+
+        TaxRate::query()->firstOrCreate(['category' => $category, 'valid_from' => '1970-01-01'], ['rate' => $before]);
+        TaxRate::query()->updateOrCreate(['category' => $category, 'valid_from' => $from->toDateString()], ['rate' => $rate]);
+        AuditLogger::record(
+            event: 'studio_settings.updated',
+            actor: $actor,
+            context: ['key' => $category === TaxCategory::Standard ? 'vat_rate' : 'vat_rate_reduced', 'old' => $current, 'new' => $rate, 'valid_from' => $from->toDateString()],
+            subject: StudioSettings::current()->public_id,
+        );
     }
 
     /**

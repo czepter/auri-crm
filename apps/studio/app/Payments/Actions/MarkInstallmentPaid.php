@@ -2,20 +2,27 @@
 
 namespace App\Payments\Actions;
 
+use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Actions\NotifyStudio;
+use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Documents\Support\DocumentMergeData;
 use App\Enums\WorkflowEventType;
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Models\WorkflowEvent;
+use App\Notifications\NotificationService;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Events\InstallmentPaid;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\StripeCheckoutSettlement;
+use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Notifications\Studio\StripePaymentConflict;
+use App\Payments\Support\InvoiceMailRecipient;
 use App\Payments\Support\InvoicePaymentRule;
+use App\Portal\Support\PortalSettings;
 use App\Support\AuditLogger;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -51,7 +58,12 @@ class MarkInstallmentPaid
         ?string $checkoutSessionId = null,
         ?int $expectedRemaining = null,
         bool $exactAmount = false,
+        bool $sendThanks = false,
     ): PaymentInstallment {
+        if ($checkoutSessionId === null && $method === SettledVia::Stripe) {
+            throw ValidationException::withMessages(['method' => __('payments.stripeManualNotAllowed')]);
+        }
+
         $caseId = $installment->plan?->case_id ?? $installment->invoice?->case_id;
 
         $result = DB::transaction(function () use ($installment, $caseId, $method, $paidOn, $reference, $actor, $amount, $checkoutSessionId, $expectedRemaining, $exactAmount) {
@@ -64,7 +76,10 @@ class MarkInstallmentPaid
                 Invoice::query()->whereKey($installment->invoice_id)->lockForUpdate()->first();
             }
 
-            $current = $installment->newQuery()->with('invoice.installments.stripeCheckoutSettlements')->lockForUpdate()->find($installment->id);
+            $current = $installment->newQuery()
+                ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments.stripeCheckoutSettlements'])
+                ->lockForUpdate()
+                ->find($installment->id);
 
             if ($current === null) {
                 if ($checkoutSessionId === null) {
@@ -187,6 +202,16 @@ class MarkInstallmentPaid
                 throw ValidationException::withMessages(['amount' => __('payments.paymentChanged')]);
             }
 
+            if ($checkoutSessionId === null) {
+                $siblings = $current->invoice !== null
+                    ? $current->invoice->installments
+                    : collect([$current]);
+
+                if ($siblings->contains(fn (PaymentInstallment $row) => $row->settled_via === SettledVia::Stripe)) {
+                    throw ValidationException::withMessages(['installment' => __('payments.manualBlockedByStripe')]);
+                }
+            }
+
             $booked = $amount ?? $current->remaining();
 
             if ($checkoutSessionId === null) {
@@ -214,7 +239,8 @@ class MarkInstallmentPaid
             }
 
             $paidAmount = (int) $current->paid_amount + $booked;
-            $status = $paidAmount >= (int) $current->amount
+            $credited = $current->attributedCreditedAmount();
+            $status = ($paidAmount + $credited) >= (int) $current->amount
                 ? PaymentInstallmentStatus::Paid
                 : PaymentInstallmentStatus::Partial;
 
@@ -222,7 +248,7 @@ class MarkInstallmentPaid
                 'status' => $status,
                 'settled_via' => $method,
                 'paid_on' => $paidOn,
-                'payment_reference' => $reference,
+                'payment_reference' => filled($reference) ? $reference : $current->payment_reference,
                 'paid_amount' => $paidAmount,
             ]);
 
@@ -235,17 +261,25 @@ class MarkInstallmentPaid
                     'paid_on' => $paidOn,
                     'reference' => $reference,
                     'amount' => $booked,
-                    'remaining' => max(0, (int) $current->amount - $paidAmount),
+                    'remaining' => max(0, (int) $current->amount - $paidAmount - $credited),
                 ],
                 subject: $current->public_id,
                 projectId: $current->case()?->id,
             );
 
             if ($status === PaymentInstallmentStatus::Paid && ! $current->invoice?->isImported() && $current->case() !== null) {
-                WorkflowEvent::record(WorkflowEventType::PaymentReceived, $current->case()->id, ['installment' => $current->public_id]);
+                WorkflowEvent::record(WorkflowEventType::PaymentReceived, $current->case()->id, [
+                    'installment' => $current->public_id,
+                ]);
             }
 
-            return ['recorded' => true, 'status' => $status, 'conflict' => null];
+            return [
+                'recorded' => true,
+                'status' => $status,
+                'conflict' => null,
+                'booked' => $booked,
+                'remaining' => max(0, (int) $current->amount - $paidAmount),
+            ];
         }, 3);
 
         $installment = $installment->fresh();
@@ -262,6 +296,25 @@ class MarkInstallmentPaid
 
         if ($result['recorded'] && $result['status'] === PaymentInstallmentStatus::Paid && ! $installment->invoice?->isImported()) {
             InstallmentPaid::dispatch($installment);
+        }
+
+        if ($checkoutSessionId === null && $sendThanks && $result['recorded'] && $installment->invoice !== null && ! $installment->invoice->isImported()) {
+            $invoice = $installment->invoice->fresh(['installments', 'contact', 'case']);
+            $recipient = InvoiceMailRecipient::for($invoice, PaymentThankYouMail::class);
+
+            if ($recipient->blocker === null) {
+                $link = $invoice->case !== null
+                    && $invoice->case->portal_visible
+                    && ! (bool) StudioSettings::current()->portal_maintenance_enabled
+                    && app(PortalSettings::class)->paymentStatusEnabled($recipient->contact)
+                    ? app(IssueClientDeepLink::class)($recipient->contact, $invoice->case, DeepLinkTarget::Invoice, $invoice->public_id)
+                    : null;
+
+                app(NotificationService::class)->send(
+                    $recipient->contact,
+                    new PaymentThankYouMail($invoice, $result['booked'], $invoice->openAmount(), $link),
+                );
+            }
         }
 
         return $installment;

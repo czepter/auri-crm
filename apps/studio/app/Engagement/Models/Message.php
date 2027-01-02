@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -36,7 +37,7 @@ class Message extends Model
      * the outside world made from request input. E-13's `scheduled_for` is
      * here, because when to send is genuinely the writer's to decide.
      */
-    protected $fillable = ['thread_id', 'contact_id', 'author_id', 'body', 'scheduled_for'];
+    protected $fillable = ['thread_id', 'contact_id', 'author_id', 'subject', 'body', 'scheduled_for'];
 
     public static function booted(): void
     {
@@ -51,7 +52,10 @@ class Message extends Model
 
     protected function casts(): array
     {
-        return ['scheduled_for' => 'immutable_datetime'];
+        return [
+            'scheduled_for' => 'immutable_datetime',
+            'send_tokens' => 'array',
+        ];
     }
 
     public function thread(): BelongsTo
@@ -69,11 +73,20 @@ class Message extends Model
         return $this->belongsTo(User::class, 'author_id');
     }
 
+    public function deliveries(): HasMany
+    {
+        return $this->hasMany(MessageDelivery::class);
+    }
+
     public function scopeVisibleToParticipant(Builder $query, ThreadParticipant $participant): void
     {
         $now = now();
 
         $query->where('messages.thread_id', $participant->thread_id)
+            ->where(function (Builder $q) {
+                $q->whereNull('messages.delivery_state')
+                    ->orWhere('messages.delivery_state', '!=', 'sending');
+            })
             ->where(function (Builder $q) use ($now) {
                 $q->whereNull('messages.scheduled_for')
                     ->orWhereNotNull('messages.delivery_state')

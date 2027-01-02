@@ -45,6 +45,7 @@ return [
     'home_redirect_required' => 'Pflichtfeld',
     'home_redirect_scheme' => 'Nur http- und https-Adressen',
     'home_redirect_self' => 'Zeigt auf :host selbst',
+    'watermark_logo_raster_only' => 'Nur PNG oder WebP, kein SVG.',
     'favorites_task' => 'Auswahl bearbeiten: :title',
     'album_sent_task' => 'Album-Auswahl gesendet: :count Bilder',
     'prerelease_suffix' => 'Vorabversion',
@@ -52,6 +53,10 @@ return [
     'deleted_note_untitled' => 'Galerie gelöscht. Favoriten und Kommentare: :path',
 
     'mail_password' => 'Passwort: :password',
+    'published_subject' => 'Eure Galerie ist da',
+    'album_reminder_subject' => 'Eure Albumauswahl: :title',
+    'album_reminder_intro' => 'eure Galerie wartet noch auf eure Auswahl von :count Bildern fürs Album.',
+    'album_reminder_deadline' => 'Die Frist dafür ist der :date.',
 
     'mail_sent' => 'E-Mail gesendet.',
     'published' => 'Galerie veröffentlicht.',

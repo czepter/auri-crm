@@ -4,15 +4,16 @@ namespace App\Reporting\Support;
 
 use App\Crm\Enums\ProjectType;
 use App\Crm\Models\ClientCase;
+use App\Models\StudioSettings;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
+use App\Payments\Support\PaymentLedger;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 
 /**
  * M-07's Liquiditätsplanung: what is coming in, by month, out of rows that
@@ -41,21 +42,34 @@ class CashFlowForecast
      */
     public static function build(?CarbonInterface $from = null, ?ProjectType $type = null): array
     {
-        $start = ($from ?? now())->copy()->startOfMonth();
+        $timezone = StudioSettings::current()->localTimezone();
+        $start = ($from !== null ? $from->copy()->timezone($timezone) : now($timezone))->startOfMonth();
         $end = $start->copy()->addMonths(self::MONTHS - 1)->endOfMonth();
 
         return [
             'overdue' => self::overdue($start, $type),
-            'projects' => self::projectsBehind($type, fn ($query) => $query
-                ->whereIn('payment_installments.status', PaymentInstallmentStatus::open())
-                ->payable('<=', $end->toDateString())),
+            'projects' => self::openProjectsBehind($type, $end),
             'quotes' => self::openQuotes($type)
                 ->where('status', QuoteStatus::Sent)
                 ->whereNotNull('valid_until')
-                ->whereBetween('valid_until', [$start, $end])
+                ->whereBetween('valid_until', [$start->toDateString(), $end->toDateString()])
                 ->count(),
             'months' => self::months($start, $type),
         ];
+    }
+
+    private static function openProjectsBehind(?ProjectType $type, CarbonInterface $end): int
+    {
+        return self::installments($type)
+            ->whereNotNull('payment_plan_id')
+            ->whereIn('status', PaymentInstallmentStatus::open())
+            ->payable('<=', $end->toDateString())
+            ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+            ->get()
+            ->filter(fn (PaymentInstallment $row) => $row->remaining() > 0 && $row->plan !== null)
+            ->pluck('plan.case_id')
+            ->unique()
+            ->count();
     }
 
     /**
@@ -86,7 +100,9 @@ class CashFlowForecast
         return (int) self::installments($type)
             ->whereIn('status', PaymentInstallmentStatus::open())
             ->payable('<', $start->toDateString())
-            ->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))'));
+            ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+            ->get()
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
     }
 
     /**
@@ -116,8 +132,18 @@ class CashFlowForecast
         $months = [];
 
         for ($offset = 0; $offset < self::MONTHS; $offset++) {
-            $monthStart = $start->copy()->addMonths($offset);
+            $monthStart = $start->copy()->addMonths($offset)->startOfMonth();
             $monthEnd = $monthStart->copy()->endOfMonth();
+            $tzStart = $monthStart->copy()->startOfDay();
+            $tzNext = $tzStart->copy()->addMonth();
+
+            $paid = (int) self::installments($type)
+                ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
+                ->whereBetween('paid_on', [$monthStart->toDateString(), $monthEnd->toDateString()])
+                ->get(['amount', 'paid_amount', 'status'])
+                ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+
+            $refunded = PaymentLedger::refundedInWindow($tzStart->copy()->utc(), $tzNext->copy()->utc(), $type, ownOnly: false);
 
             $months[] = [
                 'month' => $monthStart->format('Y-m'),
@@ -127,16 +153,15 @@ class CashFlowForecast
                     ->whereIn('status', PaymentInstallmentStatus::open())
                     ->payable('>=', $monthStart->toDateString())
                     ->payable('<=', $monthEnd->toDateString())
-                    ->sum(DB::raw('greatest(0, amount - coalesce(paid_amount, 0))')),
+                    ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+                    ->get()
+                    ->sum(fn (PaymentInstallment $row) => $row->remaining()),
 
                 // Received keys on the settlement date, not the due date —
                 // an installment due in March and paid in April is April's
                 // money, and showing it in March would describe a bank
                 // balance that never existed.
-                'received' => (int) self::installments($type)
-                    ->where('status', PaymentInstallmentStatus::Paid)
-                    ->whereBetween('paid_on', [$monthStart, $monthEnd])
-                    ->sum('amount'),
+                'received' => $paid - $refunded,
 
                 // Still only a possibility: sent, unanswered, and not yet
                 // expired. Deliberately unweighted, and kept in its own
@@ -145,7 +170,7 @@ class CashFlowForecast
                 'open' => (int) self::openQuotes($type)
                     ->where('status', QuoteStatus::Sent)
                     ->whereNotNull('valid_until')
-                    ->whereBetween('valid_until', [$monthStart, $monthEnd])
+                    ->whereBetween('valid_until', [$monthStart->toDateString(), $monthEnd->toDateString()])
                     ->get()
                     ->sum(fn (Quote $quote) => $quote->gross()),
             ];
@@ -167,27 +192,39 @@ class CashFlowForecast
      */
     public static function past(?ProjectType $type = null): array
     {
-        $start = now()->copy()->startOfMonth()->subMonths(self::MONTHS - 1);
-        $end = now()->copy()->endOfMonth();
+        $timezone = StudioSettings::current()->localTimezone();
+        $start = now($timezone)->startOfMonth()->subMonths(self::MONTHS - 1);
+        $end = now($timezone)->endOfMonth();
 
         $months = [];
 
         for ($offset = 0; $offset < self::MONTHS; $offset++) {
-            $monthStart = $start->copy()->addMonths($offset);
+            $monthStart = $start->copy()->addMonths($offset)->startOfMonth();
+            $monthEnd = $monthStart->copy()->endOfMonth();
+            $tzStart = $monthStart->copy()->startOfDay();
+            $tzNext = $tzStart->copy()->addMonth();
+
+            $paid = (int) self::installments($type)
+                ->whereIn('status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
+                ->whereBetween('paid_on', [$monthStart->toDateString(), $monthEnd->toDateString()])
+                ->get(['amount', 'paid_amount', 'status'])
+                ->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+
+            $refunded = PaymentLedger::refundedInWindow($tzStart->copy()->utc(), $tzNext->copy()->utc(), $type, ownOnly: false);
 
             $months[] = [
                 'month' => $monthStart->format('Y-m'),
-                'received' => (int) self::installments($type)
-                    ->where('status', PaymentInstallmentStatus::Paid)
-                    ->whereBetween('paid_on', [$monthStart, $monthStart->copy()->endOfMonth()])
-                    ->sum('amount'),
+                'received' => $paid - $refunded,
             ];
         }
 
         return [
             'projects' => self::projectsBehind($type, fn ($query) => $query
-                ->where('payment_installments.status', PaymentInstallmentStatus::Paid)
-                ->whereBetween('payment_installments.paid_on', [$start, $end])),
+                ->whereIn('payment_installments.status', [PaymentInstallmentStatus::Paid, PaymentInstallmentStatus::Partial])
+                ->where(fn ($paid) => $paid
+                    ->where('payment_installments.status', PaymentInstallmentStatus::Paid)
+                    ->orWhere('payment_installments.paid_amount', '>', 0))
+                ->whereBetween('payment_installments.paid_on', [$start->toDateString(), $end->toDateString()])),
             'months' => $months,
         ];
     }

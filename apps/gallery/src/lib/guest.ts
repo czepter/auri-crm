@@ -25,7 +25,7 @@ export function guestCookieName(galleryId: string): string {
 export const GUEST_MAX_AGE_SECONDS = 90 * 24 * 60 * 60
 
 export interface GuestIdentity {
-  name: string
+  name: string | null
   email: string
   pass: string
 }
@@ -64,18 +64,20 @@ export async function requestCode(
   galleryId: string,
   requestId: string,
   email: string,
-  name: string,
+  name?: string | null,
   pass?: string | null,
 ): Promise<GuestCodeResult> {
   try {
+    const cleanName = name?.trim() ?? ''
+    const payload = cleanName !== '' ? { email, name: cleanName } : { email }
     const response = await callApi(
       apiBase,
-      `/api/galleries/${galleryId}/guest`,
+      `/api/galleries/${encodeURIComponent(galleryId)}/guest`,
       requestId,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, name }),
+        body: JSON.stringify(payload),
       },
       pass,
     )
@@ -103,7 +105,7 @@ export async function confirm(
   try {
     const response = await callApi(
       apiBase,
-      `/api/galleries/${galleryId}/guest/bestaetigung`,
+      `/api/galleries/${encodeURIComponent(galleryId)}/guest/bestaetigung`,
       requestId,
       {
         method: 'POST',
@@ -120,9 +122,9 @@ export async function confirm(
 
     if (!response.ok) return null
 
-    const body: { confirmed: boolean; name: string; email: string; pass: string } = await response.json()
+    const body: { confirmed: boolean; name: string | null; email: string; pass: string } = await response.json()
 
-    return body.confirmed ? { name: body.name, email: body.email, pass: body.pass } : null
+    return body.confirmed ? { name: body.name ?? null, email: body.email, pass: body.pass } : null
   } catch {
     return null
   }

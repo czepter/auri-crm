@@ -184,6 +184,7 @@ class MailboxController extends Controller
     private function threads(Request $request, $contact)
     {
         return $contact->threads()
+            ->visible()
             ->when($this->scope($request), fn ($query, $scope) => $query->whereHas('case', fn ($case) => $case->where('public_id', $scope)));
     }
 }

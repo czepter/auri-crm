@@ -10,8 +10,8 @@ use App\Crm\Models\Voucher;
 use Inertia\Inertia;
 
 /**
- * What a mail link opens on a project the portal does not show: the one quote
- * or questionnaire, asked again on every request and never by share_token.
+ * What a mail link opens where the portal itself does not show it: the one
+ * quote, questionnaire or invoice, asked again on every request and never by share_token.
  */
 final class LinkedCase
 {

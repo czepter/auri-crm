@@ -42,7 +42,7 @@ function auric409HourlyQuote(?int $albumRate = 700, string $vatMode = 'standard'
         'min_hours' => 4,
         'max_hours' => 10,
         'hours' => 6,
-        'items' => [['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => $albumRate]],
+        'items' => [['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'tax_category' => $albumRate === 700 ? 'reduced' : 'standard']],
     ]);
     app(MarkQuoteSent::class)($quote->fresh(), 'email');
 

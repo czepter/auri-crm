@@ -11,6 +11,7 @@ use App\Engagement\Enums\InboundMessageState;
 use App\Engagement\Models\InboundMessage;
 use App\Engagement\Models\Thread;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use App\Support\LiveUpdate;
 use Illuminate\Http\JsonResponse;
@@ -27,10 +28,13 @@ class InboxController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         $threads = Thread::query()
-            ->when($request->user('api') instanceof User, fn ($query) => $query->where(
+            ->visible()
+            ->when($user !== null, fn ($query) => $query->where(
                 fn ($visible) => $visible->whereDoesntHave('case')
-                    ->orWhereHas('case', fn ($case) => $case->visibleTo($request->user('api')))
+                    ->orWhereHas('case', fn ($case) => $case->visibleTo($user))
             ))
             ->with(['case', 'latestMessage', 'participants.contact', 'participants.gaps'])
             ->withExists(['messages as from_mail' => fn ($query) => $query->whereNotNull('contact_id')])
@@ -43,6 +47,8 @@ class InboxController extends Controller
 
     public function reply(Request $request, Thread $thread, PostMessage $post): JsonResponse
     {
+        abort_if($thread->isUnsentOnly(), 404);
+
         $validated = $request->validate(['body' => ['required', 'string', 'max:20000']]);
 
         $actor = $this->actor($request);
@@ -64,6 +70,8 @@ class InboxController extends Controller
 
     public function close(Thread $thread): JsonResponse
     {
+        abort_if($thread->isUnsentOnly(), 404);
+
         $thread->forceFill([
             'closed_message_id' => $thread->workState() === 'erledigt' ? null : $thread->latestMessage?->id,
         ])->save();
@@ -77,7 +85,11 @@ class InboxController extends Controller
 
         $thread = Thread::query()->where('public_id', $validated['thread'])->firstOrFail();
 
-        abort_if($thread->case && $request->user('api') instanceof User && ! $request->user('api')->can('view', $thread->case), 403);
+        abort_if($thread->isUnsentOnly(), 404);
+
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
+        abort_if($thread->case && $user !== null && ! $user->can('view', $thread->case), 403);
 
         $activeContacts = $thread->participants()
             ->active()
@@ -126,11 +138,15 @@ class InboxController extends Controller
 
     public function file(Request $request, Thread $thread, AttachThreadToCase $attach): JsonResponse
     {
+        abort_if($thread->isUnsentOnly(), 404);
+
         $validated = $request->validate(['case' => ['required', 'string']]);
 
         $project = ClientCase::query()->where('public_id', $validated['case'])->firstOrFail();
 
-        abort_if($request->user('api') instanceof User && ! $request->user('api')->can('view', $project), 403);
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
+        abort_if($user !== null && ! $user->can('view', $project), 403);
 
         try {
             $attach($thread, $project);

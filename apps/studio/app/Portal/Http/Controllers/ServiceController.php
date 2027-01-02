@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use App\Portal\Actions\RequestService;
 use App\Portal\Support\PortalOffers;
+use App\Tax\Data\TaxContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -34,16 +35,18 @@ class ServiceController extends Controller
     {
         abort_unless($package->portal_offered, 404);
 
+        $categories = PortalServiceData::charged($package->load('items'))->map->taxCategory()->unique();
+        $rate = $categories->count() === 1 ? TaxContext::for(now())->rate($categories->first()) : null;
+
         return Inertia::render('Services/Show', [
-            'service' => PortalServiceData::fromModel($package->load('items')),
+            'service' => PortalServiceData::fromModel($package),
             // Der ganze Satz, wenn diese Leistung diesem Kunden vorgeschlagen
             // wurde. In der Schiene der Übersicht steht er auf drei Zeilen
             // begrenzt; wer ihm folgt, soll ihn zu Ende lesen können.
             'suggestion' => $offers->noteFor(auth('portal')->user(), $package),
-            // Paketpreise sind netto — dieselbe Rechnung, die das Angebot
-            // aufmacht. Ein Kleinunternehmer hat keinen Satz, und dann steht
+            // Dieselbe Rechnung, die das Angebot aufmacht. Ein Kleinunternehmer hat keinen Satz, und dann steht
             // unter dem Preis nichts: der Preis ist der Preis.
-            'vatRate' => StudioSettings::current()->effectiveVatRate() ?: null,
+            'vatRate' => $rate ?: null,
             'studio' => ['name' => StudioSettings::current()->display_name],
         ]);
     }

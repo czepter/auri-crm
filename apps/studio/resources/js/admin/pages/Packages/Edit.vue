@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import type { TaxCategory } from '@/lib/taxCategory'
 import { computed, ref, watch } from 'vue'
-import { router, useForm } from '@inertiajs/vue3'
+import { router, useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { EllipsisVertical } from 'lucide-vue-next'
 import AdminLayout from '@/admin/layouts/AdminLayout.vue'
@@ -42,11 +43,17 @@ const props = defineProps<{
   requests: Request[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatRate: number | null
+  reducedVatRate?: number | null
+  pricesIncludeVat?: boolean
 }>()
 
 function day(iso: string) {
   return shortDate(iso)
 }
+
+const canManageSettings = computed(() =>
+  ((usePage().props.auth as { can?: string[] } | undefined)?.can ?? []).includes('manage_settings'),
+)
 
 const NO_PRESET = 'none'
 const { t } = useI18n()
@@ -67,7 +74,7 @@ const form = useForm({
       description: item.description ?? '',
       quantity: item.quantity,
       unitPrice: centsToEuros(item.unitPrice),
-      vatRate: item.vatRate,
+      taxCategory: (item.taxCategory ?? 'standard') as TaxCategory,
       selectable: item.selectable,
       selected: item.selected,
       hasImage: item.hasImage,
@@ -92,9 +99,18 @@ const previewItems = computed<PreviewItem[]>(() =>
     description: item.description,
     selectable: item.selectable,
     selected: item.selected,
+    amount: lineTotal(item),
+    taxCategory: item.taxCategory,
     addOnPrice: item.selectable && !item.selected ? lineTotal(item) : null,
   })),
 )
+
+const previewVatRate = computed(() => {
+  const categories = new Set(previewItems.value.filter((item) => !item.selectable || item.selected).map((item) => item.taxCategory))
+  if (categories.size !== 1) return null
+
+  return categories.has('reduced') ? props.reducedVatRate : categories.has('standard') ? props.vatRate : null
+})
 
 function toggle() {
   router.post(`/pakete/${props.package.id}/status`, {}, { preserveScroll: true })
@@ -130,7 +146,7 @@ function save() {
       description: item.description || null,
       quantity: item.quantity,
       unit_price: unitPrice,
-      vat_rate: item.vatRate,
+      tax_category: item.taxCategory,
       selectable: item.selectable,
       selected: item.selected,
       // Die id, nicht der Pfad: der Controller schlaegt das Bild an der
@@ -145,6 +161,7 @@ function save() {
 
   form
     .transform((data) => ({
+      prices_include_vat: props.pricesIncludeVat,
       ...data,
       project_type_key: data.project_type_key || null,
       gallery_preset_id: data.gallery_preset_id === NO_PRESET ? null : data.gallery_preset_id,
@@ -208,7 +225,7 @@ watch(() => form.data(), autosave, { deep: true })
         </AlertDialogContent>
       </AlertDialog>
 
-      <form class="flex items-start gap-8" @submit.prevent="save">
+      <form class="flex items-start gap-8 max-[900px]:flex-col max-[900px]:items-stretch" @submit.prevent="save">
         <div class="max-w-[640px] min-w-0 flex-1">
         <Field id="name" class="mb-6" :label="$t('packages.name')" :error="form.errors.name">
           <Input id="name" v-model="form.name" type="text" required />
@@ -219,7 +236,7 @@ watch(() => form.data(), autosave, { deep: true })
 
         <div class="mt-8 first-of-type:mt-6">
           <div class="mb-2 text-small  font-semibold text-faint">{{ $t('packages.items') }}</div>
-          <PackageItemsEditor v-model="form.items" :package-id="package.id" :catalog-items="catalogItems" :errors="form.errors" />
+          <PackageItemsEditor v-model="form.items" :prices-include-vat="pricesIncludeVat" :package-id="package.id" :catalog-items="catalogItems" :errors="form.errors" />
         </div>
 
         <div class="mt-8">
@@ -293,7 +310,7 @@ watch(() => form.data(), autosave, { deep: true })
               </SelectContent>
             </Select>
           </Field>
-          <Link v-if="form.gallery_preset_id !== NO_PRESET" class="mt-2 inline-block text-small" :href="`/galerien?einstellungen=vorlagen&vorlage=${form.gallery_preset_id}`">
+          <Link v-if="canManageSettings && form.gallery_preset_id !== NO_PRESET" class="mt-2 inline-block text-small" :href="`/einstellungen/galerie-vorlagen?vorlage=${form.gallery_preset_id}`">
             {{ $t('packages.openPreset') }}
           </Link>
 
@@ -303,7 +320,7 @@ watch(() => form.data(), autosave, { deep: true })
         </div>
         </div>
 
-        <div class="sticky top-7 min-w-[380px] flex-1">
+        <div class="sticky top-7 min-w-[380px] flex-1 max-[900px]:static max-[900px]:min-w-0">
           <PackagePriceSummary :items="form.items" />
 
           <PreviewOverlay :min="1280" :label="$t('common.preview')" wrapper-class="mt-6">
@@ -318,7 +335,7 @@ watch(() => form.data(), autosave, { deep: true })
                 :price-mode="form.portal_price_mode"
                 :requires-date="form.portal_requires_date"
                 :items="previewItems"
-                :vat-rate="vatRate"
+                :vat-rate="previewVatRate"
               />
             </div>
           </PreviewOverlay>

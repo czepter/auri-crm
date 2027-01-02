@@ -20,7 +20,15 @@ class ContractTimeline
             $entries[] = TimelineEntryData::at('version', $version->sent_at ?? $version->rendered_at, $version->state->label(), count: $version->version, id: $version->public_id);
         }
 
-        foreach ($versions->first()?->signers ?? [] as $signer) {
+        $current = $versions->first();
+
+        $views = $current?->views->where('counts', true) ?? collect();
+
+        if ($views->isNotEmpty()) {
+            $entries[] = TimelineEntryData::at('viewed', $views->max('viewed_at'), count: $views->count(), id: 'views');
+        }
+
+        foreach ($current?->signers ?? [] as $signer) {
             if ($signer->signed_at !== null) {
                 $entries[] = TimelineEntryData::at('signed', $signer->signed_at, $signer->contact->name);
             }

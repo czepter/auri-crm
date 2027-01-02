@@ -166,7 +166,7 @@ const PUBLIC_ROUTES = [
         // the same shape otherwise: share_token in the path is the whole
         // credential, checked by QuoteShareController's own lookup rather
         // than an `audience:` guard.
-        'angebot/{quote}/teilen', 'angebot/{quote}/teilen/bild/{item}', 'angebot/{quote}/teilen/annehmen', 'angebot/{quote}/teilen/gesehen',
+        'angebot/{quote}/teilen', 'angebot/{quote}/teilen/bild/{item}', 'angebot/{quote}/teilen/annehmen', 'angebot/{quote}/teilen/berechnen', 'angebot/{quote}/teilen/gesehen',
         // Q-10: das Reglerraster dieses Angebots. Oeffentlich aus demselben
         // Grund wie die Positionsbilder daneben — share_token im Pfad ist
         // der ganze Zugriffsschutz. Der Index laesst keinen Dateinamen raten.
@@ -199,6 +199,7 @@ const PUBLIC_ROUTES = [
         // this test any more than the routes below do.
         'galerien/{gallery}/beteiligung', 'galerien/{gallery}/favorit',
         'galerien/{gallery}/kommentar', 'galerien/{gallery}/ausblenden', 'galerien/{gallery}/privat',
+        'galerien/{gallery}/gast/email', 'galerien/{gallery}/gast/email/{token}',
         // P-08 (#227): the image bytes, bound on the version and gated by
         // its parent gallery's own `gallery.gate:view` — same story as the
         // routes below, and the reason they moved off the api surface at

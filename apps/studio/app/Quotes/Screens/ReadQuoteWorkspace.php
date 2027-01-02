@@ -13,6 +13,8 @@ use App\Models\User;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Support\QuotePayments;
 use App\Quotes\Data\QuoteData;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 
 /**
  * What the quote editor needs, read the same on the project's Angebot tab and
@@ -51,7 +53,7 @@ class ReadQuoteWorkspace
             // portal preview computes server-side, so the two never drift.
             'vatSettings' => [
                 'mode' => StudioSettings::current()->vat_mode,
-                'rate' => StudioSettings::current()->effectiveVatRate(),
+                'rate' => TaxContext::for(now())->rate(TaxCategory::Standard),
                 'note' => StudioSettings::current()->vat_note,
             ],
         ];

@@ -92,8 +92,8 @@ class WorkflowPlaceholders
             ->whereNull('cancelled_at')
             ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Partial])
             ->reorder('due_on')
-            ->with(['plan.case', 'quote'])
+            ->with(['plan.case', 'quote', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->get()
-            ->first(fn (PaymentInstallment $row) => ! $row->isCoveredByFreeInvoices());
+            ->first(fn (PaymentInstallment $row) => ! $row->isCoveredByFreeInvoices() && $row->remaining() > 0);
     }
 }

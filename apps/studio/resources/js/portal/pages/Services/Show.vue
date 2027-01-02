@@ -8,7 +8,6 @@ import PortalHeader from '@/portal/components/PortalHeader.vue'
 import PortalLabel from '@/portal/components/PortalLabel.vue'
 import PortalShell from '@/portal/components/PortalShell.vue'
 import PortalWrap from '@/portal/components/PortalWrap.vue'
-import { vatAmount } from '@/lib/quoteTotals'
 import { formatEuros, formatPercent } from '@/lib/money'
 import { Button } from '@/ui/button'
 import { DatePicker } from '@/ui/date-picker'
@@ -50,17 +49,10 @@ const { t } = useI18n()
 
 const form = useForm({ date: '', venue: '', text: '' })
 
-// Ein Kunde sieht einen Preis, der schon feststeht — brutto, nicht "zzgl.
-// Umsatzsteuer" wie eine Rechnung an ein anderes Unternehmen. Das gilt B2C
-// wie B2B: das Portal stellt hier aus, es rechnet nicht ab.
-function gross(net: number): number {
-  return props.vatRate ? net + vatAmount(net, props.vatRate) : net
-}
-
 const price = computed(() => {
   if (props.service.price === null) return t('portal.priceOnRequest')
 
-  const amount = gross(props.service.price)
+  const amount = props.service.price
 
   return props.service.priceMode === 'from' ? t('portal.priceFrom', { price: formatEuros(amount) }) : formatEuros(amount)
 })
@@ -138,7 +130,7 @@ function submit() {
                 class="flex gap-4 border-b border-border py-4 text-body"
               >
                 <span class="flex-1">{{ [item.title, item.description].filter(Boolean).join(' · ') }}</span>
-                <span class="flex-none tabular-nums text-muted-foreground">{{ $t('portal.addOnPrice', { price: formatEuros(gross(item.addOnPrice ?? 0)) }) }}</span>
+                <span class="flex-none tabular-nums text-muted-foreground">{{ $t('portal.addOnPrice', { price: formatEuros(item.addOnPrice ?? 0) }) }}</span>
               </p>
             </div>
           </section>

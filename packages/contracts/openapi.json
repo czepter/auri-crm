@@ -26,6 +26,13 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "name": "asset_key",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
                     }
                 ],
                 "responses": {
@@ -55,6 +62,9 @@
                                                             "own": {
                                                                 "type": "boolean"
                                                             },
+                                                            "studio": {
+                                                                "type": "boolean"
+                                                            },
                                                             "created_at": {
                                                                 "type": "string"
                                                             }
@@ -63,6 +73,7 @@
                                                             "body",
                                                             "author",
                                                             "own",
+                                                            "studio",
                                                             "created_at"
                                                         ]
                                                     }
@@ -78,6 +89,28 @@
                                     },
                                     "required": [
                                         "comments"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
                                     ]
                                 }
                             }
@@ -117,6 +150,27 @@
                                     "body": {
                                         "type": "string",
                                         "maxLength": 2000
+                                    },
+                                    "guest_pass": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 512
+                                    },
+                                    "guest_id": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 64
+                                    },
+                                    "name": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 120
                                     }
                                 },
                                 "required": [
@@ -147,6 +201,9 @@
                                                 "own": {
                                                     "type": "boolean"
                                                 },
+                                                "studio": {
+                                                    "type": "boolean"
+                                                },
                                                 "created_at": {
                                                     "type": "string"
                                                 }
@@ -155,6 +212,7 @@
                                                 "body",
                                                 "author",
                                                 "own",
+                                                "studio",
                                                 "created_at"
                                             ]
                                         }
@@ -179,6 +237,25 @@
                                             "examples": [
                                                 ""
                                             ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
                                         }
                                     },
                                     "required": [
@@ -235,6 +312,28 @@
                             }
                         }
                     },
+                    "403": {
+                        "description": "An error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview.",
+                                            "examples": [
+                                                ""
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
                     }
@@ -266,6 +365,37 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "guest_pass": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 512
+                                    },
+                                    "guest_id": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 64
+                                    },
+                                    "favorited": {
+                                        "type": [
+                                            "boolean",
+                                            "null"
+                                        ]
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
                         "description": "",
@@ -306,6 +436,28 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "description": "Too many requests",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "description": "Error overview."
+                                        }
+                                    },
+                                    "required": [
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -1583,6 +1735,29 @@
                                             "type": "boolean"
                                         }
                                     },
+                                    "positions": {
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "integer",
+                                            "minimum": 1
+                                        }
+                                    },
+                                    "credit_full_remainder": {
+                                        "type": "boolean"
+                                    },
+                                    "credit_free_only": {
+                                        "type": "boolean"
+                                    },
+                                    "refund_amount": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 0
+                                    },
                                     "reason": {
                                         "type": [
                                             "string",
@@ -1700,9 +1875,30 @@
                                         ],
                                         "maxLength": 20000
                                     },
+                                    "positions": {
+                                        "type": [
+                                            "array",
+                                            "null"
+                                        ],
+                                        "items": {
+                                            "type": "integer",
+                                            "minimum": 1
+                                        },
+                                        "minItems": 1
+                                    },
                                     "amount": {
-                                        "type": "integer",
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
                                         "minimum": 1
+                                    },
+                                    "refund_amount": {
+                                        "type": [
+                                            "integer",
+                                            "null"
+                                        ],
+                                        "minimum": 0
                                     },
                                     "reason": {
                                         "type": "string",
@@ -1710,10 +1906,12 @@
                                     },
                                     "send": {
                                         "type": "boolean"
+                                    },
+                                    "without_stripe_refund": {
+                                        "type": "boolean"
                                     }
                                 },
                                 "required": [
-                                    "amount",
                                     "reason"
                                 ]
                             }
@@ -4942,13 +5140,15 @@
                                         "maxLength": 255
                                     },
                                     "name": {
-                                        "type": "string",
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
                                         "maxLength": 120
                                     }
                                 },
                                 "required": [
-                                    "email",
-                                    "name"
+                                    "email"
                                 ]
                             }
                         }
@@ -5074,7 +5274,10 @@
                                             "type": "boolean"
                                         },
                                         "name": {
-                                            "type": "string"
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
                                         },
                                         "email": {
                                             "type": "string"
@@ -5452,8 +5655,9 @@
                                 "schema": {
                                     "type": "string",
                                     "enum": [
-                                        "public, max-age=31536000, immutable",
-                                        "private, max-age=300"
+                                        "private, max-age=300",
+                                        "private, max-age=31536000, immutable",
+                                        "public, max-age=31536000, immutable"
                                     ]
                                 }
                             }
@@ -5881,6 +6085,9 @@
                                                         "locked": {
                                                             "type": "boolean"
                                                         },
+                                                        "requiresVerifiedEmail": {
+                                                            "type": "boolean"
+                                                        },
                                                         "downloads": {
                                                             "type": "boolean"
                                                         },
@@ -5993,6 +6200,7 @@
                                                         "permissions",
                                                         "intro",
                                                         "locked",
+                                                        "requiresVerifiedEmail",
                                                         "downloads",
                                                         "downloadSizes",
                                                         "downloadPin",
@@ -6102,6 +6310,9 @@
                                                             "type": "boolean"
                                                         },
                                                         "locked": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "requiresVerifiedEmail": {
                                                             "type": "boolean"
                                                         },
                                                         "downloads": {
@@ -6214,6 +6425,7 @@
                                                         "permissions",
                                                         "intro",
                                                         "locked",
+                                                        "requiresVerifiedEmail",
                                                         "downloads",
                                                         "downloadSizes",
                                                         "downloadPin",
@@ -6685,11 +6897,11 @@
                             }
                         }
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }
@@ -6825,11 +7037,11 @@
                             }
                         }
                     },
-                    "422": {
-                        "$ref": "#/components/responses/ValidationException"
-                    },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     }
                 }
             }
@@ -7261,7 +7473,17 @@
                                             "null"
                                         ]
                                     },
+                                    "prices_include_vat": {
+                                        "type": "boolean"
+                                    },
                                     "issued_on": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "date-time"
+                                    },
+                                    "service_on": {
                                         "type": [
                                             "string",
                                             "null"
@@ -7355,13 +7577,15 @@
                                                     ],
                                                     "minimum": 1
                                                 },
-                                                "vat_rate": {
-                                                    "type": [
-                                                        "integer",
-                                                        "null"
-                                                    ],
-                                                    "minimum": 0,
-                                                    "maximum": 10000
+                                                "tax_category": {
+                                                    "anyOf": [
+                                                        {
+                                                            "$ref": "#/components/schemas/TaxCategory"
+                                                        },
+                                                        {
+                                                            "type": "null"
+                                                        }
+                                                    ]
                                                 },
                                                 "installment_id": {
                                                     "type": [
@@ -9154,6 +9378,152 @@
                 }
             }
         },
+        "/cases/{case}/lead/reply": {
+            "post": {
+                "operationId": "cases.lead.reply",
+                "tags": [
+                    "Lead"
+                ],
+                "parameters": [
+                    {
+                        "name": "case",
+                        "in": "path",
+                        "required": true,
+                        "description": "The case public id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "subject": {
+                                        "type": "string",
+                                        "maxLength": 255
+                                    },
+                                    "body": {
+                                        "type": "string",
+                                        "maxLength": 5000
+                                    },
+                                    "send_token": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 64
+                                    },
+                                    "expected_latest_message_id": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "maxLength": 64
+                                    }
+                                },
+                                "required": [
+                                    "subject",
+                                    "body"
+                                ]
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "threadId": {
+                                            "type": "string"
+                                        },
+                                        "subject": {
+                                            "type": [
+                                                "string",
+                                                "null"
+                                            ]
+                                        },
+                                        "stage": {
+                                            "type": "string"
+                                        },
+                                        "message": {
+                                            "$ref": "#/components/schemas/MessageData"
+                                        }
+                                    },
+                                    "required": [
+                                        "threadId",
+                                        "subject",
+                                        "stage",
+                                        "message"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "string"
+                                                },
+                                                {}
+                                            ]
+                                        },
+                                        "errors": {
+                                            "anyOf": [
+                                                {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "mail": {
+                                                            "type": "array",
+                                                            "prefixItems": [
+                                                                {
+                                                                    "type": "string"
+                                                                }
+                                                            ],
+                                                            "minItems": 1,
+                                                            "maxItems": 1
+                                                        }
+                                                    },
+                                                    "required": [
+                                                        "mail"
+                                                    ]
+                                                },
+                                                {}
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "errors"
+                                    ],
+                                    "additionalProperties": {}
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/ModelNotFoundException"
+                    }
+                }
+            }
+        },
         "/cases/{case}/lead/reopen": {
             "post": {
                 "operationId": "cases.lead.reopen",
@@ -10012,6 +10382,17 @@
                                                 "minimum": 1,
                                                 "maximum": 9999
                                             },
+                                            "album_extra_price_cents": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "minimum": 0,
+                                                "maximum": 10000000
+                                            },
+                                            "prices_include_vat": {
+                                                "type": "boolean"
+                                            },
                                             "items": {
                                                 "type": "array",
                                                 "items": {
@@ -10039,14 +10420,15 @@
                                                             ],
                                                             "minimum": 0
                                                         },
-                                                        "vat_rate": {
-                                                            "type": [
-                                                                "integer",
-                                                                "null"
-                                                            ],
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen.",
-                                                            "minimum": 1,
-                                                            "maximum": 10000
+                                                        "tax_category": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/TaxCategory"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
                                                         },
                                                         "id": {
                                                             "type": [
@@ -10239,6 +10621,17 @@
                                                 "minimum": 1,
                                                 "maximum": 9999
                                             },
+                                            "album_extra_price_cents": {
+                                                "type": [
+                                                    "integer",
+                                                    "null"
+                                                ],
+                                                "minimum": 0,
+                                                "maximum": 10000000
+                                            },
+                                            "prices_include_vat": {
+                                                "type": "boolean"
+                                            },
                                             "items": {
                                                 "type": "array",
                                                 "items": {
@@ -10266,14 +10659,15 @@
                                                             ],
                                                             "minimum": 0
                                                         },
-                                                        "vat_rate": {
-                                                            "type": [
-                                                                "integer",
-                                                                "null"
-                                                            ],
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen.",
-                                                            "minimum": 1,
-                                                            "maximum": 10000
+                                                        "tax_category": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/TaxCategory"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
                                                         },
                                                         "id": {
                                                             "type": [
@@ -10582,7 +10976,13 @@
                                         "format": "date-time"
                                     },
                                     "method": {
-                                        "$ref": "#/components/schemas/SettledVia"
+                                        "type": "string",
+                                        "enum": [
+                                            "transfer",
+                                            "cash",
+                                            "paypal",
+                                            "manual"
+                                        ]
                                     },
                                     "reference": {
                                         "type": [
@@ -10659,6 +11059,24 @@
                         }
                     }
                 ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "service_on": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "format": "date-time"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
                         "description": "",
@@ -10711,6 +11129,9 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
                     },
                     "404": {
                         "$ref": "#/components/responses/ModelNotFoundException"
@@ -11331,14 +11752,15 @@
                                                             ],
                                                             "minimum": 1
                                                         },
-                                                        "vat_rate": {
-                                                            "type": [
-                                                                "integer",
-                                                                "null"
-                                                            ],
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes.",
-                                                            "minimum": 1,
-                                                            "maximum": 10000
+                                                        "tax_category": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/TaxCategory"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
                                                         },
                                                         "id": {
                                                             "type": [
@@ -11373,6 +11795,9 @@
                                                         "quantity"
                                                     ]
                                                 }
+                                            },
+                                            "prices_include_vat": {
+                                                "type": "boolean"
                                             },
                                             "hourly_rate": {
                                                 "type": [
@@ -11665,14 +12090,15 @@
                                                             ],
                                                             "minimum": 1
                                                         },
-                                                        "vat_rate": {
-                                                            "type": [
-                                                                "integer",
-                                                                "null"
-                                                            ],
-                                                            "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes.",
-                                                            "minimum": 1,
-                                                            "maximum": 10000
+                                                        "tax_category": {
+                                                            "anyOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/TaxCategory"
+                                                                },
+                                                                {
+                                                                    "type": "null"
+                                                                }
+                                                            ]
                                                         },
                                                         "id": {
                                                             "type": [
@@ -11707,6 +12133,9 @@
                                                         "quantity"
                                                     ]
                                                 }
+                                            },
+                                            "prices_include_vat": {
+                                                "type": "boolean"
                                             },
                                             "hourly_rate": {
                                                 "type": [
@@ -17126,6 +17555,17 @@
                         "minimum": 1,
                         "maximum": 9999
                     },
+                    "album_extra_price_cents": {
+                        "type": [
+                            "integer",
+                            "null"
+                        ],
+                        "minimum": 0,
+                        "maximum": 10000000
+                    },
+                    "prices_include_vat": {
+                        "type": "boolean"
+                    },
                     "items": {
                         "type": "array",
                         "items": {
@@ -17153,14 +17593,15 @@
                                     ],
                                     "minimum": 0
                                 },
-                                "vat_rate": {
-                                    "type": [
-                                        "integer",
-                                        "null"
-                                    ],
-                                    "description": "#412: Basispunkte, leer = der Satz des Angebots, auf dem die\nZeile landet. Das Paket bringt den Satz mit, statt ihn bei\njedem Angebot neu zu verlangen.",
-                                    "minimum": 1,
-                                    "maximum": 10000
+                                "tax_category": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TaxCategory"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
                                 },
                                 "id": {
                                     "type": [
@@ -17199,16 +17640,6 @@
                 "type": "object",
                 "additionalProperties": {},
                 "title": "ServiceSuggestionData"
-            },
-            "SettledVia": {
-                "type": "string",
-                "description": "How an installment WAS settled, recorded once by App\\Payments\\Actions\\MarkInstallmentPaid \u2014 never how it is going to be. Nothing upstream ever asks \"how will this be paid\" and stores an answer in advance; the column this backs (payment_installments.settled_via) stays null until the moment a payment actually lands, whichever of these three ways it happened to arrive.\n",
-                "enum": [
-                    "stripe",
-                    "transfer",
-                    "manual"
-                ],
-                "title": "SettledVia"
             },
             "ShootReadData": {
                 "type": "object",
@@ -17250,6 +17681,15 @@
                 "type": "object",
                 "additionalProperties": {},
                 "title": "TaskReadData"
+            },
+            "TaxCategory": {
+                "type": "string",
+                "enum": [
+                    "standard",
+                    "reduced",
+                    "zero"
+                ],
+                "title": "TaxCategory"
             },
             "TimelineEntryReadData": {
                 "type": "object",
@@ -17377,14 +17817,15 @@
                                     ],
                                     "minimum": 1
                                 },
-                                "vat_rate": {
-                                    "type": [
-                                        "integer",
-                                        "null"
-                                    ],
-                                    "description": "#412: Basispunkte, leer = der Satz des Angebots. 0 waere ein\neigener Satz von null Prozent und ist etwas anderes.",
-                                    "minimum": 1,
-                                    "maximum": 10000
+                                "tax_category": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/components/schemas/TaxCategory"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
                                 },
                                 "id": {
                                     "type": [
@@ -17419,6 +17860,9 @@
                                 "quantity"
                             ]
                         }
+                    },
+                    "prices_include_vat": {
+                        "type": "boolean"
                     },
                     "hourly_rate": {
                         "type": [

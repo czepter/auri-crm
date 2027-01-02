@@ -7,6 +7,7 @@ import { Combobox, ComboboxAnchor, ComboboxContent, ComboboxGroup, ComboboxInput
 const props = defineProps<{
   packages: App.Catalog.Data.PackageData[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
+  pricesIncludeVat?: boolean
 }>()
 
 const emit = defineEmits<{ insert: [rows: QuoteRow[]] }>()
@@ -49,14 +50,14 @@ function remember(kind: string, id: string) {
 function choose(kind: string, id: string) {
   if (kind === 'package') {
     const pkg = props.packages.find((entry) => entry.id === id)
-    emit('insert', pkg ? packageRows(pkg) : [])
+    emit('insert', pkg ? packageRows(pkg, props.pricesIncludeVat) : [])
     if (pkg) remember(kind, id)
   } else if (kind === 'item') {
     const item = props.catalogItems.find((entry) => entry.id === id)
-    emit('insert', item ? [itemRow(item)] : [])
+    emit('insert', item ? [itemRow(item, props.pricesIncludeVat)] : [])
     if (item) remember(kind, id)
   } else {
-    emit('insert', [{ title: term.value.trim(), description: '', quantity: 1, unitPrice: '', discount: '', vatRate: null, selectable: false, selected: false, outcome: '', hasImage: false }])
+    emit('insert', [{ title: term.value.trim(), description: '', quantity: 1, unitPrice: '', discount: '', taxCategory: 'standard', selectable: false, selected: false, outcome: '', hasImage: false }])
   }
 
   term.value = ''

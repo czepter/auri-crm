@@ -5,6 +5,7 @@ namespace App\Integration\Http\Controllers;
 use App\Crm\Models\ClientCase;
 use App\Documents\Http\Controllers\LegacyDocumentController as AdminLegacyDocumentController;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use App\Payments\Actions\DeleteImportedInvoice;
 use App\Payments\Actions\ImportInvoice;
@@ -33,18 +34,19 @@ class InvoiceImportController extends Controller
     {
         $validated = $request->validate(AdminInvoiceImportController::rules(), [], AdminInvoiceImportController::attributes());
         ['contact' => $contact, 'project' => $project] = AdminInvoiceImportController::resolve($validated);
-        $user = self::user($request);
-        self::mayManage($user, $project);
+        $actor = self::user($request);
+        $scopedUser = EnsureApiTokenScope::userOf($request->user('api'));
+        self::mayManage($scopedUser, $project);
 
         try {
-            $invoice = $import($validated, $contact, $project, $request->file('file'), $user);
+            $invoice = $import($validated, $contact, $project, $request->file('file'), $actor);
         } catch (ImportNumberTaken $taken) {
-            return self::taken($taken, $user);
+            return self::taken($taken, $scopedUser);
         }
 
         $created = $invoice->wasRecentlyCreated;
 
-        if (! $created && ! self::sees($user, $invoice)) {
+        if (! $created && ! self::sees($scopedUser, $invoice)) {
             return response()->json(['message' => __('payments.importNumberExists', ['number' => $invoice->number])], 409);
         }
 
@@ -54,17 +56,18 @@ class InvoiceImportController extends Controller
     public function update(Request $request, Invoice $invoice, UpdateImportedInvoice $update): JsonResponse
     {
         abort_unless($invoice->isImported(), 404);
-        $user = self::user($request);
-        self::mayManage($user, $invoice->case);
+        $actor = self::user($request);
+        $scopedUser = EnsureApiTokenScope::userOf($request->user('api'));
+        self::mayManage($scopedUser, $invoice->case);
 
         $validated = $request->validate(AdminInvoiceImportController::rules(), [], AdminInvoiceImportController::attributes());
         ['contact' => $contact, 'project' => $project] = AdminInvoiceImportController::resolve($validated);
-        self::mayManage($user, $project);
+        self::mayManage($scopedUser, $project);
 
         try {
-            $invoice = $update($invoice, $validated, $contact, $project, $request->file('file'), $user);
+            $invoice = $update($invoice, $validated, $contact, $project, $request->file('file'), $actor);
         } catch (ImportNumberTaken $taken) {
-            return self::taken($taken, $user);
+            return self::taken($taken, $scopedUser);
         }
 
         return $this->answer($invoice, false, 200);
@@ -73,10 +76,9 @@ class InvoiceImportController extends Controller
     public function destroy(Request $request, Invoice $invoice, DeleteImportedInvoice $delete): Response
     {
         abort_unless($invoice->isImported(), 404);
-        $user = self::user($request);
-        self::mayManage($user, $invoice->case);
+        self::mayManage(EnsureApiTokenScope::userOf($request->user('api')), $invoice->case);
 
-        $delete($invoice, $user);
+        $delete($invoice, self::user($request));
 
         return response()->noContent();
     }
@@ -84,12 +86,11 @@ class InvoiceImportController extends Controller
     public function storeFile(Request $request, Invoice $invoice): JsonResponse
     {
         abort_unless($invoice->isImported(), 404);
-        $user = self::user($request);
-        self::mayManage($user, $invoice->case);
+        self::mayManage(EnsureApiTokenScope::userOf($request->user('api')), $invoice->case);
 
         $request->validate(['file' => ['required', ...AdminLegacyDocumentController::fileRules()]]);
 
-        $invoice = AdminInvoiceImportController::attachFile($invoice, $request->file('file'), $user);
+        $invoice = AdminInvoiceImportController::attachFile($invoice, $request->file('file'), self::user($request));
 
         return response()->json(['data' => InvoiceDetailData::fromModel($invoice->fresh())]);
     }
@@ -97,7 +98,7 @@ class InvoiceImportController extends Controller
     public function uploadLink(Request $request, Invoice $invoice): JsonResponse
     {
         abort_unless($invoice->isImported(), 404);
-        self::mayManage(self::user($request), $invoice->case);
+        self::mayManage(EnsureApiTokenScope::userOf($request->user('api')), $invoice->case);
         abort_if($invoice->hasFile(), 409, __('payments.fileExists'));
 
         return response()->json(['upload' => self::signedUpload($invoice)]);

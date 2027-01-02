@@ -18,6 +18,7 @@ enum WorkflowReason: string implements HasLabel
     case Unsubscribed = 'unsubscribed';
     case CaseClosed = 'case_closed';
     case CustomerReplied = 'customer_replied';
+    case StudioReplied = 'studio_replied';
     case CaseSettled = 'case_settled';
     case ConditionUnknown = 'condition_unknown';
     case WaitUnsupported = 'wait_unsupported';
@@ -36,6 +37,7 @@ enum WorkflowReason: string implements HasLabel
     case LegacySent = 'legacy_sent';
     case StepOff = 'step_off';
     case CaseBooked = 'case_booked';
+    case BookingConfirmed = 'booking_confirmed';
     case Retried = 'retried';
     case ErrorStop = 'error_stop';
     case ContactErased = 'contact_erased';
@@ -60,6 +62,7 @@ enum WorkflowReason: string implements HasLabel
             self::Unsubscribed => 'Abgemeldet',
             self::CaseClosed => 'Fall geschlossen',
             self::CustomerReplied => 'Kunde hat geantwortet',
+            self::StudioReplied => 'Studio hat geantwortet',
             self::CaseSettled => 'Sache geklärt',
             self::ConditionUnknown => 'Bedingung nicht prüfbar',
             self::WaitUnsupported => 'Warten nicht möglich',
@@ -78,6 +81,7 @@ enum WorkflowReason: string implements HasLabel
             self::LegacySent => 'Schon vom alten System erzeugt',
             self::StepOff => 'Schritt ausgeschaltet',
             self::CaseBooked => 'Projekt gebucht',
+            self::BookingConfirmed => 'Buchungsbestätigung bereits über Buchung behandelt',
             self::Retried => 'Nach Fehler erneut ausgeführt',
             self::ErrorStop => 'Workflow wegen Fehlern gestoppt',
             self::ContactErased, self::ContactErasedUnnamed => 'Mit Kontakt gelöscht',

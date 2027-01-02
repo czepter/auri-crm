@@ -45,7 +45,7 @@ function auric409LegacySentQuote(bool $legacy = true): Quote
         'min_hours' => 4,
         'max_hours' => 10,
         'hours' => 6,
-        'items' => [['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700]],
+        'items' => [['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'tax_category' => 'reduced']],
     ]);
     app(MarkQuoteSent::class)($quote->fresh(), 'email');
 

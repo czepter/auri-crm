@@ -32,12 +32,12 @@ vi.mock('@inertiajs/vue3', async (importOriginal) => {
 
 const project = (meta.args as { billable: App.Crm.Data.CaseSuggestionData[] }).billable[0]
 const lines = [
-  { id: null, timeQuoteId: 'q-1', title: 'Begleitung', description: null, quantity: 6, unitPrice: 20_000, vatRate: 1900, discountType: null, discountValue: null },
-  { id: 'qi-1', timeQuoteId: null, title: 'Album', description: null, quantity: 1, unitPrice: 50_000, vatRate: 700, discountType: null, discountValue: null },
+  { id: null, timeQuoteId: 'q-1', title: 'Begleitung', description: null, quantity: 6, unitPrice: 20_000, vatRate: 1900, taxCategory: 'standard', discountType: null, discountValue: null },
+  { id: 'qi-1', timeQuoteId: null, title: 'Album', description: null, quantity: 1, unitPrice: 50_000, vatRate: 700, taxCategory: 'reduced', discountType: null, discountValue: null },
 ]
 const items = [
-  { title: 'Begleitung', quantity: 6, unit_price: 20_000, vat_rate: 1900, time_quote_id: 'q-1' },
-  { title: 'Album', quantity: 1, unit_price: 50_000, vat_rate: 700, quote_item_id: 'qi-1' },
+  { title: 'Begleitung', quantity: 6, unit_price: 20_000, tax_category: 'standard', time_quote_id: 'q-1' },
+  { title: 'Album', quantity: 1, unit_price: 50_000, tax_category: 'reduced', quote_item_id: 'qi-1' },
 ]
 
 function mount(props: Record<string, unknown>) {

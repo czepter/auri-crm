@@ -27,9 +27,11 @@ use App\Models\User;
 use App\Payments\Actions\CreatePaymentPlan;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
+use App\Payments\Actions\UpdatePaymentPlan;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\ServiceDate;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuotePaymentStage;
@@ -48,6 +50,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\AssumedServiceDate;
 use Tests\TestCase;
 
 /*
@@ -69,6 +72,7 @@ pest()->extend(TestCase::class)
     // `web` job and by Playwright, which run against a real build.
     ->beforeEach(function () {
         $this->withoutVite();
+        app()->bind(ServiceDate::class, AssumedServiceDate::class);
 
         // Every feature test exercises a studio that has already finished
         // onboarding — RequireStudioOnboarding would otherwise redirect any
@@ -663,4 +667,47 @@ function auric444cQuote(ClientCase $project, int|array $net, int $rate = 1900, s
     app(UpdateStudioSetting::class)('vat_rate', 1900, null);
 
     return $quote->fresh();
+}
+
+/**
+ * A plan over an accepted quote whose lines are the given gross amounts.
+ *
+ * @param  array<string, int>  $gross  category => gross cents
+ * @param  list<int>  $amounts
+ */
+function taxedPlan(array $gross, array $amounts): array
+{
+    $project = bookedContactProject();
+    $quote = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft]);
+
+    foreach ($gross as $category => $cents) {
+        // Under § 19 the typed price is already the price.
+        $rate = StudioSettings::current()->vat_mode === 'small_business' ? 0 : ($category === 'reduced' ? 700 : 1900);
+        $quote->items()->create([
+            'title' => $category, 'quantity' => 1, 'tax_category' => $category,
+            'unit_price' => intdiv($cents * 10_000 + intdiv(10_000 + $rate, 2), 10_000 + $rate),
+        ]);
+    }
+
+    $quote->recalculateTotal();
+    $quote->refresh()->snapshotVat();
+    $quote->forceFill(['status' => QuoteStatus::Accepted, 'accepted_at' => now()])->save();
+    expect($quote->fresh()->gross())->toBe(array_sum($gross));
+
+    $total = array_sum($gross);
+    $plan = app(CreatePaymentPlan::class)($project, $total, array_slice(['2026-09-01', '2026-10-01', '2026-11-01'], 0, count($amounts)));
+    $plan = app(UpdatePaymentPlan::class)($plan->fresh(), $total, $plan->installments()->get()->values()->map(fn ($row, int $index) => [
+        'public_id' => $row->public_id, 'amount' => $amounts[$index], 'due_on' => $row->due_on->toDateString(),
+    ])->all());
+
+    return $plan->installments()->orderBy('sort_order')->get()->all();
+}
+
+/** bookedContactProject() for tests that need more than one. */
+function anotherBookedProject(): ClientCase
+{
+    $project = ClientCase::factory()->booked()->create();
+    $project->attachContact(Contact::factory()->create(), CaseContactRole::Primary);
+
+    return $project;
 }

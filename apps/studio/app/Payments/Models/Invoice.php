@@ -43,7 +43,7 @@ class Invoice extends Model
         'number', 'issued_at', 'intro', 'outro', 'contact_id', 'case_id', 'template_id', 'pdf_path',
         'sent_at', 'cancelled_at', 'cancellation_kind', 'cancellation_reason',
         'discount_type', 'discount_value', 'due_on', 'was_final', 'confirmed_deviation',
-        'vat_mode', 'vat_rate', 'vat_note',
+        'vat_mode', 'vat_rate', 'vat_note', 'prices_include_vat', 'zero_rate_note', 'service_on', 'offset_amount',
     ];
 
     protected function casts(): array
@@ -51,6 +51,9 @@ class Invoice extends Model
         return [
             'issued_at' => 'immutable_datetime',
             'due_on' => 'immutable_date',
+            'service_on' => 'immutable_date',
+            'offset_amount' => 'integer',
+            'prices_include_vat' => 'boolean',
             'sent_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
             'imported_at' => 'immutable_datetime',
@@ -131,7 +134,13 @@ class Invoice extends Model
 
     public function paidAmount(): int
     {
-        return (int) $this->installments->sum('paid_amount');
+        return (int) $this->installments->sum(fn (PaymentInstallment $row) => $row->effectivePaidAmount());
+    }
+
+    /** Effective paid sum across installments, including legacy Paid rows whose paid_amount stayed 0. */
+    public function effectivePaidAmount(): int
+    {
+        return $this->paidAmount();
     }
 
     public function openAmount(): int
@@ -153,17 +162,92 @@ class Invoice extends Model
         return (int) $this->creditNotes->sum('amount');
     }
 
+    public function refundedAmount(): int
+    {
+        $raw = (int) $this->creditNotes->sum(fn (CreditNote $note) => $note->effectiveRefundAmount());
+
+        return min($this->effectivePaidAmount(), $raw);
+    }
+
+    /** Cash paid and not yet refunded, capped by remaining uncredited invoice gross. */
+    public function refundableAmount(): int
+    {
+        if ($this->isCancelled()) {
+            return 0;
+        }
+
+        return min(
+            max(0, $this->amount() - $this->creditedAmount()),
+            max(0, $this->paidAmount() - $this->refundedAmount()),
+        );
+    }
+
+    public function isOrderCancelled(): bool
+    {
+        $this->loadMissing(['case.primaryShoot', 'installments.plan']);
+
+        if ($this->case?->primaryShoot?->isCancelled()) {
+            return true;
+        }
+
+        return $this->installments->contains(fn (PaymentInstallment $row) => $row->plan?->isSettled() === true);
+    }
+
+    /** Unpaid remainder across open partially-paid plan installments on this invoice. */
+    public function openPartialPlanUnpaidAmount(): int
+    {
+        $this->loadMissing(['installments', 'creditNotes', 'items']);
+
+        return (int) $this->installments
+            ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id !== null
+                && ! $row->isCancelled()
+                && $row->status === PaymentInstallmentStatus::Partial
+                && $row->remaining() > 0)
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+    }
+
+    /** Unpaid remainder across open free-position installments (outside any payment plan) on this invoice. */
+    public function openFreeUnpaidAmount(): int
+    {
+        $this->loadMissing(['installments', 'creditNotes', 'items']);
+
+        return (int) $this->installments
+            ->filter(fn (PaymentInstallment $row) => $row->payment_plan_id === null
+                && ! $row->isCancelled()
+                && $row->remaining() > 0)
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+    }
+
+    public function canIssueCreditNote(): bool
+    {
+        if ($this->isCancelled() || $this->paidAmount() <= 0) {
+            return false;
+        }
+
+        if ($this->refundableAmount() > 0) {
+            return true;
+        }
+
+        return $this->isOrderCancelled()
+            && ($this->openPartialPlanUnpaidAmount() > 0 || $this->openFreeUnpaidAmount() > 0);
+    }
+
     public function isPaid(): bool
     {
-        return $this->installments->isNotEmpty()
-            && $this->installments->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid);
+        $live = $this->installments->reject->isCancelled();
+
+        return $live->isNotEmpty()
+            && $live->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid || $row->isSettledByCredit());
     }
 
     /** The day the last money arrived; null unless paid in full with every date known. */
     public function settledOn(): ?CarbonInterface
     {
-        return $this->isPaid() && $this->installments->every(fn (PaymentInstallment $row) => $row->paid_on !== null)
-            ? $this->installments->max('paid_on')
+        $live = $this->installments->reject->isCancelled();
+
+        return $this->isPaid()
+            && $live->every(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid && $row->paid_on !== null)
+            ? $live->max('paid_on')
             : null;
     }
 
@@ -171,9 +255,16 @@ class Invoice extends Model
     public function dueOn(): ?CarbonInterface
     {
         return $this->installments
-            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true))
+            ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
             ->map(fn (PaymentInstallment $row) => $this->payableOn($row))
             ->min();
+    }
+
+    public function paidDueOn(): ?CarbonInterface
+    {
+        return $this->isPaid()
+            ? $this->installments->reject->isCancelled()->map(fn (PaymentInstallment $row) => $this->payableOn($row))->max()
+            : null;
     }
 
     /**

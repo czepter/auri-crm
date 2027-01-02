@@ -39,7 +39,7 @@ class Package extends Model
     protected $fillable = [
         'name', 'description', 'is_active', 'hourly_rate', 'min_hours', 'max_hours', 'images_per_hour', 'hours',
         'portal_offered', 'portal_price_mode', 'portal_requires_date', 'project_type_key', 'showcase_paths', 'gallery_preset_id',
-        'album_limit',
+        'album_limit', 'album_extra_price_cents',
     ];
 
     protected $attributes = ['is_active' => true, 'portal_offered' => false, 'portal_requires_date' => true];
@@ -145,7 +145,7 @@ class Package extends Model
      * Q-09/Q-10 ride along: `selectable`, `selected`, `outcome` and an
      * `image_path` pointing at a fresh copy of the file.
      *
-     * @return list<array{title: string, description: ?string, quantity: int, unit_price: ?int, vat_rate: ?int, selectable: bool, selected: bool, outcome: ?string, image_path: ?string}>
+     * @return list<array{title: string, description: ?string, quantity: int, unit_price: ?int, tax_category: string, selectable: bool, selected: bool, outcome: ?string, image_path: ?string}>
      */
     public function copyItems(): array
     {
@@ -154,7 +154,7 @@ class Package extends Model
             'description' => $item->description,
             'quantity' => $item->quantity,
             'unit_price' => $item->unit_price,
-            'vat_rate' => $item->vat_rate,
+            'tax_category' => $item->taxCategory()->value,
             'selectable' => $item->selectable,
             'selected' => $item->selected,
             'outcome' => $item->outcome,

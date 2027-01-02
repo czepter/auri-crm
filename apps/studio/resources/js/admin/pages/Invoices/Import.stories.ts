@@ -19,6 +19,7 @@ export const Edit: Story = {
       total: 119_000,
       rate: 1900,
       vat: 19_000,
+      vatEdited: false,
       discountType: null,
       discountValue: null,
       items: [],

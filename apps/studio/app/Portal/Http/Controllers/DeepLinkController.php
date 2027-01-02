@@ -53,6 +53,7 @@ class DeepLinkController extends Controller
                 Auth::guard('portal')->logout();
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
+                Inertia::clearHistory();
             }
 
             return Inertia::location('/anmelden'.ReturnTo::query(DeepLinkDestination::path($link)));
@@ -171,6 +172,7 @@ class DeepLinkController extends Controller
         }
 
         $session->invalidate();
+        Inertia::clearHistory();
         $guard->login($link->contact);
         $session->regenerate();
 

@@ -26,13 +26,20 @@ final class DeepLinkDestination
             DeepLinkTarget::Quote => self::quote($link, $visible, $fallback),
             DeepLinkTarget::Questionnaire => self::questionnaire($link, $visible) ?? $fallback,
             DeepLinkTarget::Message => $settings->messagingEnabled($contact) ? '/nachrichten' : $fallback,
-            DeepLinkTarget::Invoice => $visible
-                && $settings->paymentStatusEnabled($contact)
-                && Invoice::query()->where('case_id', $case->id)->where('public_id', $link->target_id)->exists()
-                    ? "/projekte/{$case->public_id}/zahlungen/{$link->target_id}"
-                    : $fallback,
+            DeepLinkTarget::Invoice => self::invoice($link, $visible) ?? $fallback,
             DeepLinkTarget::Gallery => "/galerien/{$link->target_id}",
         };
+    }
+
+    private static function invoice(ClientDeepLink $link, bool $visible): ?string
+    {
+        if (! Invoice::query()->own()->where('case_id', $link->case_id)->where('public_id', $link->target_id)->exists()) {
+            return null;
+        }
+
+        return $visible && app(PortalSettings::class)->paymentStatusEnabled($link->contact)
+            ? "/projekte/{$link->case->public_id}/zahlungen/{$link->target_id}"
+            : "/link/{$link->public_id}/rechnung";
     }
 
     private static function quote(ClientDeepLink $link, bool $visible, string $fallback): string

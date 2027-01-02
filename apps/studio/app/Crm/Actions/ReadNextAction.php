@@ -73,8 +73,15 @@ class ReadNextAction
         }
 
         $plan = $project->paymentPlan;
+        $planOpen = $plan === null
+            ? 0
+            : (int) $plan->installments()
+                ->whereNull('cancelled_at')
+                ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+                ->get()
+                ->sum(fn ($row) => $row->remaining());
 
-        if ($plan === null || $plan->total - $plan->installments()->whereNull('cancelled_at')->get()->sum->effectivePaidAmount() <= 0) {
+        if ($plan === null || $planOpen <= 0) {
             return ['label' => 'project.completeMenu', 'href' => null, 'post' => "{$base}/abschluss"];
         }
 
@@ -85,7 +92,7 @@ class ReadNextAction
     private function dueInstallment(ClientCase $project): ?array
     {
         $live = $this->liveInstallments($project);
-        $installment = $live->first(fn ($row) => $row->invoice_id === null && $row->status->value !== 'paid' && ! $row->isCoveredByFreeInvoices());
+        $installment = $live->first(fn ($row) => $row->invoice_id === null && $row->remaining() > 0 && ! $row->isCoveredByFreeInvoices());
 
         if ($installment === null) {
             return null;
@@ -104,7 +111,7 @@ class ReadNextAction
     private function openPayment(ClientCase $project): ?array
     {
         $live = $this->liveInstallments($project);
-        $installment = $live->first(fn ($row) => $row->status->value !== 'paid' && ! $row->isCoveredByFreeInvoices());
+        $installment = $live->first(fn ($row) => $row->remaining() > 0 && ! $row->isCoveredByFreeInvoices());
 
         return match (true) {
             $installment === null => null,
@@ -132,6 +139,10 @@ class ReadNextAction
             return collect();
         }
 
-        return $plan->installments()->with(['invoice', 'plan.case', 'quote'])->whereNull('cancelled_at')->orderBy('sort_order')->get();
+        return $plan->installments()
+            ->with(['invoice.items', 'invoice.creditNotes', 'invoice.installments', 'plan.case', 'quote'])
+            ->whereNull('cancelled_at')
+            ->orderBy('sort_order')
+            ->get();
     }
 }

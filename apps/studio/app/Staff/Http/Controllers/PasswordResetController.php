@@ -4,13 +4,16 @@ namespace App\Staff\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Staff\Actions\RevokeAccess;
+use App\Staff\Support\LoginThrottle;
 use App\Support\AuditLogger;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password as PasswordRule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -32,6 +35,7 @@ class PasswordResetController extends Controller
     public function email(Request $request): RedirectResponse
     {
         $request->validate(['email' => ['required', 'email']]);
+        $this->limit($request, 'forgot');
 
         $status = Password::broker()->sendResetLink($request->only('email'));
 
@@ -53,25 +57,29 @@ class PasswordResetController extends Controller
         ]);
     }
 
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, RevokeAccess $revoke): RedirectResponse
     {
         $request->validate([
             'token' => ['required'],
             'email' => ['required', 'email'],
             'password' => ['required', 'confirmed', PasswordRule::defaults()],
         ]);
+        $this->limit($request, 'reset');
+
+        $passkeysRemoved = false;
 
         $status = Password::broker()->reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user, string $password) {
+            function (User $user, string $password) use ($revoke, &$passkeysRemoved) {
                 // mfa_secret and mfa_confirmed_at are untouched on purpose. A
                 // reset that cleared them would turn "I forgot my password"
                 // into a way around the second factor, which is the one thing
                 // this flow must never become.
-                $user->forceFill([
-                    'password' => $password,
-                    'remember_token' => Str::random(60),
-                ])->save();
+                $user->forceFill(['password' => $password])->save();
+                $revoke($user);
+                $passkeysRemoved = $user->passkeys()->delete() > 0;
+                LoginThrottle::forget($user);
+                LoginThrottle::trustDevice($user);
 
                 AuditLogger::record('staff.password_reset', $user);
 
@@ -80,11 +88,19 @@ class PasswordResetController extends Controller
         );
 
         if ($status !== Password::PASSWORD_RESET) {
-            return back()->withErrors(['email' => __($status)]);
+            // An unknown address reads like a wrong token, or this form lists the accounts.
+            return back()->withErrors(['email' => __($status === Password::INVALID_USER ? Password::INVALID_TOKEN : $status)]);
         }
 
         // No login here. They go to the form and meet the challenge like any
         // other sign-in.
-        return redirect('/login')->with('status', __('auth.reset_done'));
+        return redirect('/login')->with('status', __($passkeysRemoved ? 'auth.reset_done_passkeys' : 'auth.reset_done'));
+    }
+
+    private function limit(Request $request, string $route): void
+    {
+        if (RateLimiter::hit("staff-password-{$route}|{$request->ip()}", SessionController::DECAY_SECONDS) > SessionController::MAX_ATTEMPTS) {
+            throw ValidationException::withMessages(['email' => __('passwords.throttled')]);
+        }
     }
 }

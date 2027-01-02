@@ -32,6 +32,28 @@ final class GalleryDownloadGate
         };
     }
 
+    public static function openAmount(Gallery $gallery): ?int
+    {
+        if ($gallery->download_rule !== 'after_payment' || self::allows($gallery)) {
+            return null;
+        }
+
+        $rows = self::planRows($gallery);
+        if ($rows !== null) {
+            $sum = (int) $rows
+                ->reject(fn (PaymentInstallment $row) => $row->status === PaymentInstallmentStatus::Paid)
+                ->sum(fn (PaymentInstallment $row) => $row->remaining());
+
+            return $sum > 0 ? $sum : null;
+        }
+
+        $sum = (int) self::unpaid($gallery)
+            ->flatMap(fn (Invoice $invoice) => $invoice->installments)
+            ->sum(fn (PaymentInstallment $row) => $row->remaining());
+
+        return $sum > 0 ? $sum : null;
+    }
+
     /** Die Rechnung, die der Kunde als Nächstes bezahlen muss, oder null. */
     public static function invoiceToPay(Gallery $gallery): ?Invoice
     {
@@ -112,7 +134,7 @@ final class GalleryDownloadGate
             ->where(fn ($query) => $query
                 ->whereHas('plan', fn ($plan) => $plan->where('case_id', $gallery->case_id))
                 ->orWhereHas('invoice', fn ($invoice) => $invoice->where('case_id', $gallery->case_id)))
-            ->with('invoice')
+            ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->orderBy('due_on')->orderBy('sort_order')
             ->get();
 
@@ -124,7 +146,7 @@ final class GalleryDownloadGate
     /** @param Collection<int, PaymentInstallment> $rows */
     private static function nextUnpaid(Collection $rows): ?PaymentInstallment
     {
-        return $rows->first(fn (PaymentInstallment $row) => $row->status !== PaymentInstallmentStatus::Paid);
+        return $rows->first(fn (PaymentInstallment $row) => $row->status !== PaymentInstallmentStatus::Paid && ! $row->isSettledByCredit());
     }
 
     /** @return Collection<int, Invoice> */
@@ -137,7 +159,7 @@ final class GalleryDownloadGate
         $invoices = Invoice::query()
             ->where('case_id', $gallery->case_id)
             ->whereNull('cancelled_at')
-            ->with('installments');
+            ->with(['installments.plan', 'items', 'creditNotes']);
 
         if ($gallery->download_invoice_id !== null) {
             $invoices->whereKey($gallery->download_invoice_id);

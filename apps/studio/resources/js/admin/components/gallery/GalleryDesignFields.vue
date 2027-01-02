@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChoiceGroup } from '@/ui/choice-group'
 import { Button } from '@/ui/button'
 import GalleryFocalDialog from '@/admin/components/gallery/GalleryFocalDialog.vue'
 import {
@@ -10,7 +9,6 @@ import {
 
 const props = defineProps<{
   modelValue: GalleryDesign
-  /** Das Titelbild der Galerie; nur dort lässt sich ein Fokus setzen. */
   cover?: { src: string; focal: { x: number; y: number } | null } | null
 }>()
 
@@ -26,127 +24,164 @@ function set(key: keyof GalleryDesign, value: string) {
   emit('update:modelValue', { ...props.modelValue, [key]: value })
 }
 
-function swatch(option: string) {
-  const one = STYLES.find((style) => style.key === option) ?? props.modelValue
+const ROW = 'grid grid-cols-[120px_minmax(0,1fr)] items-start gap-4 max-[640px]:grid-cols-1 max-[640px]:gap-2'
+const LABEL = 'pt-2 text-body text-foreground max-[640px]:pt-0 max-[640px]:font-semibold'
 
-  return { background: COLOURS[one.colour]?.bg, color: COLOURS[one.colour]?.ink, fontFamily: FONTS[one.type]?.family }
-}
-
-const heading = 'text-small  font-semibold text-ink-2'
-const tile = 'cursor-pointer rounded-md border bg-paper p-2 text-left text-small transition-colors'
-const on = 'border-ink'
-const off = 'border-border hover:border-line-hover'
-
-// Schematisch: wo Bild und Titel stehen, nicht wie sie aussehen.
-const COVER_BOX: Record<string, string> = {
-  zentriert: 'grid',
-  links: 'grid',
-  rahmen: 'grid p-1',
-  geteilt: 'grid grid-cols-2',
-}
+const segClass = (active: boolean) => [
+  'inline-flex min-h-10 max-[640px]:min-h-11 cursor-pointer items-center justify-center rounded-lg border px-4 py-2 text-body transition-colors duration-[120ms] ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+  active
+    ? 'border-foreground bg-paper font-semibold text-foreground ring-1 ring-foreground'
+    : 'border-border bg-paper font-normal text-foreground hover:bg-sunk',
+]
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
-    <section>
-      <div class="mb-2 flex items-baseline justify-between">
-        <h3 :class="heading">{{ $t('galleryDesign.cover') }}</h3>
-        <Button v-if="cover" type="button" variant="ghost" @click="focusing = true">{{ $t('galleryDesign.focus') }}</Button>
+    <div :class="ROW">
+      <span id="design-cover-label" :class="LABEL">{{ $t('galleryDesign.cover') }}</span>
+      <div class="flex flex-col gap-2">
+        <div role="radiogroup" aria-labelledby="design-cover-label" class="flex flex-wrap gap-2">
+          <button
+            v-for="option in COVERS"
+            :key="option"
+            type="button"
+            role="radio"
+            :aria-checked="modelValue.cover === option"
+            :class="segClass(modelValue.cover === option)"
+            @click="set('cover', option)"
+          >
+            {{ $t(`galleryDesign.cover_${option}`) }}
+          </button>
+        </div>
+        <div v-if="cover">
+          <Button type="button" variant="ghost" @click="focusing = true">{{ $t('galleryDesign.focus') }}</Button>
+          <GalleryFocalDialog
+            v-model:open="focusing"
+            :focal="cover.focal"
+            :src="`${cover.src}?w=1200&fmt=jpeg`"
+            @save="emit('focal', $event)"
+          />
+        </div>
       </div>
-      <div class="grid grid-cols-4 gap-2">
+    </div>
+
+    <div :class="ROW">
+      <span id="design-style-label" :class="LABEL">{{ $t('galleryDesign.style') }}</span>
+      <div role="radiogroup" aria-labelledby="design-style-label" class="flex flex-wrap gap-2">
         <button
-          v-for="option in COVERS"
-          :key="option"
-          :aria-pressed="modelValue.cover === option"
-          :class="[tile, modelValue.cover === option ? on : off]"
+          v-for="option in STYLES"
+          :key="option.key"
           type="button"
-          @click="set('cover', option)"
+          role="radio"
+          :aria-checked="style === option.key"
+          :class="segClass(style === option.key)"
+          @click="emit('update:modelValue', withStyle(modelValue, option.key))"
         >
-          <span :class="['mb-2 h-9 w-full overflow-hidden rounded-[3px] bg-sunk-2', COVER_BOX[option]]">
-            <span :class="['bg-line-hover', option === 'rahmen' ? 'h-full w-full rounded-[3px]' : 'h-full w-full']" />
-            <span v-if="option === 'geteilt'" class="m-auto h-0.5 w-4 bg-ink" />
-          </span>
-          {{ $t(`galleryDesign.cover_${option}`) }}
+          {{ $t(`galleryDesign.style_${option.key}`) }}
+        </button>
+        <button
+          type="button"
+          role="radio"
+          :aria-checked="style === 'eigene'"
+          :disabled="style !== 'eigene'"
+          :class="[segClass(style === 'eigene'), style !== 'eigene' && 'cursor-default opacity-60']"
+        >
+          {{ $t('galleryDesign.style_eigene') }}
         </button>
       </div>
-      <GalleryFocalDialog
-        v-if="cover"
-        v-model:open="focusing"
-        :focal="cover.focal"
-        :src="`${cover.src}?w=1200&fmt=jpeg`"
-        @save="emit('focal', $event)"
-      />
-    </section>
+    </div>
 
-    <section>
-      <h3 :class="[heading, 'mb-2']">{{ $t('galleryDesign.style') }}</h3>
-      <div class="grid grid-cols-4 gap-2">
+    <div :class="ROW">
+      <span id="design-type-label" :class="LABEL">{{ $t('galleryDesign.type') }}</span>
+      <div role="radiogroup" aria-labelledby="design-type-label" class="flex flex-wrap gap-2">
         <button
-          v-for="option in [...STYLES.map((one) => one.key), ...(style === 'eigene' ? ['eigene'] : [])]"
+          v-for="option in TYPES"
           :key="option"
-          :aria-pressed="style === option"
-          :class="[tile, style === option ? on : off]"
-          :disabled="option === 'eigene'"
           type="button"
-          @click="emit('update:modelValue', withStyle(modelValue, option))"
+          role="radio"
+          :aria-checked="modelValue.type === option"
+          :class="segClass(modelValue.type === option)"
+          :style="{ fontFamily: FONTS[option]?.family }"
+          @click="set('type', option)"
         >
-          <span class="mb-2 grid h-9 place-items-center rounded-[3px] text-title " :style="swatch(option)">Aa</span>
-          {{ $t(`galleryDesign.style_${option}`) }}
+          {{ $t(`galleryDesign.type_${option}`) }}
         </button>
       </div>
-    </section>
+    </div>
 
-    <ChoiceGroup
-      :label="$t('galleryDesign.type')"
-      :model-value="modelValue.type"
-      :options="TYPES.map((option) => ({ value: option, label: $t(`galleryDesign.type_${option}`) }))"
-      @update:model-value="set('type', $event)"
-    >
-      <template #option="{ option }">
-        <span :style="{ fontFamily: FONTS[option.value]?.family }">{{ option.label }}</span>
-      </template>
-    </ChoiceGroup>
-
-    <section>
-      <h3 :class="[heading, 'mb-2']">
+    <div :class="ROW">
+      <span id="design-colour-label" :class="LABEL">
         {{ $t('galleryDesign.colour') }}
-        <span class="ml-1 font-normal">{{ $t(`galleryDesign.colour_${modelValue.colour}`) }}</span>
-      </h3>
-      <div class="flex flex-wrap gap-2">
-        <button
-          v-for="option in COLOUR_KEYS"
-          :key="option"
-          :aria-label="$t(`galleryDesign.colour_${option}`)"
-          :aria-pressed="modelValue.colour === option"
-          class="size-7 cursor-pointer rounded-full border border-line-hover p-0"
-          :class="modelValue.colour === option && 'outline-2 outline-offset-2 outline-ink'"
-          :style="{ background: COLOURS[option].hero }"
-          type="button"
-          @click="set('colour', option)"
-        />
+      </span>
+      <div class="flex flex-col gap-2">
+        <div role="radiogroup" aria-labelledby="design-colour-label" class="flex flex-wrap items-center gap-2 pt-1">
+          <button
+            v-for="option in COLOUR_KEYS"
+            :key="option"
+            type="button"
+            role="radio"
+            :aria-label="$t(`galleryDesign.colour_${option}`)"
+            :title="$t(`galleryDesign.colour_${option}`)"
+            :aria-checked="modelValue.colour === option"
+            class="size-8 cursor-pointer rounded-full border border-line-hover p-0 transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-[640px]:size-10"
+            :class="modelValue.colour === option && 'outline-2 outline-offset-2 outline-foreground'"
+            :style="{ background: COLOURS[option].bg }"
+            @click="set('colour', option)"
+          />
+        </div>
+        <span class="text-small text-ink-2">{{ $t(`galleryDesign.colour_${modelValue.colour}`) }}</span>
       </div>
-    </section>
+    </div>
 
-    <section class="flex flex-col gap-2">
-      <h3 :class="heading">{{ $t('galleryDesign.grid') }}</h3>
-      <ChoiceGroup
-        :label="$t('galleryDesign.size')"
-        :model-value="modelValue.size"
-        :options="SIZES.map((option) => ({ value: option, label: $t(`galleryDesign.size_${option}`) }))"
-        @update:model-value="set('size', $event)"
-      />
-      <ChoiceGroup
-        :label="$t('galleryDesign.spacing')"
-        :model-value="modelValue.spacing"
-        :options="SPACINGS.map((option) => ({ value: option, label: $t(`galleryDesign.spacing_${option}`) }))"
-        @update:model-value="set('spacing', $event)"
-      />
-      <ChoiceGroup
-        :label="$t('galleryDesign.flow')"
-        :model-value="modelValue.flow"
-        :options="FLOWS.map((option) => ({ value: option, label: $t(`galleryDesign.flow_${option}`) }))"
-        @update:model-value="set('flow', $event)"
-      />
-    </section>
+    <div :class="ROW">
+      <span id="design-size-label" :class="LABEL">{{ $t('galleryDesign.size') }}</span>
+      <div role="radiogroup" aria-labelledby="design-size-label" class="flex flex-wrap gap-2">
+        <button
+          v-for="option in SIZES"
+          :key="option"
+          type="button"
+          role="radio"
+          :aria-checked="modelValue.size === option"
+          :class="segClass(modelValue.size === option)"
+          @click="set('size', option)"
+        >
+          {{ $t(`galleryDesign.size_${option}`) }}
+        </button>
+      </div>
+    </div>
+
+    <div :class="ROW">
+      <span id="design-spacing-label" :class="LABEL">{{ $t('galleryDesign.spacing') }}</span>
+      <div role="radiogroup" aria-labelledby="design-spacing-label" class="flex flex-wrap gap-2">
+        <button
+          v-for="option in SPACINGS"
+          :key="option"
+          type="button"
+          role="radio"
+          :aria-checked="modelValue.spacing === option"
+          :class="segClass(modelValue.spacing === option)"
+          @click="set('spacing', option)"
+        >
+          {{ $t(`galleryDesign.spacing_${option}`) }}
+        </button>
+      </div>
+    </div>
+
+    <div :class="ROW">
+      <span id="design-flow-label" :class="LABEL">{{ $t('galleryDesign.flow') }}</span>
+      <div role="radiogroup" aria-labelledby="design-flow-label" class="flex flex-wrap gap-2">
+        <button
+          v-for="option in FLOWS"
+          :key="option"
+          type="button"
+          role="radio"
+          :aria-checked="modelValue.flow === option"
+          :class="segClass(modelValue.flow === option)"
+          @click="set('flow', option)"
+        >
+          {{ $t(`galleryDesign.flow_${option}`) }}
+        </button>
+      </div>
+    </div>
   </div>
 </template>

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Numbering\Enums\NumberRangeResetRule;
 use App\Numbering\Models\NumberRange;
 use App\Support\AuditLogger;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -34,33 +35,37 @@ class UpdateNumberRange
         $resetRule = NumberRangeResetRule::from($attributes['reset_rule']);
         $startingCounter = (int) $attributes['starting_counter'];
 
-        if ($startingCounter !== $range->starting_counter && $range->hasIssued()) {
-            throw ValidationException::withMessages([
-                'starting_counter' => 'Für diesen Zeitraum wurde bereits eine Nummer vergeben. Der Zähler kann jetzt nicht mehr geändert werden.',
+        DB::transaction(function () use ($range, $attributes, $resetRule, $startingCounter, $actor): void {
+            $locked = NumberRange::query()->whereKey($range->getKey())->lockForUpdate()->firstOrFail();
+
+            if ($startingCounter !== $locked->starting_counter && $locked->hasIssued()) {
+                throw ValidationException::withMessages([
+                    'starting_counter' => 'Für diesen Zeitraum wurde bereits eine Nummer vergeben. Der Zähler kann jetzt nicht mehr geändert werden.',
+                ]);
+            }
+
+            $changes = array_filter([
+                'prefix' => $attributes['prefix'] === $locked->prefix ? null : [$locked->prefix, $attributes['prefix']],
+                'reset_rule' => $resetRule === $locked->reset_rule ? null : [$locked->reset_rule->value, $resetRule->value],
+                'starting_counter' => $startingCounter === $locked->starting_counter ? null : [$locked->starting_counter, $startingCounter],
             ]);
-        }
 
-        $changes = array_filter([
-            'prefix' => $attributes['prefix'] === $range->prefix ? null : [$range->prefix, $attributes['prefix']],
-            'reset_rule' => $resetRule === $range->reset_rule ? null : [$range->reset_rule->value, $resetRule->value],
-            'starting_counter' => $startingCounter === $range->starting_counter ? null : [$range->starting_counter, $startingCounter],
-        ]);
+            if ($changes === []) {
+                return;
+            }
 
-        if ($changes === []) {
-            return;
-        }
+            $locked->update([
+                'prefix' => $attributes['prefix'],
+                'reset_rule' => $resetRule,
+                'starting_counter' => $startingCounter,
+            ]);
 
-        $range->update([
-            'prefix' => $attributes['prefix'],
-            'reset_rule' => $resetRule,
-            'starting_counter' => $startingCounter,
-        ]);
-
-        AuditLogger::record(
-            event: 'number_range.updated',
-            actor: $actor,
-            context: ['document_type' => $range->document_type->value, 'changes' => $changes],
-            subject: $range->public_id,
-        );
+            AuditLogger::record(
+                event: 'number_range.updated',
+                actor: $actor,
+                context: ['document_type' => $locked->document_type->value, 'changes' => $changes],
+                subject: $locked->public_id,
+            );
+        });
     }
 }

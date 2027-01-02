@@ -90,6 +90,8 @@ class GalleryReadController extends Controller
             return $this->draft($gallery);
         }
 
+        abort_if($gallery->isExpired(), 404);
+
         // R43: a preview pass outranks pre-release — a specific credential
         // beats that gallery's public default. is_string(), not a raw
         // query('preview'): see GalleryDraftImageController's own comment
@@ -150,6 +152,7 @@ class GalleryReadController extends Controller
             'permissions' => $gallery->permissionsFor(false),
             'intro' => $gallery->intro_enabled,
             'locked' => $gallery->view_mode === 'locked',
+            'requiresVerifiedEmail' => $gallery->requiresVerifiedEmail(),
             'downloads' => GalleryDownloadGate::allows($gallery),
             'downloadSizes' => array_map(fn (ZipBuildSize $size) => $size->value, GalleryDownloadGate::sizes($gallery)),
             'downloadPin' => $gallery->requiresDownloadPin(),

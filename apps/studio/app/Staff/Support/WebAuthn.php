@@ -35,6 +35,9 @@ class WebAuthn
 {
     public const TTL_SECONDS = 300;
 
+    /** A real credential is a few kilobytes; nothing larger reaches the decoder. */
+    public const MAX_CREDENTIAL = 16_384;
+
     private readonly string $origin;
 
     private readonly string $rpId;

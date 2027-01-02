@@ -2,6 +2,7 @@
 
 namespace App\Payments\Support;
 
+use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldResolver;
 use App\Payments\Models\CreditNote;
@@ -78,6 +79,10 @@ final class InvoiceDocument
         public readonly string $outro = '',
         public readonly string $reason = '',
         public readonly string $deviation = '',
+        public readonly string $refundLine = '',
+        public readonly string $offset = '',
+        public readonly string $offsetTotal = '',
+        public readonly bool $pricesIncludeVat = false,
     ) {}
 
     /** @param array<string, mixed> $mergeData */
@@ -102,7 +107,9 @@ final class InvoiceDocument
             metaRows: array_values(array_filter([
                 ['Rechnungsnummer', $invoice['number'] ?? ''],
                 ['Rechnungsdatum', $invoice['date'] ?? ''],
-                ['Leistungszeitraum', $invoice['servicePeriod'] ?? ''],
+                isset($invoice['receivedOn'])
+                    ? ['Zahlungseingang', $invoice['receivedOn']]
+                    : ['Leistungszeitraum', $invoice['servicePeriod'] ?? ''],
                 ['Fällig am', $invoice['dueOn'] ?? ''],
                 ...self::taxRows($mergeData),
             ], fn (array $row) => $row[1] !== '')),
@@ -124,6 +131,9 @@ final class InvoiceDocument
             totalVat: $invoice['totalVat'] ?? '',
             totalGross: $invoice['totalGross'] ?? '',
             deviation: $invoice['deviation'] ?? '',
+            offset: $invoice['offset'] ?? '',
+            offsetTotal: $invoice['offsetTotal'] ?? '',
+            pricesIncludeVat: (bool) $record->prices_include_vat,
             intro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($record->intro) ?? '', $mergeData, escape: true),
             outro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($record->outro) ?? '', $mergeData, escape: true),
         );
@@ -136,6 +146,11 @@ final class InvoiceDocument
 
         $invoiceNumber = $note['invoiceNumber'] ?? '';
         $invoiceDate = $note['invoiceDate'] ?? '';
+        $refundCents = isset($note['refundAmountCents']) ? (int) $note['refundAmountCents'] : $creditNote->effectiveRefundAmount();
+        $grossCents = isset($note['grossCents']) ? (int) $note['grossCents'] : (int) $creditNote->amount;
+        $refundLine = ($refundCents > 0 && $refundCents < $grossCents)
+            ? 'Erstattung: '.($note['refundAmount'] ?? DocumentMergeData::money($refundCents))
+            : '';
 
         return new self(
             title: 'Gutschrift',
@@ -164,6 +179,8 @@ final class InvoiceDocument
             intro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($creditNote->intro) ?? '', $mergeData, escape: true),
             outro: MergeFieldResolver::resolve(InlineHtmlSanitizer::letter($creditNote->outro) ?? '', $mergeData, escape: true),
             reason: trim((string) ($note['reason'] ?? '')),
+            refundLine: $refundLine,
+            pricesIncludeVat: (bool) $creditNote->invoice->prices_include_vat,
         );
     }
 
@@ -183,6 +200,7 @@ final class InvoiceDocument
             'depositsVat' => $this->depositsVat(),
             'gross' => $this->gross,
             'totalGross' => $this->totalGross,
+            'pricesIncludeVat' => $this->pricesIncludeVat,
             'deviation' => $this->deviation,
             'smallBusiness' => $this->smallBusiness,
             'showVatRates' => count($this->vatLines) > 1,
@@ -197,7 +215,7 @@ final class InvoiceDocument
     /** § 14 Abs. 5 S. 2 UStG: total VAT already invoiced on deducted deposits, with fallback for legacy snapshots without vatAmount. */
     public function depositsVat(): ?string
     {
-        if ($this->smallBusiness || $this->deposits === []) {
+        if ($this->smallBusiness || array_filter($this->deposits, fn (array $deposit) => ! ($deposit['untaxed'] ?? false)) === []) {
             return null;
         }
 
@@ -206,20 +224,43 @@ final class InvoiceDocument
                 return (int) $deposit['vatAmount'];
             }
 
-            if (preg_match('/([-−]?\d[\d.]*),(\d{2})/u', (string) ($deposit['vat'] ?? ''), $matches) === 1) {
-                $negative = str_starts_with($matches[1], '-') || str_starts_with($matches[1], '−');
-                $euros = (int) str_replace(['.', '-', '−'], '', $matches[1]);
-                $cents = $euros * 100 + (int) $matches[2];
-
-                return $negative ? -$cents : $cents;
-            }
-
-            return 0;
+            return self::cents((string) ($deposit['vat'] ?? ''));
         }, $this->deposits));
 
         return $vat < 0
             ? Number::currency(abs($vat) / 100, in: 'EUR', locale: 'de')
             : '−'.Number::currency($vat / 100, in: 'EUR', locale: 'de');
+    }
+
+    /**
+     * The deducted deposits as one sum, naming none of their invoices.
+     *
+     * @return list<array<string, string|bool>>
+     */
+    public function depositsInOne(): array
+    {
+        if ($this->deposits === []) {
+            return [];
+        }
+
+        $gross = array_sum(array_map(fn (array $deposit) => self::cents((string) $deposit['gross']), $this->deposits));
+
+        return [[
+            'title' => 'Anzahlungen', 'number' => '', 'date' => '', 'net' => '', 'vat' => '',
+            'gross' => DocumentMergeData::money($gross),
+            'untaxed' => array_filter($this->deposits, fn (array $deposit) => ! ($deposit['untaxed'] ?? false)) === [],
+        ]];
+    }
+
+    private static function cents(string $money): int
+    {
+        if (preg_match('/([-−]?\d[\d.]*),(\d{2})/u', $money, $matches) !== 1) {
+            return 0;
+        }
+
+        $cents = (int) str_replace(['.', '-', '−'], '', $matches[1]) * 100 + (int) $matches[2];
+
+        return str_starts_with($matches[1], '-') || str_starts_with($matches[1], '−') ? -$cents : $cents;
     }
 
     /**
@@ -238,17 +279,27 @@ final class InvoiceDocument
             return [['Gesamtbetrag', $this->sign.$this->gross, true]];
         }
 
+        $label = $this->pricesIncludeVat ? 'enthaltene Umsatzsteuer ' : 'Umsatzsteuer ';
+        $rate = fn (string $percent) => str_replace(' %', "\u{00A0}%", $percent);
         $vat = $this->vatLines === []
-            ? [['Umsatzsteuer '.$this->vatRate, $this->sign.$this->vat, false]]
+            ? [[$label.$rate($this->vatRate), $this->sign.$this->vat, false]]
             : array_map(
-                fn (array $line) => ['Umsatzsteuer '.$line['rate'], $this->sign.$line['vat'], false],
+                fn (array $line) => [$label.$rate($line['rate']), $this->sign.$line['vat'], false],
                 $this->vatLines,
             );
+
+        $total = $this->offset === ''
+            ? [['Gesamtbetrag', $this->sign.$this->gross, true]]
+            : [
+                ['Gesamtbetrag', $this->offsetTotal, false],
+                ['Angerechnet', '−'.$this->offset, false],
+                ['Zahlbetrag', $this->gross, true],
+            ];
 
         return [
             ['Netto', $this->sign.$this->net, false],
             ...$vat,
-            ['Gesamtbetrag', $this->sign.$this->gross, true],
+            ...$total,
         ];
     }
 

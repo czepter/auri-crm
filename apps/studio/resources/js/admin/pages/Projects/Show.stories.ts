@@ -7,6 +7,7 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     amount,
     dueOn,
     payableOn: dueOn,
+    serviceDate: null,
     status,
     statusLabel: status === 'paid' ? 'Bezahlt' : 'Offen',
     sortOrder: 0,
@@ -32,12 +33,15 @@ const installment = (id: string, label: string, dueOn: string, amount: number, s
     doubleBilling: null,
     covered: false,
     undoable: false,
+    settleCreditable: 0,
 })
 
 const paymentPlan: App.Payments.Data.PaymentPlanData = {
     id: 'pp-1',
     total: 470100,
     openTotal: 329100,
+    paidTotal: 141000,
+    paidShare: 30,
     reference: null,
     settledOn: null,
     hints: [],
@@ -103,6 +107,7 @@ const meta = {
         shootOptions: [{ value: 's-rahn', label: 'Hochzeit · 13.09.2026' }],
         staffOptions: [{ value: 'u1', label: 'Christian Zepter' }],
         anchors: [],
+        documents: [],
         quote,
         supersededQuotes: [],
         scope: { items: scopeItems, delta: 0, hasDraft: false },

@@ -4,8 +4,11 @@ use App\Crm\Models\ClientCase;
 use App\Enums\Capability;
 use App\Enums\StaffRole;
 use App\Integration\Models\ApiToken;
+use App\Models\User;
 use App\Support\Surface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
@@ -517,4 +520,69 @@ it('advertises the flow to a client that has never seen this server', function (
         ->and($metadata['token_endpoint_auth_methods_supported'])->toBe(['none'])
         ->and($metadata['scopes_supported'])->toContain(Capability::ManageContacts->value)
         ->and($metadata['issuer'])->toBe(url('/'));
+});
+
+it('rejects a previously issued authorization code after the user role changes', function () {
+    $adminA = staffMember(StaffRole::Admin);
+    $adminB = staffMember(StaffRole::Admin);
+    [$verifier, $challenge] = pkcePair();
+
+    $approve = $this->actingAs($adminB, 'staff')->post('/oauth/authorize', [
+        'client_id' => 'studio-mcp',
+        'redirect_uri' => REDIRECT_URI,
+        'code_challenge' => $challenge,
+        'scope' => Capability::ManageSettings->value.' '.Capability::ViewAllCases->value,
+        'decision' => 'approve',
+    ]);
+
+    parse_str((string) parse_url((string) $approve->headers->get('Location'), PHP_URL_QUERY), $params);
+
+    $this->actingAs($adminA, 'staff')
+        ->patch("/team/{$adminB->public_id}/rolle", ['role' => StaffRole::Reader->value])
+        ->assertRedirect();
+
+    $this->postJson('/oauth/token', [
+        'grant_type' => 'authorization_code',
+        'client_id' => 'studio-mcp',
+        'code' => $params['code'],
+        'redirect_uri' => REDIRECT_URI,
+        'code_verifier' => $verifier,
+    ])->assertStatus(400)->assertJson(['error' => 'invalid_grant']);
+
+    expect($adminB->fresh()->tokens()->where('name', 'mcp')->count())->toBe(0);
+});
+
+it('rejects a previously issued authorization code after ownership transfer', function () {
+    Notification::fake();
+
+    $owner = User::factory()->withMfa()->create([
+        'role' => StaffRole::Admin,
+        'password' => Hash::make('correct-horse'),
+    ]);
+    $nina = staffMember(StaffRole::Contributor);
+    [$verifier, $challenge] = pkcePair();
+
+    $approve = $this->actingAs($owner, 'staff')->post('/oauth/authorize', [
+        'client_id' => 'studio-mcp',
+        'redirect_uri' => REDIRECT_URI,
+        'code_challenge' => $challenge,
+        'scope' => Capability::ManageSettings->value,
+        'decision' => 'approve',
+    ]);
+
+    parse_str((string) parse_url((string) $approve->headers->get('Location'), PHP_URL_QUERY), $params);
+
+    $this->actingAs($owner, 'staff')
+        ->post("/team/{$nina->public_id}/inhaber", ['current_password' => 'correct-horse'])
+        ->assertRedirect();
+
+    $this->postJson('/oauth/token', [
+        'grant_type' => 'authorization_code',
+        'client_id' => 'studio-mcp',
+        'code' => $params['code'],
+        'redirect_uri' => REDIRECT_URI,
+        'code_verifier' => $verifier,
+    ])->assertStatus(400)->assertJson(['error' => 'invalid_grant']);
+
+    expect($owner->fresh()->tokens()->where('name', 'mcp')->count())->toBe(0);
 });

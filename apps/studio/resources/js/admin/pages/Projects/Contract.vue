@@ -19,6 +19,7 @@ import { serialize } from '@/admin/documents/blocks/serialize'
 import type { EditorDocument, PaletteEntry } from '@/admin/documents/blocks/types'
 import DocumentLayout from '@/admin/components/document/DocumentLayout.vue'
 import DocumentTimeline from '@/admin/components/document/DocumentTimeline.vue'
+import DocumentViews from '@/admin/components/DocumentViews.vue'
 import { contractStand } from '@/admin/lib/documentState'
 
 const props = defineProps<{
@@ -26,6 +27,7 @@ const props = defineProps<{
   templates: { value: string; label: string }[]
   contract: App.Contracts.Data.ContractData | null
   versions: App.Contracts.Data.ContractData[]
+  views?: App.Documents.Data.DocumentViewData[]
   timeline: App.Documents.Data.TimelineEntryData[]
   contacts: { value: string; label: string }[]
   palette: PaletteEntry[]
@@ -249,7 +251,11 @@ const versionLinks = computed(() => new Map(props.versions.map((version) => [ver
         <template #history>
           <DocumentTimeline :entries="timeline">
             <template #default="{ entry }">
-              <a v-if="entry.id && versionLinks.get(entry.id)" class="text-small text-ink-2 underline" :href="versionLinks.get(entry.id)!" download>
+              <details v-if="entry.id === 'views' && views?.length" class="mt-2">
+                <summary class="cursor-pointer text-small text-ink-2">{{ $t('documentViews.title') }}</summary>
+                <DocumentViews :views="views" />
+              </details>
+              <a v-else-if="entry.id && versionLinks.get(entry.id)" class="text-small text-ink-2 underline" :href="versionLinks.get(entry.id)!" download>
                 {{ $t('project.contractDownload') }}
               </a>
             </template>

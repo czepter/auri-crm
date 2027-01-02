@@ -4,6 +4,7 @@ namespace App\Staff\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Staff\Support\LoginThrottle;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -53,6 +54,20 @@ class MfaChallengeController extends Controller
 
         $user = User::findOrFail($pendingId);
 
+        if (! hash_equals($user->credentialStamp(), (string) $request->session()->get('mfa.stamp'))) {
+            $request->session()->forget(['mfa.pending_user_id', 'mfa.remember', 'mfa.stamp']);
+
+            return redirect('/login');
+        }
+
+        $wait = LoginThrottle::attempt($request, 'second-factor', $user->email, $user, LoginThrottle::SECOND_FACTOR);
+
+        if ($wait !== null) {
+            AuditLogger::record('staff.mfa.throttled', $user, ['scope' => 'account']);
+
+            throw ValidationException::withMessages(['code' => __('auth.throttle_account', ['seconds' => $wait])]);
+        }
+
         if (! $this->accepts($user, $data['code'])) {
             RateLimiter::hit($key, self::DECAY_SECONDS);
             AuditLogger::record('staff.mfa.failed', $user);
@@ -61,7 +76,8 @@ class MfaChallengeController extends Controller
         }
 
         RateLimiter::clear($key);
-        $request->session()->forget('mfa.pending_user_id');
+        LoginThrottle::clear($request, 'second-factor', $user->email, $user);
+        $request->session()->forget(['mfa.pending_user_id', 'mfa.stamp']);
         $remember = (bool) $request->session()->pull('mfa.remember', false);
 
         Auth::guard('staff')->login($user, $remember);

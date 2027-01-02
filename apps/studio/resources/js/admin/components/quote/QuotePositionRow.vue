@@ -4,8 +4,6 @@ import { useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Ellipsis } from 'lucide-vue-next'
 import type { PricingMode, QuoteRow } from './quotePayload'
-import { quoteRowToLine } from './quotePayload'
-import { lineAmount } from '@/lib/quoteTotals'
 import { eurosToCents, formatEuros, isInvalidEuro } from '@/lib/money'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -18,18 +16,28 @@ import { Label } from '@/ui/label'
 import QuoteCard from './QuoteCard.vue'
 import DiscountInput from './DiscountInput.vue'
 import VatRateSelect from '@/admin/components/quote/VatRateSelect.vue'
+import TaxCategorySelect from '@/admin/components/quote/TaxCategorySelect.vue'
 import DragHandle from './DragHandle.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   mode: PricingMode
   quoteId: string
   canManageCatalog: boolean
   row: QuoteRow
+  amount: number
   vatMode: string
+  pricesIncludeVat?: boolean
   invoice?: boolean
+  importRates?: boolean
   unitPriceError?: string
   discountError?: string
-}>()
+}>(), {
+  invoice: false,
+  importRates: false,
+  pricesIncludeVat: undefined,
+  unitPriceError: undefined,
+  discountError: undefined,
+})
 
 const { t } = useI18n()
 const priceError = computed(() => (isInvalidEuro(props.row.unitPrice) ? t('common.invalid.amount') : props.unitPriceError))
@@ -52,6 +60,7 @@ function setPortalStatus(value: string) {
 }
 
 const optionalId = useId()
+const fieldId = useId()
 const optional = computed(() => props.row.selectable && !props.row.selected)
 
 function setOptional(value: boolean | 'indeterminate') {
@@ -59,8 +68,6 @@ function setOptional(value: boolean | 'indeterminate') {
   props.row.selected = false
   emit('change')
 }
-
-const amount = computed(() => lineAmount(quoteRowToLine(props.row)))
 
 const packageOpen = ref(false)
 const packageForm = useForm({ name: '' })
@@ -83,7 +90,7 @@ function saveAsPackage() {
         description: props.row.description || null,
         quantity: props.row.quantity,
         unit_price: unitPrice,
-        vat_rate: props.row.vatRate,
+        tax_category: props.row.taxCategory,
         selectable: props.row.selectable,
         selected: props.row.selected,
         outcome: props.row.outcome || null,
@@ -121,25 +128,25 @@ function saveAsPackage() {
 
     <div class="flex flex-col gap-4">
       <div class="flex min-w-0 flex-col gap-2">
-        <Label>{{ $t('quotes.itemTitle') }}</Label>
-        <Input v-model="row.title" type="text" @blur="emit('change')" />
+        <Label :for="`title-${fieldId}`">{{ $t('quotes.itemTitle') }}</Label>
+        <Input :id="`title-${fieldId}`" v-model="row.title" type="text" @blur="emit('change')" />
       </div>
 
       <div class="flex min-w-0 flex-col gap-2">
-        <Label>{{ $t('quotes.itemDescription') }}</Label>
-        <Input v-model="row.description" type="text" @blur="emit('change')" />
+        <Label :for="`description-${fieldId}`">{{ $t('quotes.itemDescription') }}</Label>
+        <Input :id="`description-${fieldId}`" v-model="row.description" type="text" @blur="emit('change')" />
       </div>
 
       <div class="grid grid-cols-3 gap-4">
         <div class="flex min-w-0 flex-col gap-2">
-          <Label>{{ $t('quotes.itemQuantity') }}</Label>
+          <Label :for="`quantity-${fieldId}`">{{ $t('quotes.itemQuantity') }}</Label>
           <!-- #480: a rate picked into an invoice bills its own gross; quantity, price and discount are not the author's to change. -->
-          <Input v-model.number="row.quantity" class="tabular-nums" type="number" min="1" :disabled="!!row.installmentId" @blur="emit('change')" />
+          <Input :id="`quantity-${fieldId}`" v-model.number="row.quantity" class="tabular-nums" type="number" min="1" :disabled="!!row.installmentId" @blur="emit('change')" />
         </div>
         <div class="flex min-w-0 flex-col gap-2">
-          <Label>{{ $t('quotes.itemPrice') }}</Label>
+          <Label :for="`price-${fieldId}`">{{ $t(pricesIncludeVat === undefined ? 'quotes.itemPrice' : pricesIncludeVat ? 'quotes.itemPriceGross' : 'quotes.itemPriceNet') }}</Label>
           <InputGroup>
-            <InputGroupInput
+            <InputGroupInput :id="`price-${fieldId}`"
               v-model="row.unitPrice"
               class="tabular-nums"
               type="text"
@@ -160,10 +167,18 @@ function saveAsPackage() {
       </div>
 
       <div v-if="vatMode === 'standard'" class="flex min-w-0 max-w-[200px] flex-col gap-2">
-        <Label>{{ $t('quotes.itemVatRate') }}</Label>
+        <Label :for="`tax-${fieldId}`">{{ $t('quotes.itemTaxCategory') }}</Label>
         <VatRateSelect
-          v-model="row.vatRate"
-          :placeholder="$t(invoice ? 'invoiceImport.rowRate' : 'quotes.itemVatRateDefault')"
+          :id="`tax-${fieldId}`"
+          v-if="importRates"
+          :model-value="row.vatRate ?? null"
+          :placeholder="$t('invoiceImport.rowRate')"
+          @update:model-value="(value) => { row.vatRate = value; emit('change') }"
+        />
+        <TaxCategorySelect
+          v-else
+          :id="`tax-${fieldId}`"
+          v-model="row.taxCategory"
           @update:model-value="emit('change')"
         />
       </div>

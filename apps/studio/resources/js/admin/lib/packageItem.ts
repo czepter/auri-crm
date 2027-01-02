@@ -1,3 +1,4 @@
+import type { TaxCategory } from '@/lib/taxCategory'
 import { matched } from '@/admin/lib/insert'
 import { centsToEuros, formatEurosRounded, validCents } from '@/lib/money'
 
@@ -10,7 +11,7 @@ export type PackageItemRow = {
   quantity: number
   unitPrice: string
   /** #412: Basispunkte, null = der Satz des Angebots. */
-  vatRate: number | null
+  taxCategory: TaxCategory
   selectable: boolean
   selected: boolean
   hasImage: boolean
@@ -46,7 +47,7 @@ export function catalogItemRow(item: App.Catalog.Data.CatalogItemData): PackageI
     description: item.description ?? '',
     quantity: 1,
     unitPrice: centsToEuros(item.unitPrice),
-    vatRate: null,
+    taxCategory: item.taxCategory as TaxCategory,
     selectable: false,
     selected: false,
     hasImage: false,
@@ -54,7 +55,7 @@ export function catalogItemRow(item: App.Catalog.Data.CatalogItemData): PackageI
 }
 
 export function newPackageItemRow(title: string): PackageItemRow {
-  return { title, description: '', quantity: 1, unitPrice: '', vatRate: null, selectable: false, selected: false, hasImage: false }
+  return { title, description: '', quantity: 1, unitPrice: '', taxCategory: 'standard', selectable: false, selected: false, hasImage: false }
 }
 
 export function lineTotal(row: PackageItemRow): number {

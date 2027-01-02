@@ -2,9 +2,9 @@ import type { Meta, StoryObj } from '@storybook/vue3-vite'
 import Index from './Index.vue'
 
 const galleries: App.Gallery.Data.GalleryRowData[] = [
-  { id: 'g-rahn', title: 'Rahn — Auswahl', projectName: 'Hochzeit Rahn', projectType: 'wedding', projectTypeLabel: 'Hochzeit', assetCount: 412, version: 3, expiresAt: '2026-11-30', cover: null, status: 'published', downloadRule: 'open' },
-  { id: 'g-rahn-trauung', title: 'Rahn — Trauung', projectName: 'Hochzeit Rahn', projectType: 'wedding', projectTypeLabel: 'Hochzeit', assetCount: 96, version: 1, expiresAt: '2026-11-30', cover: null, status: 'prerelease', downloadRule: 'open' },
-  { id: 'g-brandt', title: 'Brandt — Vorauswahl', projectName: 'Familie Brandt — Hochzeit', projectType: 'portrait', projectTypeLabel: 'Portrait', assetCount: 38, version: null, expiresAt: null, cover: null, status: 'draft', downloadRule: 'off' },
+  { id: 'g-rahn', title: 'Rahn — Auswahl', projectName: 'Hochzeit Rahn', projectType: 'wedding', projectTypeLabel: 'Hochzeit', assetCount: 412, version: 3, expiresAt: '2026-11-30', cover: null, status: 'published', downloadRule: 'open', eventDate: '2026-09-19', actionGroup: 'client', albumListStatus: null, albumSelectedCount: null, albumLimit: null, downloadBlockedByPayment: false, downloadInvoiceOpenAmount: null, viewCount: 12, downloadCount: 4, neverViewed: false, neverDownloaded: false, expiringWithinDays: null },
+  { id: 'g-rahn-trauung', title: 'Rahn — Trauung', projectName: 'Hochzeit Rahn', projectType: 'wedding', projectTypeLabel: 'Hochzeit', assetCount: 96, version: 1, expiresAt: '2026-11-30', cover: null, status: 'prerelease', downloadRule: 'open', eventDate: '2026-09-19', actionGroup: 'studio', albumListStatus: null, albumSelectedCount: null, albumLimit: null, downloadBlockedByPayment: false, downloadInvoiceOpenAmount: null, viewCount: 0, downloadCount: 0, neverViewed: true, neverDownloaded: true, expiringWithinDays: null },
+  { id: 'g-brandt', title: 'Brandt — Vorauswahl', projectName: 'Familie Brandt — Hochzeit', projectType: 'portrait', projectTypeLabel: 'Portrait', assetCount: 38, version: null, expiresAt: null, cover: null, status: 'draft', downloadRule: 'off', eventDate: '2026-12-14', actionGroup: 'studio', albumListStatus: null, albumSelectedCount: null, albumLimit: null, downloadBlockedByPayment: false, downloadInvoiceOpenAmount: null, viewCount: 0, downloadCount: 0, neverViewed: true, neverDownloaded: true, expiringWithinDays: null },
 ]
 
 const settings: App.Settings.Data.GallerySettingsData = {
@@ -17,6 +17,11 @@ const settings: App.Settings.Data.GallerySettingsData = {
   homeMode: 'none',
   homeRedirectUrl: null,
   homeNoindex: true,
+  watermarkText: '© Nordlicht Fotografie',
+  watermarkPosition: 'tiled',
+  hasWatermarkLogo: false,
+  hasCustomWatermarkLogo: false,
+  watermarkLogoUrl: null,
 }
 
 const presets: App.Gallery.Data.GalleryPresetData[] = [
@@ -36,6 +41,7 @@ const presets: App.Gallery.Data.GalleryPresetData[] = [
       { name: 'Fotobox', access: 'guests' },
     ],
     viewMode: 'text',
+    watermarkText: null,
     downloadRule: 'after_payment',
     downloadSizes: ['original', 'web'],
     permissions: {
@@ -58,6 +64,7 @@ const presets: App.Gallery.Data.GalleryPresetData[] = [
     isDefault: false,
     sets: null,
     viewMode: null,
+    watermarkText: null,
     downloadRule: null,
     downloadSizes: null,
     permissions: null,
@@ -79,9 +86,6 @@ type Story = StoryObj<typeof meta>
 
 /** Der Normalfall: drei Galerien, eine davon noch unveröffentlicht. */
 export const MitGalerien: Story = {}
-
-/** Die Einstellungen offen auf den Vorlagen: Aufbau, Gestaltung, Freigabe, Ablauf, Versand. */
-export const Vorlagen: Story = { parameters: { url: '/galerien?einstellungen=vorlagen' } }
 
 /** Vor der ersten Galerie steht nur die Kopfzeile mit ihren Schaltflächen. */
 export const Leer: Story = { args: { galleries: [] } }

@@ -13,6 +13,8 @@ export type ImportState = {
   gross: string
   rate: number
   vat: string
+  /** Typed by hand: only then is the VAT sent, otherwise the server computes it. */
+  vatEdited: boolean
   items: { title: string; description: string | null; quantity: number; unit_price: number | null; discount_type: string | null; discount_value: number | null; vat_rate: number | null }[]
   discount: { type: string | null; value: number | null }
   total: string
@@ -21,20 +23,12 @@ export type ImportState = {
   payments: { paidOn: string; amount: string }[]
 }
 
-/** Mirrors InvoiceFigures::fromGross(): half-up on the net, the VAT is the rest. */
-export function vatOf(gross: number, rate: number): number {
-  if (rate <= 0) return 0
-
-  return gross - Math.floor((gross * 10_000 + Math.floor((10_000 + rate) / 2)) / (10_000 + rate))
-}
-
 export function importPayload(state: ImportState) {
   const gross = eurosToCents(state.gross)
   const vat = eurosToCents(state.vat)
-  const edited = state.mode === 'total'
+  const edited = state.mode === 'total' && state.vatEdited
     && gross !== null && !Number.isNaN(gross)
     && vat !== null && !Number.isNaN(vat)
-    && vat !== vatOf(gross, state.rate)
 
   return {
     number: state.number,

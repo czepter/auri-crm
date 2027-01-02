@@ -48,8 +48,8 @@ describe('Projektübersicht', () => {
         const header = meta.args!.header!
         const rate = { id: 'i1', label: 'Anzahlung', amount: 100, dueOn: '2026-10-01', payableOn: '2026-10-01', status: 'scheduled', invoiceId: null, invoiceNumber: null }
 
-        for (const [openTotal, share] of [[100, '0 %'], [0, '100 %']] as const) {
-            const plan = { total: 100, openTotal, settledOn: null, installments: [rate], offers: [], hints: [] }
+        for (const [openTotal, paidTotal, paidShare, share] of [[100, 0, 0, '0 %'], [0, 100, 100, '100 %']] as const) {
+            const plan = { total: 100, openTotal, paidTotal, paidShare, settledOn: null, installments: [rate], offers: [], hints: [] }
             const html = await render(meta.args, { header: { ...header, paymentPlan: plan } })
 
             expect(html).toContain(`aria-label="${share}"`)

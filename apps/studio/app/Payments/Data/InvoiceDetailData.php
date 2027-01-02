@@ -8,8 +8,10 @@ use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\InvoiceMergeData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use Carbon\CarbonImmutable;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -18,7 +20,7 @@ use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 class InvoiceDetailData extends Data
 {
     /**
-     * @param  list<array{title: string, description: ?string, quantity: int, unitPrice: int, total: int, gross: int}>  $items
+     * @param  list<array{position: int, title: string, description: ?string, quantity: int, unitPrice: int, total: int, gross: int}>  $items
      * @param  list<TimelineEntryData>  $timeline  next steps first, then newest first
      * @param  list<array{id: string, label: string, paidOn: string}>  $editableTicks
      */
@@ -34,6 +36,7 @@ class InvoiceDetailData extends Data
         public string $vatRate,
         /** @var list<array{rate: int, net: int, vat: int}> */
         public array $taxLines,
+        public int $offsetAmount,
         public array $timeline,
         public ?string $undoablePaymentId,
         public ?string $undatedTickId,
@@ -41,12 +44,19 @@ class InvoiceDetailData extends Data
         // Portal-Route existiert im Admin-Prozess nicht.
         public ?string $portalUrl,
         public array $editableTicks = [],
+        /** @var list<array{id: string, label: string, paidAmount: int, paidOn: ?string}> */
+        public array $undoablePayments = [],
+        public bool $stripeRefundReviewNeeded = false,
+        public bool $hasStripePayment = false,
     ) {}
 
-    /** @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself */
-    public static function fromModel(Invoice $invoice, array $reminders = []): self
+    /**
+     * @param  list<TimelineEntryData>  $reminders  what Automation knows about this invoice, which Payments may not read itself
+     * @param  array<int, CarbonImmutable>  $legacySent
+     */
+    public static function fromModel(Invoice $invoice, array $reminders = [], array $legacySent = []): self
     {
-        $invoice->loadMissing(['items.installment', 'installments.plan', 'installments.stripeCheckoutSettlements', 'creditNotes', 'contact', 'case', 'views']);
+        $invoice->loadMissing(['items.installment', 'installments.plan', 'installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views']);
 
         $figures = InvoiceFigures::forInvoice($invoice);
         $unclear = $invoice->installments->first()?->hasUnclearQuote() === true;
@@ -69,34 +79,49 @@ class InvoiceDetailData extends Data
                 ->values()
                 ->all();
 
+        $undoableRates = $invoice->installments
+            ->filter(fn (PaymentInstallment $row) => UndoInstallmentPayment::allowed($row))
+            ->sortBy(fn (PaymentInstallment $row) => [$row->sort_order, $row->due_on?->format('Y-m-d') ?? '', $row->id])
+            ->values();
+
+        $itemGrosses = self::itemGrosses($invoice, $figures);
+
         return new self(
-            row: InvoiceRowData::fromModel($invoice),
-            recipient: $invoice->contact?->name,
+            row: InvoiceRowData::fromModel($invoice, $legacySent),
+            recipient: InvoiceMergeData::storedRecipient($invoice)['name'] ?? $invoice->contact?->name,
             quoteId: $quote?->public_id,
             quoteNumber: $quote?->number,
-            items: $invoice->items->map(fn (InvoiceItem $item) => [
+            items: $invoice->items->values()->map(fn (InvoiceItem $item, int $index) => [
+                'position' => $index + 1,
                 'title' => $item->title,
                 'description' => $item->description,
                 'quantity' => (int) $item->quantity,
                 'unitPrice' => (int) $item->unit_price,
                 'total' => $item->asQuoteItem()->discountedLineTotal(),
                 // What the line costs the client, for a Gutschrift that takes lines back.
-                'gross' => $item->installment !== null
-                    ? (int) $item->installment->amount
-                    : InvoiceFigures::forPositions(collect([$item]), null, null, $invoice->isImported(), $invoice)->gross,
+                'gross' => $itemGrosses[$index] ?? 0,
             ])->all(),
             net: $figures->net,
             vat: $figures->vat,
             gross: $figures->gross,
             vatRate: $figures->rateLabel(),
             taxLines: $figures->rates,
+            offsetAmount: $figures->offset,
             timeline: self::timeline($invoice, $reminders),
-            undoablePaymentId: self::undoable($invoice),
+            undoablePaymentId: $undoableRates->count() === 1 ? $undoableRates->first()->public_id : null,
             undatedTickId: $invoice->installments->first->isUndatedTick()?->public_id,
             portalUrl: ! $invoice->isImported() && $invoice->case?->portal_visible
                 ? config('portal.url')."/projekte/{$invoice->case->public_id}/zahlungen/{$invoice->public_id}"
                 : null,
             editableTicks: $editableTicks,
+            undoablePayments: $undoableRates->map(fn (PaymentInstallment $row) => [
+                'id' => $row->public_id,
+                'label' => PaymentPlanData::labelForInstallment($row),
+                'paidAmount' => (int) $row->paid_amount,
+                'paidOn' => $row->paid_on?->format('Y-m-d'),
+            ])->all(),
+            stripeRefundReviewNeeded: $invoice->creditNotes->contains('refund_allocation_unclear', true),
+            hasStripePayment: $invoice->installments->contains(fn (PaymentInstallment $row) => $row->isStripeCheckoutSettled()),
         );
     }
 
@@ -144,12 +169,19 @@ class InvoiceDetailData extends Data
         return TimelineEntryData::newestFirst([...$entries, ...$reminders]);
     }
 
-    /** The rate "Rückgängig" applies to: the latest payment that may still be taken back. */
-    private static function undoable(Invoice $invoice): ?string
+    /**
+     * Exact gross per item reconciling invoice discounts and per-line rounding
+     * to the invoice total, so credit note selection never exceeds or drifts
+     * from what the invoice actually billed.
+     *
+     * @return list<int>
+     */
+    public static function itemGrosses(Invoice $invoice, ?InvoiceFigures $figures = null): array
     {
-        return $invoice->installments
-            ->filter(fn (PaymentInstallment $row) => UndoInstallmentPayment::allowed($row))
-            ->sortByDesc('paid_on')
-            ->first()?->public_id;
+        $breakdown = InvoiceFigures::itemBreakdown($invoice, $figures);
+
+        return $invoice->items->values()
+            ->map(fn (InvoiceItem $item) => (int) ($breakdown[$item->id]['gross'] ?? 0))
+            ->all();
     }
 }

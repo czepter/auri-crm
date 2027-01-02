@@ -2,18 +2,23 @@
 
 namespace App\Gallery\Http\Controllers;
 
+use App\Gallery\Actions\ConsumeGalleryEmailVerification;
 use App\Gallery\Actions\NotifyStudioOfEngagement;
+use App\Gallery\Actions\RequestGalleryEmailVerification;
 use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Notifications\AssetCommented;
 use App\Gallery\Notifications\AssetFavorited;
+use App\Gallery\Support\GalleryAccessSession;
 use App\Gallery\Support\GalleryVisitor;
 use App\Http\Controllers\Controller;
 use App\Models\StudioSettings;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * G-09's heart and G-12's comment rail, on the surface that serves the
@@ -38,11 +43,14 @@ class GalleryEngagementController extends Controller
     public function __construct(
         private readonly NotifyStudioOfEngagement $notifyStudio,
         private readonly GalleryVisitor $visitor,
+        private readonly GalleryAccessSession $claims,
     ) {}
 
     /** This visitor's own hearts on the published version, plus every comment on it. */
     public function index(Request $request, Gallery $gallery): JsonResponse
     {
+        abort_if($gallery->view_mode === 'locked', 403);
+
         $version = $gallery->currentVersion;
 
         abort_if($version === null, 404);
@@ -69,6 +77,8 @@ class GalleryEngagementController extends Controller
 
     public function toggleFavorite(Request $request, Gallery $gallery): JsonResponse
     {
+        abort_if($gallery->view_mode === 'locked', 403);
+        $this->abortUnlessEmailConfirmed($gallery);
         $version = $this->versionWithAsset($gallery, $key = $this->assetKey($request));
         $guestId = $this->visitor->guestId();
 
@@ -107,16 +117,23 @@ class GalleryEngagementController extends Controller
 
     public function storeComment(Request $request, Gallery $gallery): JsonResponse
     {
+        abort_if($gallery->view_mode === 'locked', 403);
+        $this->abortUnlessEmailConfirmed($gallery);
         $version = $this->versionWithAsset($gallery, $key = $this->assetKey($request));
+        $client = $this->visitor->client($gallery);
 
-        $body = $request->validate(['body' => ['required', 'string', 'max:2000']])['body'];
+        $validated = $request->validate([
+            'body' => ['required', 'string', 'max:2000'],
+            ...($client === null ? ['name' => ['required', 'string', 'max:120']] : []),
+        ]);
 
         $comment = AssetComment::create([
             'gallery_version_id' => $version->id,
             'asset_key' => $key,
             'guest_identifier' => $this->visitor->guestId(),
-            'contact_id' => $this->visitor->client($gallery)?->id,
-            'body' => $body,
+            'author_name' => $client === null ? trim($validated['name']) : null,
+            'contact_id' => $client?->id,
+            'body' => $validated['body'],
         ]);
 
         ($this->notifyStudio)(new AssetCommented($gallery, $comment));
@@ -127,18 +144,84 @@ class GalleryEngagementController extends Controller
         return response()->json(['comment' => $this->row($comment)], 201);
     }
 
+    public function requestEmail(
+        Request $request,
+        Gallery $gallery,
+        RequestGalleryEmailVerification $issue,
+    ): JsonResponse|RedirectResponse {
+        abort_if($gallery->view_mode === 'locked', 403);
+        abort_unless($gallery->allows('favorites', false) || $gallery->allows('comments', false), 403);
+
+        $validated = $request->validate(['email' => ['required', 'email', 'max:255']]);
+
+        if (! $gallery->requiresVerifiedEmail()) {
+            return $request->expectsJson()
+                ? response()->json(['sent' => true])
+                : back()->with('status', __('gallery.email_link_sent'));
+        }
+
+        $ipKey = 'gallery-email-ip:'.($request->ip() ?? 'unknown');
+        $galleryKey = 'gallery-email-gallery:'.$gallery->public_id;
+
+        if (! RateLimiter::tooManyAttempts($ipKey, 10) && ! RateLimiter::tooManyAttempts($galleryKey, 30)) {
+            RateLimiter::hit($ipKey, 300);
+            RateLimiter::hit($galleryKey, 300);
+            $issue($gallery, $validated['email'], "/galerien/{$gallery->public_id}/gast/email");
+        }
+
+        return $request->expectsJson()
+            ? response()->json(['sent' => true])
+            : back()->with('status', __('gallery.email_link_sent'));
+    }
+
+    public function verifyEmail(
+        Gallery $gallery,
+        string $token,
+        ConsumeGalleryEmailVerification $consume,
+    ): RedirectResponse {
+        abort_if($gallery->view_mode === 'locked', 403);
+        abort_unless($gallery->allows('favorites', false) || $gallery->allows('comments', false), 403);
+
+        $email = $consume($gallery, $token, deriveName: false);
+
+        if ($email === null) {
+            return redirect("/galerien/{$gallery->public_id}")->with('status', __('gallery.email_link_dead'));
+        }
+
+        $this->claims->grant($gallery, GalleryAccessSession::EMAIL, $gallery->email_verification_version, ['email' => $email]);
+
+        return redirect("/galerien/{$gallery->public_id}");
+    }
+
+    private function abortUnlessEmailConfirmed(Gallery $gallery): void
+    {
+        if (! $gallery->requiresVerifiedEmail() || $this->visitor->client($gallery) !== null) {
+            return;
+        }
+
+        abort_unless(
+            $this->claims->has($gallery, GalleryAccessSession::EMAIL, $gallery->email_verification_version),
+            403,
+        );
+    }
+
     /** @return array<string, mixed> */
     private function row(AssetComment $comment): array
     {
         return [
             'key' => $comment->asset_key,
             'body' => $comment->body,
-            // G-01 (#229): a client writes under their own name, a guest as
-            // "Gast". One screen, one rule, no second row shape.
+            // G-01 (#229): a client writes under their own name, a guest under
+            // the name they gave (or "Gast" for historical rows).
             'author' => $comment->user_id !== null
                 ? StudioSettings::current()->display_name
-                : ($comment->contact?->name ?? __('gallery.guest')),
-            'own' => $comment->contact_id !== null && $comment->contact_id === auth('portal')->id(),
+                : ($comment->contact?->name ?? $comment->author_name ?? __('gallery.guest')),
+            'own' => $comment->user_id === null && (
+                $comment->contact_id !== null
+                    ? $comment->contact_id === auth('portal')->id()
+                    : $comment->guest_identifier === $this->visitor->guestId()
+            ),
+            'studio' => $comment->user_id !== null,
             'createdAt' => $comment->created_at->toIso8601String(),
         ];
     }

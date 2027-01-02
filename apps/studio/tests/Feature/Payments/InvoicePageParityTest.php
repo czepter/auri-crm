@@ -186,7 +186,7 @@ it('matches PDF rendered lines and amounts for a § 19 small_business final invo
         ->not->toContain('davon USt')
         ->not->toContain('· netto')
         ->not->toContain('<td>Netto</td>')
-        ->not->toContain('Umsatzsteuer 19 %');
+        ->not->toContain("Umsatzsteuer 19\u{00A0}%");
 });
 
 it('computes depositsVat and flags safely from legacy snapshots missing smallBusiness and vatAmount', function () {

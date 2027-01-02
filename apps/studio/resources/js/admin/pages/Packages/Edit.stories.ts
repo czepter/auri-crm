@@ -8,9 +8,9 @@ const meta = {
   args: {
     vatRate: 1900,
     catalogItems: [
-      { id: 'ci-1', title: 'Editierte Datei extra', description: null, unitPrice: 2500 },
-      { id: 'ci-2', title: 'Drohnenaufnahmen', description: null, unitPrice: 9000 },
-      { id: 'ci-3', title: 'Express-Bearbeitung (48h)', description: null, unitPrice: 6000 },
+      { id: 'ci-1', title: 'Editierte Datei extra', description: null, unitPrice: 2500, taxCategory: 'standard', netPrice: null, endPrice: null },
+      { id: 'ci-2', title: 'Drohnenaufnahmen', description: null, unitPrice: 9000, taxCategory: 'standard', netPrice: null, endPrice: null },
+      { id: 'ci-3', title: 'Express-Bearbeitung (48h)', description: null, unitPrice: 6000, taxCategory: 'standard', netPrice: null, endPrice: null },
     ],
     requests: [
       { id: 'ld-1', project: 'pr-1', contact: 'Viola Neumann & Chris Hagen', requestedOn: '2027-03-02', date: '2027-08-21', booked: false },
@@ -29,9 +29,9 @@ const meta = {
       isActive: true,
       itemCount: 3,
       items: [
-        { id: 'i1', title: 'Begleitung, 10 Stunden', description: null, quantity: 1, unitPrice: 298000, vatRate: null, selectable: false, selected: true, outcome: null, hasImage: false },
-        { id: 'i2', title: 'Zweitfotograf', description: 'Ab dem Empfang', quantity: 1, unitPrice: 60000, vatRate: null, selectable: true, selected: true, outcome: null, hasImage: false },
-        { id: 'i3', title: 'Album, 30 x 30, 40 Seiten', description: null, quantity: 1, unitPrice: 68000, vatRate: null, selectable: true, selected: true, outcome: 'Gedrucktes Album', hasImage: true },
+        { id: 'i1', title: 'Begleitung, 10 Stunden', description: null, quantity: 1, unitPrice: 298000, vatRate: null, taxCategory: 'standard', netPrice: null, endPrice: null, selectable: false, selected: true, outcome: null, hasImage: false },
+        { id: 'i2', title: 'Zweitfotograf', description: 'Ab dem Empfang', quantity: 1, unitPrice: 60000, vatRate: null, taxCategory: 'standard', netPrice: null, endPrice: null, selectable: true, selected: true, outcome: null, hasImage: false },
+        { id: 'i3', title: 'Album, 30 x 30, 40 Seiten', description: null, quantity: 1, unitPrice: 68000, vatRate: null, taxCategory: 'standard', netPrice: null, endPrice: null, selectable: true, selected: true, outcome: 'Gedrucktes Album', hasImage: true },
       ],
       portalOffered: true,
       portalPriceMode: 'from',
@@ -41,7 +41,7 @@ const meta = {
       price: 426000,
       requestedCount: 7,
       bookedCount: 4,
-      showcaseCount: 0, galleryPresetId: null, albumLimit: null,
+      showcaseCount: 0, galleryPresetId: null, albumLimit: null, albumExtraPriceCents: null,
     },
   },
 } satisfies Meta<typeof Edit>
@@ -58,7 +58,7 @@ export const OhnePositionen: Story = {
     package: {
       id: 'pk3', name: 'Trauung und Feier', description: null, isActive: false, itemCount: 0, items: [],
       portalOffered: false, portalPriceMode: 'exact', portalRequiresDate: true,
-      projectTypeKey: null, portalHasImage: false, price: 0, requestedCount: 0, bookedCount: 0, showcaseCount: 0, galleryPresetId: null, albumLimit: null,
+      projectTypeKey: null, portalHasImage: false, price: 0, requestedCount: 0, bookedCount: 0, showcaseCount: 0, galleryPresetId: null, albumLimit: null, albumExtraPriceCents: null,
     },
     requests: [],
   },

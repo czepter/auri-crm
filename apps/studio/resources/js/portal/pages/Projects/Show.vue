@@ -327,7 +327,7 @@ function documentNote(document: Document) {
             :key="note.id"
             class="flex items-baseline justify-between gap-4 border-b border-border py-3 pl-4 text-small text-muted-foreground tabular-nums"
           >
-            <span>{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}</span>
+            <span>{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}<template v-if="note.refundAmount !== undefined && note.refundAmount > 0 && note.refundAmount < note.amount"> · {{ $t('portal.creditNoteRefund', { amount: formatEuros(note.refundAmount) }) }}</template></span>
             <span>−{{ formatEuros(note.amount) }}</span>
           </p>
         </template>

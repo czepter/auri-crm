@@ -4,6 +4,7 @@ namespace App\Catalog\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Tax\Models\Concerns\HasTaxCategory;
 use Database\Factories\Catalog\PackageItemFactory;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -22,6 +23,7 @@ class PackageItem extends Model
     use BelongsToTenant;
     use HasFactory;
     use HasPublicId;
+    use HasTaxCategory;
 
     protected $fillable = ['title', 'description', 'quantity', 'unit_price', 'sort_order', 'selectable', 'selected', 'outcome', 'image_path', 'vat_rate'];
 

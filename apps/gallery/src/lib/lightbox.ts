@@ -32,6 +32,8 @@ export interface LightboxData {
   pass: string | null
   /** Der Gastpass. Ohne ihn antwortet die api auf Herz und Kommentar 403. */
   guestPass: string | null
+  guestName?: string | null
+  requiresVerifiedEmail: boolean
   ref: string
   downloadUrl: string
   downloadPin: boolean
@@ -40,6 +42,11 @@ export interface LightboxData {
 export const STAGE_WIDTH = 1600
 
 export const FAVORITE_FAILED = 'Favorit nicht gespeichert. Versuch es noch einmal.'
+export const FAVORITE_THROTTLED = 'Zu viele Anfragen. Versuch es später noch einmal.'
+export const COMMENT_FAILED = 'Kommentar nicht gesendet.'
+export const COMMENT_VALIDATION = 'Bitte Name und Kommentar eingeben.'
+export const COMMENT_SIGNIN = 'E-Mail-Bestätigung erforderlich.'
+export const COMMENT_THROTTLED = 'Zu viele Anfragen. Versuch es später noch einmal.'
 
 export type KeyIntent = 'close' | 'prev' | 'next' | 'favorite' | null
 
@@ -85,7 +92,7 @@ export interface LightboxHandle {
   onSignin(listener: () => void): void
 }
 
-export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, ref, downloadUrl, downloadPin }: LightboxData): LightboxHandle | null {
+export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId, pass, guestPass, guestName, requiresVerifiedEmail, ref, downloadUrl, downloadPin }: LightboxData): LightboxHandle | null {
   const interactive = versionPublicId !== null
   const root = document.getElementById('lightbox')
   if (!root || assets.length === 0) return null
@@ -95,9 +102,14 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   const favBtn = root.querySelector<HTMLButtonElement>('[data-lb-favorite]')
   const thumbs = Array.from(root.querySelectorAll<HTMLAnchorElement>('[data-lb-thumb]'))
   const commentsList = root.querySelector<HTMLElement>('[data-lb-comments]')
+  const commentNameInput = root.querySelector<HTMLInputElement>('[data-lb-comment-name]')
   const commentInput = root.querySelector<HTMLInputElement>('[data-lb-comment-input]')
   const commentStatus = root.querySelector<HTMLElement>('[data-lb-comment-status]')
   if (!img || !pos) return null
+
+  if (commentNameInput && commentNameInput.value.trim() === '') {
+    commentNameInput.value = guestName?.trim() || localStorage.getItem('gallery_guest_name') || ''
+  }
 
   let index = 0
   let favorited = new Set<string>()
@@ -171,9 +183,10 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
   // that was not stored.
   const flip = async (i: number): Promise<FavoriteResult> => {
     const key = assets[i].key
-    const result = await markFavorite(apiBase, versionPublicId as string, key, !favorited.has(key), pass, guestPass)
+    const result = await markFavorite(apiBase, versionPublicId as string, key, !favorited.has(key), pass, guestPass, requiresVerifiedEmail)
 
     if (result === 'signin') askToSignIn(key)
+    else if (result === 'throttled') note(FAVORITE_THROTTLED)
     else if (result === 'failed') note(FAVORITE_FAILED)
     else {
       if (result) favorited.add(key)
@@ -184,16 +197,13 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     return result
   }
 
-  // Mockup galerie-lightbox.html: a name and a time above every line. The
-  // api names a signed-in client and answers "Gast" for everyone else — on
-  // this viewer that is always everyone, since no account reaches it.
   const renderComments = (comments: GalleryComment[]): void => {
     if (!commentsList) return
 
     commentsList.replaceChildren(
       ...comments.map((comment) => {
         const row = document.createElement('div')
-        row.className = comment.own ? 'cmt' : 'cmt anon'
+        row.className = comment.studio ? 'cmt studio' : comment.own ? 'cmt' : 'cmt anon'
 
         const who = document.createElement('div')
         who.className = 'who'
@@ -201,7 +211,15 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
         author.textContent = comment.author
         const time = document.createElement('span')
         time.textContent = new Date(comment.createdAt).toLocaleString('de-DE')
-        who.append(author, time)
+        if (comment.studio) {
+          const badge = document.createElement('em')
+          badge.className = 'badge'
+          badge.setAttribute('data-studio-badge', '')
+          badge.textContent = 'Studio'
+          who.append(author, badge, time)
+        } else {
+          who.append(author, time)
+        }
 
         const text = document.createElement('p')
         text.textContent = comment.body
@@ -220,7 +238,7 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
     if (!commentsList) return
 
     const key = assets[index].key
-    void fetchComments(apiBase, versionPublicId as string, key, pass).then((comments) => {
+    void fetchComments(apiBase, versionPublicId as string, key, pass, guestPass, requiresVerifiedEmail).then((comments) => {
       if (assets[index].key === key) renderComments(comments)
     })
   }
@@ -331,35 +349,66 @@ export function initLightbox({ assets, apiBase, imageBase, gate, versionPublicId
       save(pinInput?.value.trim() ?? '')
     })
 
+    const setCommentStatus = (text: string, isError = false): void => {
+      if (!commentStatus) return
+      commentStatus.textContent = text
+      commentStatus.setAttribute('role', isError ? 'alert' : 'status')
+      commentStatus.classList.toggle('err', isError)
+    }
+
     commentInput?.form?.addEventListener('submit', (event) => {
       event.preventDefault()
       const body = commentInput.value.trim()
+      const name = commentNameInput?.value.trim() ?? guestName?.trim() ?? ''
       if (body === '') return
+      if (commentNameInput && name === '') {
+        setCommentStatus(COMMENT_VALIDATION, true)
+        commentNameInput.focus()
+        return
+      }
 
       commentInput.disabled = true
-      void postComment(apiBase, versionPublicId as string, assets[index].key, body, pass, guestPass)
-        .then((comment) => {
-          if (comment) {
+      if (commentNameInput) commentNameInput.disabled = true
+      setCommentStatus('')
+
+      void postComment(apiBase, versionPublicId as string, assets[index].key, body, pass, guestPass, {
+        name,
+        requiresVerifiedEmail,
+      })
+        .then((result) => {
+          if (result.ok) {
             commentInput.value = ''
-            if (commentStatus) commentStatus.textContent = 'Gesendet'
+            if (name !== '') localStorage.setItem('gallery_guest_name', name)
+            setCommentStatus('Gesendet')
             loadComments()
+          } else if (result.reason === 'signin') {
+            setCommentStatus(COMMENT_SIGNIN, true)
+            askToSignIn(assets[index].key)
+          } else if (result.reason === 'validation') {
+            setCommentStatus(COMMENT_VALIDATION, true)
+          } else if (result.reason === 'throttled') {
+            setCommentStatus(COMMENT_THROTTLED, true)
+          } else {
+            setCommentStatus(COMMENT_FAILED, true)
           }
         })
         .finally(() => {
           commentInput.disabled = false
+          if (commentNameInput) commentNameInput.disabled = false
         })
     })
 
     if (favBtn || tileHearts.size > 0) {
       const held = heldFavoriteOnLoad(localStorage, ref, guestPass !== null, signin !== null && !signin.hidden)
       const redeem = held !== null && assets.some((asset) => asset.key === held)
-        ? markFavorite(apiBase, versionPublicId as string, held, true, pass, guestPass)
+        ? markFavorite(apiBase, versionPublicId as string, held, true, pass, guestPass, requiresVerifiedEmail)
         : Promise.resolve(null)
 
       void redeem.then((result) => {
-        if (result === 'failed') note(FAVORITE_FAILED)
+        if (result === 'throttled') note(FAVORITE_THROTTLED)
+        else if (result === 'failed') note(FAVORITE_FAILED)
 
-        return fetchFavorites(apiBase, versionPublicId as string, pass, guestPass)
+        return fetchFavorites(apiBase, versionPublicId as string, pass, guestPass, requiresVerifiedEmail)
       }).then((keys) => {
         favorited = keys
         renderTileHearts()

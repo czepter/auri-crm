@@ -20,6 +20,8 @@ return [
     'quote.sent_numbered' => 'Angebot :number gesendet',
     'quote.followed_up' => 'Angebot nachgefasst',
     'quote.followed_up_numbered' => 'Angebot :number nachgefasst',
+    'quote.validity_extended' => 'Gültigkeit verlängert',
+    'quote.validity_extended_numbered' => 'Gültigkeit von :number verlängert',
     'quote.revised' => 'Angebot überarbeitet',
     'quote.revised_numbered' => 'Angebot :number überarbeitet',
     'quote.accepted' => 'Angebot angenommen',
@@ -62,6 +64,7 @@ return [
     'lead.lost_grouped' => ':count Anfragen verloren',
     'quote.sent_grouped' => ':count Angebote gesendet',
     'quote.followed_up_grouped' => ':count Angebote nachgefasst',
+    'quote.validity_extended_grouped' => ':count Gültigkeiten verlängert',
     'quote.revised_grouped' => ':count Angebote überarbeitet',
     'quote.accepted_grouped' => ':count Angebote angenommen',
     'quote.acceptance_revoked_grouped' => ':count Annahmen zurückgenommen',
@@ -92,4 +95,6 @@ return [
     'gallery.viewed' => 'Galerie geöffnet',
     'quote.viewed' => 'Angebot geöffnet',
     'invoice.viewed' => 'Rechnung geöffnet',
+    'contract.viewed' => 'Vertrag geöffnet',
+    'form_instance.viewed' => 'Fragebogen geöffnet',
 ];

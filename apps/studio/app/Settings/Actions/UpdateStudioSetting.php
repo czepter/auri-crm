@@ -12,6 +12,8 @@ class UpdateStudioSetting
     /** Text that goes out in mails: the audit row names the setting, never its wording. */
     public const WORDING = ['care_mail_notice'];
 
+    private const EMAIL_KEYS = ['email', 'mail_reply_to', 'mail_bcc', 'mail_from_address', 'portal_contact_email'];
+
     private const HTML_KEYS = ['document_letterhead_html', 'document_footer_html'];
 
     /**
@@ -43,10 +45,18 @@ class UpdateStudioSetting
 
         StudioSettings::forgetCurrent();
 
+        $redact = fn (mixed $v): mixed => is_string($v) && $v !== '' ? '[redacted]' : $v;
+
+        $auditContext = match (true) {
+            in_array($key, self::WORDING, true) => ['key' => $key, ...$context],
+            in_array($key, self::EMAIL_KEYS, true) => ['key' => $key, 'old' => $redact($old), 'new' => $redact($value), ...$context],
+            default => ['key' => $key, 'old' => $old, 'new' => $value, ...$context],
+        };
+
         AuditLogger::record(
             event: 'studio_settings.updated',
             actor: $actor,
-            context: in_array($key, self::WORDING, true) ? ['key' => $key, ...$context] : ['key' => $key, 'old' => $old, 'new' => $value, ...$context],
+            context: $auditContext,
             subject: $row->public_id,
         );
     }

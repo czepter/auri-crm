@@ -3,6 +3,7 @@ import { createInertiaApp, usePage } from '@inertiajs/vue3'
 import { createI18n } from 'vue-i18n'
 import de from '../locales/de.json'
 import { mercure } from '../lib/mercureLive'
+import { clearHistoryInAllTabs } from '../lib/clearHistoryInAllTabs'
 import '../../css/app.css'
 // The client's own gallery is served by this surface and is the one screen
 // on it with a stylesheet: a dark theme with its own component vocabulary,
@@ -31,6 +32,8 @@ const pages = import.meta.glob<{ default: DefineComponent }>('./pages/**/*.vue')
 
 // The browser's validation bubble stays off; Field words the reason itself.
 document.addEventListener('invalid', (event) => event.preventDefault(), true)
+
+clearHistoryInAllTabs()
 
 createInertiaApp({
   live: mercure(() => usePage().props.live as string | null),

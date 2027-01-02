@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import type { TaxCategory } from '@/lib/taxCategory'
+import { computed, nextTick, provide, reactive, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import QuoteEditor from '@/admin/components/quote/QuoteEditor.vue'
 import QuoteItemList from '@/admin/components/quote/QuoteItemList.vue'
@@ -7,6 +8,7 @@ import StoredSheetPane from '@/admin/components/document/StoredSheetPane.vue'
 import Card from '@/ui/page/Card.vue'
 import { PreviewOverlay } from '@/ui/preview-overlay'
 import { debounced, type SaveState } from '@/admin/lib/autosave'
+import { EDITOR_FLUSHES } from '@/admin/lib/editorFlush'
 import { buildQuotePayload, validateQuoteDraft, type QuoteContact, type QuoteDraft, type QuoteRow, type VatSettings } from '@/admin/components/quote/quotePayload'
 import { centsToEuros, eurosToCents, formatDiscount, formatEuros, formatPercent } from '@/lib/money'
 import { dayWithWeekday } from '@/admin/lib/dates'
@@ -75,12 +77,13 @@ function draftOf(quote: App.Quotes.Data.QuoteData): QuoteDraft {
       quantity: item.quantity,
       unitPrice: centsToEuros(item.unitPrice),
       discount: formatDiscount(item.discountType, item.discountValue),
-      vatRate: item.vatRate,
+      taxCategory: (item.taxCategory ?? 'standard') as TaxCategory,
       selectable: item.selectable,
       selected: item.selected,
       outcome: item.outcome ?? '',
       hasImage: item.hasImage,
     })),
+    pricesIncludeVat: quote.pricesIncludeVat,
     slider: {
       hourlyRate: centsToEuros(quote.hourlyRate),
       minHours: quote.minHours,
@@ -122,8 +125,11 @@ const errorBags = reactive<Record<string, Record<string, string>>>({})
 
 const state = ref<SaveState>('saved')
 const pending = new Set<string>()
+const inFlight = new Set<Promise<boolean>>()
+const editorFlushes = new Set<() => Promise<void>>()
+provide(EDITOR_FLUSHES, editorFlushes)
 
-function flush(quoteId: string) {
+function flush(quoteId: string): Promise<boolean> {
   pending.delete(quoteId)
   const draft = drafts[quoteId]
   const clientErrors = validateQuoteDraft(
@@ -136,11 +142,16 @@ function flush(quoteId: string) {
     saveErrors[quoteId] = Object.values(clientErrors)[0] ?? null
     errorBags[quoteId] = clientErrors
     state.value = 'error'
-    return
+    return Promise.resolve(false)
   }
 
   const payload = buildQuotePayload(draft, { canManageCatalog: props.canManageCatalog })
   const sent = [...draft.rows]
+
+  let saved = false
+  let done!: (ok: boolean) => void
+  const request = new Promise<boolean>((resolve) => (done = resolve))
+  inFlight.add(request)
 
   router.patch(`/angebote/${quoteId}`, payload, {
     // Die Zeile, in der getippt wird, überlebt die Antwort; zurück kommen nur
@@ -154,13 +165,20 @@ function flush(quoteId: string) {
       saveErrors[quoteId] = null
       errorBags[quoteId] = {}
       state.value = 'saved'
+      saved = true
     },
     onError: (errors) => {
       saveErrors[quoteId] = Object.values(errors)[0] ?? null
       errorBags[quoteId] = errors
       state.value = 'error'
     },
+    onFinish: () => {
+      inFlight.delete(request)
+      done(saved)
+    },
   })
+
+  return request
 }
 
 // Der Server behält die Reihenfolge, also gehört die i-te Zeile zur i-ten gesendeten.
@@ -182,9 +200,17 @@ function save(quoteId: string) {
   autosave(quoteId)
 }
 
-function saveNow() {
+/** True once everything typed so far is stored. */
+async function saveNow(): Promise<boolean> {
+  await Promise.all([...editorFlushes].map((flushEditor) => flushEditor()))
+  await nextTick()
   autosave.cancel()
-  pending.forEach(flush)
+
+  const results = await Promise.all(inFlight)
+  // One after the other: a second visit would cancel the first.
+  for (const quoteId of [...pending]) results.push(await flush(quoteId))
+
+  return results.every(Boolean)
 }
 
 const sections: Record<string, HTMLElement | null> = {}
@@ -207,7 +233,7 @@ function create() {
   router.post(`/auftraege/${props.projectId}/angebote`, {}, { preserveScroll: true })
 }
 
-const RATE_CHIP: Record<string, ChipTone> = { scheduled: 'neutral', invoiced: 'warn', partial: 'warn', paid: 'success', cancelled: 'neutral' }
+const RATE_CHIP: Record<string, ChipTone> = { scheduled: 'neutral', invoiced: 'warn', partial: 'warn', paid: 'success', credited: 'success', cancelled: 'neutral' }
 
 const canCreateManualPlan = computed(() =>
   !props.paymentPlan
@@ -267,7 +293,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
       <header v-if="showHeader" class="mb-4 flex flex-wrap items-center gap-2">
         <h2 class="m-0 text-body  font-semibold ">{{ quoteTitle(quote, t) }}</h2>
         <Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip>
-        <QuoteActions :project-id="projectId" :quote="quote" :can-manage-quotes="canManageQuotes" />
+        <QuoteActions :project-id="projectId" :quote="quote" :can-manage-quotes="canManageQuotes" :before-send="saveNow" />
       </header>
 
       <QuoteEditor
@@ -302,7 +328,7 @@ function totalOf(quote: App.Quotes.Data.QuoteData): string {
           {{ quote.sentChannel === 'mail' ? $t('quotes.sentByMail') : $t('quotes.sentBySelf') }}
         </span>
 
-        <QuoteActions :project-id="projectId" :quote="quote" :can-manage-quotes="canManageQuotes" />
+        <QuoteActions :project-id="projectId" :quote="quote" :can-manage-quotes="canManageQuotes" :before-send="saveNow" />
       </template>
 
         <p v-if="quote.intro" class="mb-4 text-small  whitespace-pre-line">{{ quote.intro }}</p>

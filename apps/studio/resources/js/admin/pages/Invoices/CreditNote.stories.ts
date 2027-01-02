@@ -48,13 +48,31 @@ const meta = {
         creditNotes: [],
         hasUndatedTick: false,
         hasPaidInstallment: false,
+        firstReminderSentAt: null,
+        secondReminderSentAt: null,
+        lastRemindedAt: null,
+        reminderPausedAt: null,
+        reminderEscalatedAt: null,
+        nextReminderOn: null,
+        escalateOn: null,
+        reminderInstallmentId: null,
+        hasPendingStripePayment: false,
+        mailRecipientName: 'Marie Fuhrmann',
+        mailRecipientEmail: 'marie.fuhrmann@example.de',
+        mailBlocker: null,
+        legacyReminded: false,
+        automationInstallmentId: null,
+        automationPausedAt: null,
+        secondReminderDraftPending: false,
+        refunded: 0,
+        refundable: 68_500,
       },
       recipient: 'Marie Fuhrmann',
       quoteId: 'q-3',
       quoteNumber: 'AN-2026-3',
       items: [
-        { title: 'Restzahlung', description: null, quantity: 1, unitPrice: 29_500, total: 29_500, gross: 29_500 },
-        { title: 'Album', description: 'Leinen, 30 x 30 cm', quantity: 1, unitPrice: 39_000, total: 39_000, gross: 39_000 },
+        { position: 1, title: 'Restzahlung', description: null, quantity: 1, unitPrice: 29_500, total: 29_500, gross: 29_500 },
+        { position: 2, title: 'Album', description: 'Leinen, 30 x 30 cm', quantity: 1, unitPrice: 39_000, total: 39_000, gross: 39_000 },
       ],
       net: 68_500,
       vat: 0,
@@ -65,10 +83,24 @@ const meta = {
       undoablePaymentId: null,
       undatedTickId: null,
       editableTicks: [],
+      undoablePayments: [],
       portalUrl: null,
+      stripeRefundReviewNeeded: false,
+      hasStripePayment: false,
+      offsetAmount: 0,
     },
     creditable: 68_500,
     draft: null,
+    draftState: {
+      creditFreeOnly: false,
+      refundAmount: 68_500,
+      creditFullRemainder: false,
+      positions: [1, 2],
+      amount: 68_500,
+      effectiveRefundAmount: 68_500,
+      over: false,
+      stripeRefundAmount: null,
+    },
     studioName: '50mm freunde',
   },
 } satisfies Meta<typeof CreditNote>
@@ -79,10 +111,34 @@ type Story = StoryObj<typeof meta>
 export const Leer: Story = {}
 
 /** Schon teilweise gutgeschrieben: mehr als der Rest lässt sich nicht stellen. */
-export const UeberRest: Story = { args: { creditable: 39_000 } }
+export const UeberRest: Story = {
+  args: {
+    creditable: 39_000,
+    draftState: {
+      creditFreeOnly: false,
+      refundAmount: 39_000,
+      creditFullRemainder: false,
+      positions: [1, 2],
+      amount: 68_500,
+      effectiveRefundAmount: 68_500,
+      over: true,
+      stripeRefundAmount: null,
+    },
+  },
+}
 
 export const MitEntwurf: Story = {
   args: {
     draft: { taken: [false, true], issued_on: '2026-11-10', reason: 'Album nicht geliefert', intro: '', outro: '', send: false },
+    draftState: {
+      creditFreeOnly: false,
+      refundAmount: 68_500,
+      creditFullRemainder: false,
+      positions: [2],
+      amount: 39_000,
+      effectiveRefundAmount: 39_000,
+      over: false,
+      stripeRefundAmount: null,
+    },
   },
 }

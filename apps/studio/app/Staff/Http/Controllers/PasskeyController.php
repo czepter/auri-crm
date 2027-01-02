@@ -30,7 +30,7 @@ class PasskeyController extends Controller
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
-            'credential' => ['required', 'string'],
+            'credential' => ['required', 'string', 'max:'.WebAuthn::MAX_CREDENTIAL],
         ]);
 
         $user = $request->user('staff');

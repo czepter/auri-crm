@@ -11,6 +11,7 @@ use App\Gallery\Models\GalleryGuest;
 use App\Gallery\Models\GalleryList;
 use App\Gallery\Models\GalleryVersion;
 use App\Gallery\Support\GalleryAccessSession;
+use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GallerySecretGate;
 use App\Gallery\Support\GalleryVisitor;
 use App\Gallery\Support\ZipSizes;
@@ -326,10 +327,16 @@ class GalleryDownloadController extends Controller
         // else. Scoped in the query rather than filtered after, so a build
         // nobody may see never reaches a signed URL.
         $ownLists = $this->visitor->lists($gallery)->pluck('id');
+        $allowedSizes = array_map(fn (ZipBuildSize $size) => $size->value, GalleryDownloadGate::sizes($gallery));
+
+        if ($allowedSizes === []) {
+            return [];
+        }
 
         return ZipBuild::query()
             ->where('gallery_version_id', $version->id)
             ->where('guests', ! $this->visitor->isClient($gallery))
+            ->whereIn('size', $allowedSizes)
             ->where(fn ($query) => $query
                 ->whereNull('gallery_list_id')
                 ->orWhereIn('gallery_list_id', $ownLists))

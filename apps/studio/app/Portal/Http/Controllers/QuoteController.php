@@ -2,7 +2,6 @@
 
 namespace App\Portal\Http\Controllers;
 
-use App\Crm\Actions\BookOnClientAcceptance;
 use App\Crm\Enums\DeepLinkTarget;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\ClientDeepLink;
@@ -20,6 +19,8 @@ use App\Portal\Support\PortalSettings;
 use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Enums\QuoteStatus;
+use App\Quotes\Support\QuoteFigures;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -79,6 +80,25 @@ class QuoteController extends Controller
             'acceptUrl' => "{$base}/annehmen",
             'imageUrlBase' => $base,
         ], null);
+    }
+
+    public function calculate(Request $request, string $case): JsonResponse
+    {
+        $found = auth('portal')->user()->visibleProjects()->where('cases.public_id', $case)->firstOrFail();
+
+        return $this->figures($request, $found);
+    }
+
+    public function calculateLinked(Request $request, ClientDeepLink $link): JsonResponse
+    {
+        return $this->figures($request, LinkedCase::for($link, DeepLinkTarget::Quote));
+    }
+
+    private function figures(Request $request, ClientCase $found): JsonResponse
+    {
+        abort_if($found->latestQuote === null, 404);
+
+        return response()->json(QuoteFigures::choice($found->latestQuote->loadMissing(['items', 'paymentStages']), $request));
     }
 
     /** Without $payer the page belongs to a mail link: no invoices. */
@@ -167,19 +187,19 @@ class QuoteController extends Controller
      * handed the screen — so a quote invalidated in the gap between the two
      * requests is refused here regardless of what was on screen.
      */
-    public function accept(Request $request, string $case, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
+    public function accept(Request $request, string $case, AcceptQuote $accept): RedirectResponse
     {
         $found = auth('portal')->user()->visibleProjects()->where('cases.public_id', $case)->firstOrFail();
 
-        return $this->submit($request, $found, $accept, $book);
+        return $this->submit($request, $found, $accept);
     }
 
-    public function acceptLinked(Request $request, ClientDeepLink $link, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
+    public function acceptLinked(Request $request, ClientDeepLink $link, AcceptQuote $accept): RedirectResponse
     {
-        return $this->submit($request, LinkedCase::for($link, DeepLinkTarget::Quote), $accept, $book);
+        return $this->submit($request, LinkedCase::for($link, DeepLinkTarget::Quote), $accept);
     }
 
-    private function submit(Request $request, ClientCase $found, AcceptQuote $accept, BookOnClientAcceptance $book): RedirectResponse
+    private function submit(Request $request, ClientCase $found, AcceptQuote $accept): RedirectResponse
     {
         $contact = auth('portal')->user();
 
@@ -214,8 +234,6 @@ class QuoteController extends Controller
             userAgent: $request->userAgent(),
             via: session('portal_session_via') === 'deep_link' ? 'deep_link' : 'sign_in',
         );
-
-        $book($found);
 
         // A doubled submit finds the quote accepted and sends no second mail.
         return $open ? back()->with(ReadQuoteAcceptance::FLASH, [

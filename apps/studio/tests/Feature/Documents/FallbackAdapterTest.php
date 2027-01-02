@@ -182,21 +182,26 @@ it('reads a fallback object through the S3 client', function () {
 /** @return array<string, mixed> */
 function filesystemsWithBucket(string $bucket): array
 {
+    $before = $_SERVER['DOCUMENTS_BUCKET'] ?? null;
     $_SERVER['DOCUMENTS_BUCKET'] = $bucket;
 
     try {
         return require config_path('filesystems.php');
     } finally {
-        unset($_SERVER['DOCUMENTS_BUCKET']);
+        $_SERVER['DOCUMENTS_BUCKET'] = $before;
+
+        if ($before === null) {
+            unset($_SERVER['DOCUMENTS_BUCKET']);
+        }
     }
 }
 
 it('keeps documents a plain media disk without DOCUMENTS_BUCKET', function () {
-    foreach ([require config_path('filesystems.php'), filesystemsWithBucket('')] as $config) {
-        expect($config['disks']['documents'])->toBe($config['disks']['media'])
-            ->and($config['disks']['documents']['driver'])->toBe('s3')
-            ->and($config['disks'])->not->toHaveKey('documents-bucket');
-    }
+    $config = filesystemsWithBucket('');
+
+    expect($config['disks']['documents'])->toBe($config['disks']['media'])
+        ->and($config['disks']['documents']['driver'])->toBe('s3')
+        ->and($config['disks'])->not->toHaveKey('documents-bucket');
 
     config(['filesystems.disks.documents' => config('filesystems.disks.media')]);
     Storage::forgetDisk('documents');

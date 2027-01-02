@@ -49,6 +49,7 @@ class DuplicateQuote
                 'time_title' => $source->time_title,
                 'time_description' => $source->time_description,
                 'time_sort_order' => $source->time_sort_order,
+                'prices_include_vat' => $source->prices_include_vat,
                 'recipient_contact_id' => $source->recipient_contact_id,
                 'recipient_street' => $source->recipient_street,
                 'recipient_postcode' => $source->recipient_postcode,
@@ -60,7 +61,7 @@ class DuplicateQuote
             $quote->items()->createMany(
                 $source->items->map(fn ($item) => $item->only([
                     'title', 'description', 'quantity', 'unit_price', 'sort_order',
-                    'discount_type', 'discount_value', 'vat_rate', 'selectable', 'selected', 'outcome', 'image_path',
+                    'discount_type', 'discount_value', 'vat_rate', 'tax_category', 'selectable', 'selected', 'outcome', 'image_path',
                 ]))->all()
             );
 

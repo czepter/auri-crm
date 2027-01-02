@@ -92,7 +92,7 @@ function auric409bBody(Quote $quote, array $lines): array
             'unit_price' => $line['unitPrice'],
             'discount_type' => $line['discountType'],
             'discount_value' => $line['discountValue'],
-            'vat_rate' => $line['vatRate'],
+            'tax_category' => $line['taxCategory'],
             'quote_item_id' => $line['id'],
             'time_quote_id' => $line['timeQuoteId'],
         ], $lines),
@@ -295,7 +295,7 @@ it('leaves no list price behind a hidden discount', function () {
 });
 
 it('names both totals for a quote taxed before the fix until something is billed', function () {
-    $quote = auric409bAccepted(['items' => [['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700]]]);
+    $quote = auric409bAccepted(['items' => [['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'tax_category' => 'reduced']]]);
 
     expect(auric409bProps($this)['quoteGap'])->toBe([]);
 

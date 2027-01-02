@@ -2,11 +2,13 @@
 
 namespace App\Payments\Data;
 
+use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\UndoInstallmentPayment;
-use App\Payments\Models\CreditNote;
 use App\Payments\Models\PaymentInstallment;
+use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteDeviation;
 use App\Payments\Support\QuoteLines;
+use App\Payments\Support\ServiceDate;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -65,7 +67,7 @@ class PaymentInstallmentData extends Data
         // #409: every Gutschrift written against this rate's invoice. `hasDocument` is
         // false between issue and render, for the same reason
         // hasInvoiceDocument is.
-        /** @var list<array{id: string, number: string, amount: int, issuedOn: string, hasDocument: bool}> */
+        /** @var list<array{id: string, number: string, amount: int, refundAmount: int, issuedOn: string, hasDocument: bool}> */
         public array $creditNotes,
         public ?string $invoiceStatus,
         public ?string $invoiceStatusLabel,
@@ -79,6 +81,8 @@ class PaymentInstallmentData extends Data
         public ?array $doubleBilling = null,
         public bool $covered = false,
         public bool $undoable = false,
+        public int $settleCreditable = 0,
+        public ?string $serviceDate = null,
     ) {}
 
     /**
@@ -88,13 +92,15 @@ class PaymentInstallmentData extends Data
      */
     public static function fromModel(PaymentInstallment $installment, string $label, bool $includeStudioSignals = true): static
     {
+        $settledByCredit = $installment->isSettledByCredit();
+
         return new static(
             id: $installment->public_id,
             amount: $installment->amount,
             dueOn: $installment->due_on->format('Y-m-d'),
             payableOn: $installment->payableOn()->format('Y-m-d'),
-            status: $installment->status->value,
-            statusLabel: $installment->status->label(),
+            status: $settledByCredit ? 'credited' : $installment->status->value,
+            statusLabel: $settledByCredit ? __('payments.credited') : $installment->status->label(),
             sortOrder: $installment->sort_order,
             label: $label,
             settledVia: $installment->settled_via?->value,
@@ -109,13 +115,7 @@ class PaymentInstallmentData extends Data
             invoiceNumber: $installment->invoice?->number,
             invoicedOn: $installment->invoice?->issued_at->format('Y-m-d'),
             hasInvoiceDocument: $installment->invoice?->pdf_path !== null,
-            creditNotes: ($installment->invoice?->creditNotes ?? collect())->map(fn (CreditNote $note) => [
-                'id' => $note->public_id,
-                'number' => $note->number,
-                'amount' => $note->amount,
-                'issuedOn' => $note->issued_at->format('Y-m-d'),
-                'hasDocument' => $note->pdf_path !== null,
-            ])->all(),
+            creditNotes: InvoiceFigures::creditNotesForInstallment($installment),
             invoiceStatus: $installment->invoice?->status(),
             invoiceStatusLabel: $installment->invoice === null ? null : __("payments.invoiceStatus.{$installment->invoice->status()}"),
             quoteNumber: $installment->assignedQuote()?->number,
@@ -124,6 +124,8 @@ class PaymentInstallmentData extends Data
             doubleBilling: $includeStudioSignals ? QuoteLines::doubleBillingForInstallment($installment) : null,
             covered: $includeStudioSignals && $installment->isCoveredByFreeInvoices(),
             undoable: $includeStudioSignals && UndoInstallmentPayment::allowed($installment),
+            settleCreditable: $includeStudioSignals ? app(IssueCreditNote::class)->maxSettlementCreditable($installment) : 0,
+            serviceDate: $includeStudioSignals ? app(ServiceDate::class)->known($installment->plan?->case)?->toDateString() : null,
         );
     }
 }

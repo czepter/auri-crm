@@ -77,20 +77,50 @@ class ReadStudioActivity
             ->where('viewed_at', '>=', $since)
             ->where(fn ($query) => $query
                 ->whereHas('quote', fn ($quote) => $quote->whereIn('case_id', $visible))
-                ->orWhereHas('invoice', fn ($invoice) => $invoice->whereIn('case_id', $visible)))
-            ->with(['quote:id,case_id', 'invoice:id,case_id'])
+                ->orWhereHas('invoice', fn ($invoice) => $invoice->whereIn('case_id', $visible))
+                ->orWhereHas('contract', fn ($contract) => $contract->whereIn('case_id', $visible))
+                ->orWhereHas('formInstance', fn ($form) => $form->whereIn('case_id', $visible)))
+            ->with(['quote:id,case_id', 'invoice:id,case_id', 'contract:id,case_id', 'formInstance:id,case_id'])
             ->orderByDesc('viewed_at')
             ->limit(self::LIMIT * 4)
             ->get()
             // One line per document per day, as with galleries above.
-            ->unique(fn (DocumentView $view) => ($view->quote_id ? "q{$view->quote_id}" : "i{$view->invoice_id}").'|'.$view->viewed_at->toDateString())
-            ->map(fn (DocumentView $view) => [
-                'project' => ($view->quote ?? $view->invoice)->case_id,
-                'label' => __($view->quote ? 'activity.quote.viewed' : 'activity.invoice.viewed'),
-                'tab' => 'angebote',
-                'at' => $view->viewed_at,
-                'timed' => true,
-            ]);
+            ->unique(fn (DocumentView $view) => match (true) {
+                $view->quote_id !== null => "q{$view->quote_id}",
+                $view->invoice_id !== null => "i{$view->invoice_id}",
+                $view->contract_id !== null => "c{$view->contract_id}",
+                default => "f{$view->form_instance_id}",
+            }.'|'.$view->viewed_at->toDateString())
+            ->map(fn (DocumentView $view) => match (true) {
+                $view->quote !== null => [
+                    'project' => $view->quote->case_id,
+                    'label' => __('activity.quote.viewed'),
+                    'tab' => 'angebote',
+                    'at' => $view->viewed_at,
+                    'timed' => true,
+                ],
+                $view->invoice !== null => [
+                    'project' => $view->invoice->case_id,
+                    'label' => __('activity.invoice.viewed'),
+                    'tab' => 'angebote',
+                    'at' => $view->viewed_at,
+                    'timed' => true,
+                ],
+                $view->contract !== null => [
+                    'project' => $view->contract->case_id,
+                    'label' => __('activity.contract.viewed'),
+                    'tab' => 'vertrag',
+                    'at' => $view->viewed_at,
+                    'timed' => true,
+                ],
+                default => [
+                    'project' => $view->formInstance->case_id,
+                    'label' => __('activity.form_instance.viewed'),
+                    'tab' => 'frageboegen',
+                    'at' => $view->viewed_at,
+                    'timed' => true,
+                ],
+            });
 
         $projects = ClientCase::query()
             ->whereIn('id', $events->pluck('project')->concat($views->pluck('project'))->concat($documents->pluck('project'))->unique())

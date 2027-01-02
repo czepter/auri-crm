@@ -9,6 +9,8 @@ return [
     'draft_discarded' => 'Entwurf verworfen',
     'draft_gone' => 'Diesen Entwurf gibt es nicht mehr',
     'reminder' => 'Zahlungserinnerung',
+    'album_selection_reminder' => 'Erinnerung Albumauswahl',
+    'booking_decline_draft' => 'Absage-Entwurf',
     'rule' => 'Regel',
     'scheduled_at' => 'Terminiert auf :to',
 ];

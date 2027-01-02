@@ -8,6 +8,7 @@ use App\Crm\Models\ClientCase;
 use App\Engagement\Models\Message;
 use App\Gallery\Models\GalleryView;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Enums\QuoteStatus;
 
 /**
@@ -33,8 +34,11 @@ class AutomationConditions
         return match ($condition) {
             AutomationCondition::PaymentOpen => $project->paymentPlan
                 ?->installments()
+                ->whereNull('cancelled_at')
                 ->where('status', '!=', PaymentInstallmentStatus::Paid)
-                ->exists() ?? false,
+                ->with(['invoice.items', 'invoice.creditNotes', 'invoice.installments'])
+                ->get()
+                ->contains(fn (PaymentInstallment $row) => $row->remaining() > 0) ?? false,
 
             AutomationCondition::QuestionnaireOpen => $project->tasks()
                 ->open()

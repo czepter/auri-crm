@@ -20,7 +20,9 @@ use App\Crm\Models\ClientCase;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Voucher;
 use App\Crm\Support\StudioAudience;
+use App\Models\AuditLog;
 use App\Models\StudioSettings;
+use App\Models\WorkflowEvent;
 use App\Notifications\NotificationService;
 use App\Notifications\Support\NotificationPreferences;
 use Closure;
@@ -394,6 +396,20 @@ class AdvanceWorkflowRun
             return $node['next'];
         }
 
+        if ($this->bookingConfirmationHandled($run, $node, $case)) {
+            $run->log($node['id'], WorkflowStepResult::Skipped, WorkflowReason::BookingConfirmed, $channel, $effectKey);
+
+            return $node['next'];
+        }
+
+        // AURIC-816: two-stage reminders and the payment thank-you mail replace the legacy zahlungen dunning and confirmation nodes in already-published graphs.
+        if (in_array($node['id'], ['bestaetigung', 'klaeren', 'ueberfaellig'], true)
+            && ($run->definition->source_template_key === 'zahlungen' || $run->definition->key === 'zahlungen')) {
+            $run->log($node['id'], WorkflowStepResult::Skipped, WorkflowReason::StepOff, $channel, $effectKey);
+
+            return $node['next'];
+        }
+
         $reply = ($params['stop_on_reply'] ?? false) && ! $this->answersReply($run, $node['id'])
             ? $this->conditions->reply($case, $run->created_at)
             : null;
@@ -484,6 +500,36 @@ class AdvanceWorkflowRun
         });
 
         return $node['next'];
+    }
+
+    /**
+     * AURIC-815: prevents a second booking confirmation mail from workflow node `danke`
+     * when the one-step booking flow already handled (or explicitly deferred) it.
+     *
+     * @param  array<string, mixed>  $node
+     */
+    private function bookingConfirmationHandled(WorkflowRun $run, array $node, ClientCase $case): bool
+    {
+        if (($node['id'] ?? null) !== 'danke' || ($node['params']['kind'] ?? null) !== 'message') {
+            return false;
+        }
+
+        $trigger = collect($run->version->graph['nodes'] ?? [])->firstWhere('type', 'trigger');
+
+        if (($trigger['params']['event'] ?? null) !== 'case_booked') {
+            return false;
+        }
+
+        $event = WorkflowEvent::query()->where('public_id', $run->dedupe_key)->first();
+
+        if (($event?->payload['confirmation_handled'] ?? false) === true) {
+            return true;
+        }
+
+        return AuditLog::query()
+            ->where('case_id', $case->id)
+            ->where('event', 'project.booking_confirmation_sent')
+            ->exists();
     }
 
     /** A step on the on_event side of a wait for the reply exists because of that reply, which therefore cannot stop it. */

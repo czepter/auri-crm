@@ -13,7 +13,7 @@ import { Button } from '@/ui/button'
 import { ChoiceGroup } from '@/ui/choice-group'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { formatEuros } from '@/lib/money'
-import { dayWithWeekday } from '@/admin/lib/dates'
+import { shortDate } from '@/admin/lib/dates'
 import { quoteTone } from '@/admin/lib/quoteDisplay'
 import Chip from '@/ui/page/Chip.vue'
 import ImportDeleteDialog from '@/admin/components/document/ImportDeleteDialog.vue'
@@ -62,7 +62,7 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
     <Page data-tokens wide>
       <div class="min-w-0 flex-1">
         <PageHead :title="$t('quotesOverview.title')">
-          <div v-if="quotes.length" class="ml-auto flex items-center gap-2">
+          <div v-if="quotes.length" class="ml-auto flex flex-wrap items-center justify-end gap-2">
             <Button v-if="canUpload" :as="Link" variant="outline" href="/angebote/hochladen">{{ $t('quoteImport.title') }}</Button>
             <Button :as="Link" variant="default" href="/angebote/neu">{{ $t('quotesOverview.create') }}</Button>
           </div>
@@ -95,29 +95,29 @@ const post = (url: string, data: Record<string, string> = {}) => router.post(url
             <Table>
               <thead>
                 <tr>
-                  <TableHead>{{ $t('quotesOverview.number') }}</TableHead>
-                  <TableHead>{{ $t('quotesOverview.recipient') }}</TableHead>
-                  <TableHead class="max-[640px]:hidden">{{ $t('quotesOverview.createdAt') }}</TableHead>
-                  <TableHead class="max-[640px]:hidden">{{ $t('quotesOverview.validUntil') }}</TableHead>
-                  <TableHead align="right">{{ $t('quotesOverview.amount') }}</TableHead>
-                  <TableHead>{{ $t('quotesOverview.status') }}</TableHead>
-                  <TableHead />
+                  <TableHead class="px-4 2xl:px-6">{{ $t('quotesOverview.number') }}</TableHead>
+                  <TableHead class="px-4 2xl:px-6">{{ $t('quotesOverview.recipient') }}</TableHead>
+                  <TableHead class="px-4 2xl:px-6 max-[640px]:hidden">{{ $t('quotesOverview.createdAt') }}</TableHead>
+                  <TableHead class="px-4 2xl:px-6 max-[640px]:hidden">{{ $t('quotesOverview.validUntil') }}</TableHead>
+                  <TableHead align="right" class="px-4 2xl:px-6">{{ $t('quotesOverview.amount') }}</TableHead>
+                  <TableHead class="px-4 2xl:px-6">{{ $t('quotesOverview.status') }}</TableHead>
+                  <TableHead class="px-4 2xl:px-6" />
                 </tr>
               </thead>
               <tbody>
                 <TableRow v-for="quote in shown" :key="quote.id">
-                  <TableCell tone="name" class="whitespace-nowrap">
+                  <TableCell tone="name" class="px-4 2xl:px-6 whitespace-nowrap">
                     <Link class="flex max-w-40" :href="`/angebote/${quote.id}`" :title="quote.number ?? undefined"><span class="block truncate">{{ quote.number ?? '—' }}</span></Link>
                   </TableCell>
-                  <TableCell class="w-full min-w-24 max-w-0 max-[640px]:w-auto max-[640px]:max-w-48">
+                  <TableCell class="px-4 2xl:px-6 min-w-40 max-w-[260px] max-[640px]:min-w-0 max-[640px]:max-w-48">
                     <span class="block truncate" :title="quote.contact ?? undefined">{{ quote.contact }}</span>
                     <Link class="flex w-full text-small text-ink-2" :href="`/auftraege/${quote.projectId}/angebote`" :title="quote.projectName"><span class="block truncate">{{ quote.projectName }}</span></Link>
                   </TableCell>
-                  <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ dayWithWeekday(dateOf(quote)) }}</TableCell>
-                  <TableCell class="whitespace-nowrap max-[640px]:hidden">{{ quote.validUntil ? dayWithWeekday(quote.validUntil) : '' }}</TableCell>
-                  <TableCell align="right" class="whitespace-nowrap">{{ formatEuros(quote.total) }}</TableCell>
-                  <TableCell class="whitespace-nowrap"><Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip></TableCell>
-                  <TableCell align="right">
+                  <TableCell class="px-4 2xl:px-6 whitespace-nowrap tabular-nums max-[640px]:hidden">{{ shortDate(dateOf(quote)) }}</TableCell>
+                  <TableCell class="px-4 2xl:px-6 whitespace-nowrap tabular-nums max-[640px]:hidden">{{ quote.validUntil ? shortDate(quote.validUntil) : '' }}</TableCell>
+                  <TableCell align="right" class="px-4 2xl:px-6 whitespace-nowrap">{{ formatEuros(quote.total) }}</TableCell>
+                  <TableCell class="px-4 2xl:px-6 whitespace-nowrap"><Chip :tone="quoteTone(quote.status)">{{ quote.statusLabel }}</Chip></TableCell>
+                  <TableCell align="right" class="px-4 2xl:px-6">
                     <div class="flex items-center justify-end gap-2">
                       <Button v-if="quote.status === 'draft'" :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('common.edit') }}</Button>
                       <Button v-else :as="Link" variant="outline" :href="`/angebote/${quote.id}`">{{ $t('project.view') }}</Button>

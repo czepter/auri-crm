@@ -67,3 +67,16 @@ export async function arrive(page: Page): Promise<void> {
   }
   await signIn(page)
 }
+
+/** Invoice and quote forms ask for the studio's business data first, on a fresh database. */
+export async function passInvoiceGate(page: Page): Promise<void> {
+  const gate = page.getByRole('dialog')
+  if (!(await gate.waitFor({ timeout: 3000 }).then(() => true, () => false))) return
+
+  for (const [id, value] of Object.entries({ firma: 'E2E Studio', vertretung: 'E2E', strasse: 'Weg 1', plz: '07743', stadt: 'Jena', steuernr: '162/123/45678' })) {
+    const field = gate.locator(`#p-${id}`)
+    if (await field.isVisible()) await field.fill(value)
+  }
+  await gate.getByRole('button', { name: /Speichern|Weiter/ }).click()
+  await expect(gate).toBeHidden()
+}

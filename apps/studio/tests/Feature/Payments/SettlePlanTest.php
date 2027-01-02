@@ -10,6 +10,7 @@ use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\CreditNote;
+use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Models\StripeCheckoutSettlement;
@@ -256,13 +257,19 @@ it('uses fresh locked installments inside IssueCreditNote so a concurrently reco
 
     try {
         $installment = invoiceablePlan();
-        $invoice = app(IssueInvoice::class)($installment)->fresh();
-        // Partial transfer first so pre-check passes; then load stale relation BEFORE Stripe settlement is written.
-        app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-09-01', 'UEB-1', amount: 10_000);
+        $plan = $installment->plan;
+        $plan->installments()->whereKeyNot($installment->id)->delete();
+        $plan->forceFill(['total' => 20_000])->save();
+        $installment->forceFill(['amount' => 10_000, 'sort_order' => 0])->save();
+        $second = $plan->installments()->create(['amount' => 10_000, 'due_on' => '2026-10-01', 'sort_order' => 1]);
+
+        $invoice = app(IssueInvoice::class)(collect([$installment, $second]))->fresh();
+        // Transfer on rate 1 first so pre-check passes; then load stale relation BEFORE Stripe settlement on rate 2 is written.
+        app(MarkInstallmentPaid::class)($installment->fresh(), SettledVia::Transfer, '2026-09-01', 'UEB-1');
         $staleInvoice = $invoice->fresh('installments');
 
-        $installment->fresh()->update(['status' => PaymentInstallmentStatus::Partial, 'settled_via' => SettledVia::Stripe, 'paid_on' => '2026-09-02', 'paid_amount' => 20_000, 'payment_reference' => 'pi_fresh_1']);
-        StripeCheckoutSettlement::create(['session_id' => 'cs_fresh_1', 'payment_installment_id' => $installment->id, 'payment_intent_id' => 'pi_fresh_1', 'amount' => 10_000, 'applied' => true]);
+        $second->fresh()->update(['status' => PaymentInstallmentStatus::Paid, 'settled_via' => SettledVia::Stripe, 'paid_on' => '2026-09-02', 'paid_amount' => 10_000, 'payment_reference' => 'pi_fresh_1']);
+        StripeCheckoutSettlement::create(['session_id' => 'cs_fresh_1', 'payment_installment_id' => $second->id, 'payment_intent_id' => 'pi_fresh_1', 'amount' => 10_000, 'applied' => true]);
 
         $fake = new FakeStripeHttpClient([
             ['status' => 200, 'body' => ['id' => 're_fresh_1', 'object' => 'refund', 'amount' => 10_000, 'status' => 'succeeded']],
@@ -301,4 +308,42 @@ it('turns a SettlePaymentPlan cache lock timeout into a ValidationException inst
 
     expect(fn () => app(SettlePaymentPlan::class)($plan, [], staffMember(StaffRole::Admin)))
         ->toThrow(ValidationException::class, __('payments.settleInProgress'));
+});
+
+it('writes no Gutschrift when an open Stripe session cannot be closed', function () {
+    [$plan, $paid, $issued] = threeStatePlan();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_settle',
+    ]);
+    $issued->forceFill(['stripe_checkout_session_id' => 'cs_test_done'])->save();
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 'cs_test_done', 'object' => 'checkout.session', 'status' => 'complete']],
+    ]));
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan, [$paid->public_id => ['action' => 'credit', 'amount' => 50_000]], staffMember(StaffRole::Admin)))
+        ->toThrow(ValidationException::class)
+        ->and(CreditNote::query()->count())->toBe(0);
+});
+
+it('books no hanging refund when an open Stripe session cannot be closed', function () {
+    [$plan, $paid, $issued] = threeStatePlan();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_secret_key' => 'sk_test_settle',
+    ]);
+    $issued->forceFill(['stripe_checkout_session_id' => 'cs_test_done'])->save();
+    CreditNoteRefundAttempt::create([
+        'invoice_id' => $paid->invoice_id, 'refund_installment_id' => $paid->id, 'request_token' => 'hanging', 'amount' => 10_000, 'refund_amount' => 10_000, 'status' => 'pending',
+        'steps' => [['step_key' => 'hanging:0', 'payment_intent_id' => 'pi_0', 'amount' => 10_000, 'status' => 'succeeded', 'stripe_refund_id' => 're_0']],
+    ]);
+    ApiRequestor::setHttpClient(new FakeStripeHttpClient([
+        ['status' => 200, 'body' => ['id' => 'cs_test_done', 'object' => 'checkout.session', 'status' => 'complete']],
+    ]));
+
+    expect(fn () => app(SettlePaymentPlan::class)($plan, [], staffMember(StaffRole::Admin)))
+        ->toThrow(ValidationException::class)
+        ->and(CreditNote::query()->count())->toBe(0);
 });

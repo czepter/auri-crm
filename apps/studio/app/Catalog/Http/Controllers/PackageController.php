@@ -16,6 +16,8 @@ use App\Models\StudioSettings;
 use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,6 +48,7 @@ class PackageController extends Controller
         $this->authorize('create', Package::class);
 
         return Inertia::render('Packages/Create', [
+            'pricesIncludeVat' => StudioSettings::current()->prices_include_vat,
             'catalogItems' => self::catalogItems(),
         ]);
     }
@@ -80,7 +83,9 @@ class PackageController extends Controller
             'catalogItems' => LiveUpdate::live(self::catalogItems()),
             // Wie ServiceController::show(): ein Kleinunternehmer hat keinen
             // Satz, und dann steht unter dem Preis nichts.
-            'vatRate' => LiveUpdate::live(StudioSettings::current()->effectiveVatRate() ?: null),
+            'vatRate' => LiveUpdate::live(StudioSettings::current()->prices_include_vat ? null : (TaxContext::for(now())->rate(TaxCategory::Standard) ?: null)),
+            'reducedVatRate' => LiveUpdate::live(StudioSettings::current()->prices_include_vat ? null : (TaxContext::for(now())->rate(TaxCategory::Reduced) ?: null)),
+            'pricesIncludeVat' => LiveUpdate::live(StudioSettings::current()->prices_include_vat),
             // Ohne Projekttyp hat eine Anfrage aus dem Portal keine Form —
             // siehe App\Portal\Actions\RequestService.
             'projectTypes' => LiveUpdate::live(ProjectType::query()->active()

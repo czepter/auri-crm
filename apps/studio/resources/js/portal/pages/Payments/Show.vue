@@ -28,7 +28,7 @@ type Installment = {
   invoiceId: string | null
   invoiceNumber: string | null
   hasInvoiceDocument: boolean
-  creditNotes: { id: string; number: string; amount: number; issuedOn: string; hasDocument: boolean }[]
+  creditNotes: { id: string; number: string; amount: number; refundAmount?: number; issuedOn: string; hasDocument: boolean }[]
   stripePayable?: boolean
   stripeProcessing?: boolean
 }
@@ -130,7 +130,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
         <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display  font-normal ">
           {{ $t('portal.paymentsTitle') }}
         </h1>
-        <PortalChip v-if="plan.paidTotal >= plan.total" tone="success" class="mt-4">{{ $t('portal.paymentsPaid') }}</PortalChip>
+        <PortalChip v-if="plan.total > 0 && plan.paidTotal >= plan.total" tone="success" class="mt-4">{{ $t('portal.paymentsPaid') }}</PortalChip>
         <dl class="animate-rise [animation-delay:230ms] motion-reduce:animate-none m-0 mt-6 grid max-w-[480px] grid-cols-3 gap-x-6 tabular-nums">
           <div>
             <dt class="text-small text-muted-foreground">{{ $t('portal.paymentsTotal') }}</dt>
@@ -178,7 +178,7 @@ const BAND = 'max-w-[880px] border-t border-border pt-12'
                 :key="note.id"
                 class="mt-2 flex items-baseline justify-between gap-4 text-small text-muted-foreground tabular-nums"
               >
-                <span>{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}</span>
+                <span>{{ $t('portal.creditNote', { number: note.number }) }} · {{ dayDate(note.issuedOn) }}<template v-if="note.refundAmount !== undefined && note.refundAmount > 0 && note.refundAmount < note.amount"> · {{ $t('portal.creditNoteRefund', { amount: formatEuros(note.refundAmount) }) }}</template></span>
                 <span>−{{ formatEuros(note.amount) }}</span>
               </p>
 

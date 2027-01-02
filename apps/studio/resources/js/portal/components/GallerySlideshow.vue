@@ -12,6 +12,7 @@ const props = defineProps<{
   label: string
   favorites: boolean
   hearted: (key: string) => boolean
+  paused?: boolean
 }>()
 
 const emit = defineEmits<{ end: [index: number]; favorite: [key: string] }>()
@@ -43,7 +44,7 @@ function go(by: number) {
 }
 
 function tick() {
-  if (!playing.value) return
+  if (!playing.value || props.paused) return
 
   elapsed.value += TICK_MS
 
@@ -112,6 +113,12 @@ function trapFocus(event: KeyboardEvent) {
 }
 
 function onKey(event: KeyboardEvent) {
+  if (props.paused) return
+
+  const target = event.target as HTMLElement | null
+
+  if (target && (target.matches?.('input, textarea, select') || target.isContentEditable)) return
+
   reveal()
 
   if (event.key === 'Tab') return trapFocus(event)
@@ -143,6 +150,11 @@ function preload(at: number) {
 }
 
 watch(index, preload, { immediate: true })
+watch(() => props.paused, (paused) => {
+  if (paused && document.fullscreenElement === root.value) {
+    document.exitFullscreen?.()?.catch(() => {})
+  }
+})
 
 let entered = false
 

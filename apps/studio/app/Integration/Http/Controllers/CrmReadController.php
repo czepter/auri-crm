@@ -10,13 +10,13 @@ use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Support\CrmVocabulary;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Integration\Data\CaseDetailReadData;
 use App\Integration\Data\CaseMoneyReadData;
 use App\Integration\Data\CaseReadData;
 use App\Integration\Data\ContactReadData;
 use App\Integration\Data\LeadReadData;
 use App\Integration\Data\ShootReadData;
-use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -94,8 +94,10 @@ class CrmReadController extends Controller
             'captured_to' => ['sometimes', 'date', 'after_or_equal:captured_from'],
         ]);
 
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         $query = Lead::query()
-            ->when($request->user('api') instanceof User, fn (Builder $q) => $q->whereHas('case', fn (Builder $case) => $case->visibleTo($request->user('api'))))
+            ->when($user !== null, fn (Builder $q) => $q->whereHas('case', fn (Builder $case) => $case->visibleTo($user)))
             ->with('case:id,public_id,name,closed_at')
             ->when($filters['stage'] ?? null, fn (Builder $q, string $stage) => $q->where('stage', $stage))
             ->when($request->has('closed'), fn (Builder $q) => $request->boolean('closed')
@@ -148,9 +150,11 @@ class CrmReadController extends Controller
      */
     public function pipelineSnapshot(Request $request): JsonResponse
     {
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         $counts = Lead::query()
             ->open()
-            ->when($request->user('api') instanceof User, fn (Builder $q) => $q->whereHas('case', fn (Builder $case) => $case->visibleTo($request->user('api'))))
+            ->when($user !== null, fn (Builder $q) => $q->whereHas('case', fn (Builder $case) => $case->visibleTo($user)))
             ->select('stage')
             ->selectRaw('count(*) as count')
             ->groupBy('stage')
@@ -193,7 +197,7 @@ class CrmReadController extends Controller
         $prev = $paginator->previousCursor();
 
         return response()->json([
-            'data' => $paginator->through([$dataClass, 'fromModel'])->items(),
+            'data' => $paginator->through(fn ($item) => $dataClass::fromModel($item))->items(),
             'meta' => [
                 'path' => $paginator->path(),
                 'per_page' => $paginator->perPage(),

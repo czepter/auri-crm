@@ -2,7 +2,6 @@
 
 namespace App\Portal\Http\Controllers;
 
-use App\Crm\Actions\BookOnClientAcceptance;
 use App\Documents\Actions\RecordDocumentView;
 use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\InlineHtmlSanitizer;
@@ -15,6 +14,8 @@ use App\Quotes\Actions\AcceptQuote;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Support\QuoteFigures;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -60,6 +61,11 @@ class QuoteShareController extends Controller
         ]);
     }
 
+    public function calculate(Request $request, Quote $quote): JsonResponse
+    {
+        return response()->json(QuoteFigures::choice($quote->loadMissing(['items', 'paymentStages']), $request));
+    }
+
     public function viewed(Request $request, Quote $quote, RecordDocumentView $record): HttpResponse
     {
         $record($request, $quote, 'link');
@@ -85,7 +91,7 @@ class QuoteShareController extends Controller
         return Storage::disk('documents')->response($path);
     }
 
-    public function accept(Request $request, Quote $quote, AcceptQuote $accept, PortalSettings $settings, BookOnClientAcceptance $book): RedirectResponse
+    public function accept(Request $request, Quote $quote, AcceptQuote $accept, PortalSettings $settings): RedirectResponse
     {
         abort_unless($this->acceptable($quote, $settings), 404);
 
@@ -112,8 +118,6 @@ class QuoteShareController extends Controller
             userAgent: $request->userAgent(),
             via: 'share_link',
         );
-
-        $book($quote->case);
 
         return $open ? back()->with(ReadQuoteAcceptance::FLASH, [
             'quote' => $quote->public_id,

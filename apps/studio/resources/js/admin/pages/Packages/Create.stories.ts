@@ -7,9 +7,9 @@ const meta = {
   parameters: { layout: 'fullscreen', url: '/pakete/neu' },
   args: {
     catalogItems: [
-      { id: 'ci-1', title: 'Editierte Datei extra', description: null, unitPrice: 2500 },
-      { id: 'ci-2', title: 'Drohnenaufnahmen', description: null, unitPrice: 9000 },
-      { id: 'ci-3', title: 'Express-Bearbeitung (48h)', description: null, unitPrice: 6000 },
+      { id: 'ci-1', title: 'Editierte Datei extra', description: null, unitPrice: 2500, taxCategory: 'standard', netPrice: null, endPrice: null },
+      { id: 'ci-2', title: 'Drohnenaufnahmen', description: null, unitPrice: 9000, taxCategory: 'standard', netPrice: null, endPrice: null },
+      { id: 'ci-3', title: 'Express-Bearbeitung (48h)', description: null, unitPrice: 6000, taxCategory: 'standard', netPrice: null, endPrice: null },
     ],
   },
 } satisfies Meta<typeof Create>

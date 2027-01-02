@@ -396,9 +396,44 @@ class ClientCase extends Model
             ['id' => 'max'],
             fn (Builder $query) => $query->whereHas(
                 'participants',
-                fn (Builder $participants) => $participants->whereNotNull('contact_id')->active(),
+                fn (Builder $participants) => $participants
+                    ->whereNotNull('contact_id')
+                    ->active()
+                    ->whereHas('contact', fn (Builder $contact) => $contact->whereNull('dsgvo_erased_at')),
             ),
         );
+    }
+
+    public function visibleActiveThread(): ?Thread
+    {
+        return $this->threads()
+            ->visible()
+            ->whereHas(
+                'participants',
+                fn (Builder $participants) => $participants
+                    ->whereNotNull('contact_id')
+                    ->active()
+                    ->whereHas('contact', fn (Builder $contact) => $contact->whereNull('dsgvo_erased_at')),
+            )
+            ->reorder('id', 'desc')
+            ->first();
+    }
+
+    /**
+     * Same deterministic thread choice across /anfragen (eager-loaded) and
+     * /anfragen/{case}: newest visible thread with an active non-erased
+     * participant, else newest visible thread by id.
+     */
+    public function replyThread(): ?Thread
+    {
+        if ($this->relationLoaded('threads')) {
+            return $this->threads->first(
+                fn (Thread $thread) => $thread->relationLoaded('participants') && $thread->participants->isNotEmpty(),
+            ) ?? $this->threads->first();
+        }
+
+        return $this->visibleActiveThread()
+            ?? $this->threads()->visible()->reorder('id', 'desc')->first();
     }
 
     /** Starts a fresh conversation for remaining active non-voucher contacts when prior threads only have removed ones. */

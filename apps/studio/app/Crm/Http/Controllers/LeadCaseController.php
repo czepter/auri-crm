@@ -22,20 +22,31 @@ use App\Crm\Models\ProjectType;
 use App\Crm\Models\Shoot;
 use App\Crm\Models\Stage;
 use App\Crm\Screens\CaseHeaderData;
+use App\Crm\Screens\ReadBookingPreview;
 use App\Crm\Support\CrmVocabulary;
+use App\Crm\Support\MailRecipient;
 use App\Crm\Support\OtherSuggestions;
+use App\Documents\Data\MailTemplateData;
+use App\Documents\Support\DocumentMergeData;
+use App\Engagement\Actions\ReplyToInquiry;
 use App\Engagement\Data\ThreadData;
+use App\Engagement\Exceptions\InquiryReplyDeliveryException;
+use App\Engagement\Models\Message;
+use App\Engagement\Models\Thread;
+use App\Engagement\Notifications\StaffReplyPosted;
 use App\Http\Controllers\Controller;
+use App\Models\StudioSettings;
 use App\Quotes\Actions\ReadCaseQuote;
 use App\Quotes\Screens\ReadQuoteList;
 use App\Settings\Rules\ValidFormat;
-use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
 use App\Support\RecordVisit;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -75,6 +86,8 @@ class LeadCaseController extends Controller
 
         // A booked inquiry lives on as the project's overview.
         if ($case->isBooked()) {
+            request()->session()->reflash();
+
             return redirect("/auftraege/{$case->public_id}");
         }
 
@@ -88,15 +101,55 @@ class LeadCaseController extends Controller
 
         $case->load(['contacts', 'shoots.crew.user', 'primaryShoot', 'tasks.case', 'tasks.assignee', 'notes.author']);
         $primary = $case->primaryShoot;
-        $conversation = $case->activeThread()->with('messages.contact', 'messages.author')->first()
-            ?? $case->latestThread()->with('messages.contact', 'messages.author')->first();
+        $activeConversation = $case->visibleActiveThread();
+        $conversation = $activeConversation
+            ?? $case->threads()->visible()->reorder('id', 'desc')->first();
+        $conversation?->load(['messages.contact', 'messages.author']);
+
+        $targetThread = $activeConversation ?? $case->activeThread()->first();
+
+        $oldToken = request()->old('send_token');
+        $errors = request()->session()->get('errors');
+        $isPartialChangeError = $errors?->first('reply') === __('crm.replyPartialChanged');
+
+        $latestVisibleId = $conversation?->messages
+            ?->reject(fn (Message $message) => $message->delivery_state === 'sending')
+            ->last()?->id;
+
+        $findIncomplete = function (mixed $token) use ($targetThread): ?Message {
+            if (! is_string($token) || $token === '' || $targetThread === null) {
+                return null;
+            }
+
+            return Message::query()
+                ->where('thread_id', $targetThread->id)
+                ->whereNotNull('author_id')
+                ->whereIn('delivery_state', ['sending', 'failed'])
+                ->whereJsonContains('send_tokens', $token)
+                ->latest('id')
+                ->first();
+        };
+
+        $retryToken = null;
+
+        if ($errors !== null && $errors->has('mail') && is_string($oldToken) && $oldToken !== '') {
+            $retryToken = $oldToken;
+        } elseif ($isPartialChangeError && $findIncomplete($oldToken) !== null) {
+            $retryToken = $oldToken;
+        } elseif ($errors !== null && $errors->hasAny(['subject', 'body'])) {
+            $incomplete = $findIncomplete($oldToken);
+
+            if ($incomplete !== null && ($latestVisibleId === null || $latestVisibleId <= $incomplete->id)) {
+                $retryToken = $oldToken;
+            }
+        }
 
         return Inertia::render('Leads/Show', [
             'tab' => $tab,
             'header' => LiveUpdate::live(CaseHeaderData::fromCase($case, app(DeriveCasePosition::class)($case), queue: false)),
             'conversation' => LiveUpdate::live($conversation === null ? null : ThreadData::fromModel($conversation)),
             ...array_map(LiveUpdate::live(...), $tab === 'quotes' ? app(ReadQuoteList::class)($case) : ['quotes' => [], 'payments' => null]),
-            'queue' => LiveUpdate::live($this->leads->queue($lead)),
+            'queue' => LiveUpdate::live($this->leads->forViewer(auth('staff')->user())->queue($lead)),
             'lead' => LiveUpdate::live([
                 'id' => $case->public_id,
                 'projectId' => $case->public_id,
@@ -114,6 +167,8 @@ class LeadCaseController extends Controller
                     ? null
                     : $lead->capturedViaLabel(),
                 'capturedAt' => $lead->captured_at->toIso8601String(),
+                'waitingDays' => (int) $lead->stage_entered_at->startOfDay()->diffInDays(now()->startOfDay()),
+                'waitingForReply' => $this->leads->needsStudioReply($lead),
                 'lostReason' => $case->close_reason,
                 'outcomeLabel' => $case->closeLabel(),
             ]),
@@ -142,11 +197,134 @@ class LeadCaseController extends Controller
                 'source' => OtherSuggestions::for('source'),
             ],
             'week' => LiveUpdate::live($this->week($case, $primary?->date?->format('Y-m-d'))),
-            'conflicts' => LiveUpdate::live($this->availability->forDate($primary?->date?->format('Y-m-d'), $case)),
+            'conflicts' => LiveUpdate::live($this->availability->forDate($primary?->date?->format('Y-m-d'), $case, auth('staff')->user())),
             'stages' => LiveUpdate::live(app(CrmVocabulary::class)->ordered(StagePipeline::Lead)
                 ->filter(fn (Stage $stage) => $stage->is_active)
                 ->map(fn (Stage $stage) => ['value' => $stage->key, 'label' => $stage->name, 'anchor' => $stage->anchor?->value])->values()->all()),
+            'mailTemplates' => LiveUpdate::live(MailTemplateData::forCompose(
+                $primary?->kind,
+                app(DocumentMergeData::class)->forCase($case),
+            )),
+            'replyToken' => is_string($retryToken) && $retryToken !== '' ? $retryToken : (string) Str::uuid(),
+            'partialReply' => $this->openPartialReply($targetThread),
+            'replyPartialPending' => $isPartialChangeError,
+            'replyLatestMessageId' => LiveUpdate::live($activeConversation?->latestMessage()->first()?->public_id),
+            'replyBlocker' => LiveUpdate::live(MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker),
+            'booking' => LiveUpdate::live(
+                auth('staff')->user()?->can('book', $case)
+                    ? app(ReadBookingPreview::class)($case)
+                    : null
+            ),
         ]);
+    }
+
+    public function replyPreview(Request $request, ClientCase $case): JsonResponse
+    {
+        $this->authorize('view', $case);
+        abort_if($case->isBooked(), 404);
+
+        $lead = $case->lead()->firstOrFail();
+        $case->load(['contacts', 'shoots', 'primaryShoot']);
+        $primary = $case->primaryShoot;
+        $viewer = $request->user('staff');
+
+        $activeConversation = $case->visibleActiveThread();
+        $targetThread = $activeConversation ?? $case->activeThread()->first();
+
+        $primaryContact = $case->primaryContact();
+        if ($primaryContact !== null && $primaryContact->isDsgvoErased()) {
+            $primaryContact = null;
+        }
+
+        $timezone = StudioSettings::current()->localTimezone();
+        $waitingDays = max(0, (int) $lead->stage_entered_at->copy()->setTimezone($timezone)->startOfDay()->diffInDays(now($timezone)->startOfDay()));
+
+        return response()->json([
+            'lead' => [
+                'id' => $case->public_id,
+                'projectId' => $case->public_id,
+                'name' => $case->name,
+                'typeLabel' => $case->typeLabel(),
+                'sourceLabel' => $lead->sourceLabel(),
+                'inquiryText' => $lead->inquiry_text,
+                'outcomeLabel' => $case->closeLabel(),
+                'waitingDays' => $waitingDays,
+            ],
+            'primaryDate' => $primary?->date?->format('Y-m-d'),
+            'primaryVenue' => $primary?->venue(),
+            'primaryContact' => $primaryContact === null ? null : [
+                'id' => $primaryContact->public_id,
+                'name' => $primaryContact->name,
+                'email' => $primaryContact->email,
+                'phone' => $primaryContact->phone,
+            ],
+            'conflicts' => array_map(
+                fn ($conflict) => $conflict->toArray(),
+                $this->availability->forDate($primary?->date?->format('Y-m-d'), $case, $viewer),
+            ),
+            'week' => $this->week($case, $primary?->date?->format('Y-m-d')),
+            'mailTemplates' => array_map(
+                fn (MailTemplateData $template) => $template->toArray(),
+                MailTemplateData::forCompose($primary?->kind, app(DocumentMergeData::class)->forCase($case)),
+            ),
+            'replyToken' => (string) Str::uuid(),
+            'partialReply' => $this->openPartialReply($targetThread),
+            'replyBlocker' => MailRecipient::primaryOf($case, StaffReplyPosted::class)->blocker,
+            'latestMessageId' => $activeConversation?->latestMessage()->first()?->public_id,
+            'canManageMessages' => $viewer->can('manageMessages', $case) && $viewer->can('update', $lead),
+            'canManageQuotes' => $viewer->can('manageQuotes', $case),
+            'canManageShoots' => $viewer->can('manageShoots', $case),
+        ]);
+    }
+
+    public function reply(Request $request, ClientCase $case, ReplyToInquiry $reply): RedirectResponse
+    {
+        $lead = $case->lead()->firstOrFail();
+        $this->authorize('manageMessages', $case);
+        $this->authorize('update', $lead);
+
+        $validated = $request->validate([
+            'subject' => ['required', 'string', 'max:255', 'not_regex:/\{\{.*\}\}/s'],
+            'body' => ['required', 'string', 'max:5000', 'not_regex:/\{\{.*\}\}/s'],
+            'send_token' => ['nullable', 'string', 'max:64'],
+            'expected_latest_message_id' => ['nullable', 'string', 'max:64'],
+            'then' => ['nullable', Rule::in(['create_quote', 'decline'])],
+            'decline_reason' => ['nullable', 'string', 'max:255'],
+        ], [
+            'subject.not_regex' => 'Der Betreff enthält ein nicht aufgelöstes Feld.',
+            'body.not_regex' => 'Die Nachricht enthält ein nicht aufgelöstes Feld.',
+        ]);
+
+        try {
+            $reply(
+                $case,
+                auth('staff')->user(),
+                $validated['subject'],
+                $validated['body'],
+                $validated['send_token'] ?? null,
+                $request->exists('expected_latest_message_id'),
+                $validated['expected_latest_message_id'] ?? null,
+                ($validated['then'] ?? null) === 'decline',
+                $validated['decline_reason'] ?? null,
+            );
+        } catch (InquiryReplyDeliveryException $e) {
+            throw ValidationException::withMessages(['mail' => $e->getMessage()]);
+        } catch (ValidationException $e) {
+            if (($e->errors()['reply'][0] ?? null) === __('crm.replyPartialChanged')) {
+                throw ValidationException::withMessages([
+                    'reply' => __('crm.replyPartialChanged'),
+                    'reply_partial' => '1',
+                ]);
+            }
+
+            throw $e;
+        }
+
+        if (($validated['then'] ?? null) === 'create_quote' && auth('staff')->user()->can('manageQuotes', $case)) {
+            return redirect("/angebote/neu?projekt={$case->public_id}");
+        }
+
+        return redirect("/anfragen/{$case->public_id}");
     }
 
     /**
@@ -235,20 +413,13 @@ class LeadCaseController extends Controller
                     if ($email !== null && Contact::query()->where('email', $email)->whereKeyNot($contact->id)->exists()) {
                         throw ValidationException::withMessages(['people' => __('validation.unique', ['attribute' => 'email'])]);
                     }
-
-                    AuditLogger::record(
-                        event: 'contact.email_changed',
-                        actor: auth('staff')->user(),
-                        context: ['from' => $contact->email, 'to' => $email],
-                        subject: $contact->public_id,
-                    );
                 }
 
                 $updateContact($contact, [
                     'name' => $person['name'],
                     'email' => $email,
                     'phone' => $person['phone'] ?? null,
-                ]);
+                ], auth('staff')->user());
 
                 // Der Hauptkontakt behält seine Rolle: an ihr hängt der
                 // partielle Unique-Index, und wer bucht, entscheidet die
@@ -293,6 +464,33 @@ class LeadCaseController extends Controller
         return redirect(str_replace($legacy, $case->public_id, $request->getRequestUri()), 301);
     }
 
+    /** @return ?array{token: string, subject: string, body: string} */
+    private function openPartialReply(?Thread $thread): ?array
+    {
+        if ($thread === null) {
+            return null;
+        }
+
+        $latest = Message::query()
+            ->where('thread_id', $thread->id)
+            ->latest('id')
+            ->first();
+
+        if ($latest === null
+            || $latest->author_id === null
+            || ! in_array($latest->delivery_state, ['sending', 'failed'], true)
+            || ($latest->send_tokens ?? []) === []
+            || ! $latest->deliveries()->exists()) {
+            return null;
+        }
+
+        return [
+            'token' => $latest->send_tokens[0],
+            'subject' => (string) $latest->subject,
+            'body' => (string) $latest->body,
+        ];
+    }
+
     /**
      * The queue itself. Every open inquiry, so ↑↓ can walk it without the
      * screen having to fetch the next one.
@@ -310,10 +508,12 @@ class LeadCaseController extends Controller
         }
 
         $from = CarbonImmutable::parse($date)->subDays(3);
+        $viewer = auth('staff')->user();
 
         return Shoot::query()
             ->with('case')
             ->whereKeyNot($case->shoots->pluck('id')->all() ?: [0])
+            ->when($viewer !== null, fn ($q) => $q->whereHas('case', fn ($caseQuery) => $caseQuery->visibleTo($viewer)))
             ->uncancelled()
             ->whereDate('date', '>=', $from->toDateString())
             ->whereDate('date', '<=', $from->addDays(6)->toDateString())

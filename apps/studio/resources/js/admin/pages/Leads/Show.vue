@@ -5,12 +5,16 @@ import { completeTask } from "@/admin/lib/undoable";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
 import AdminLayout from "@/admin/layouts/AdminLayout.vue";
 import Card from "@/ui/page/Card.vue";
+import Chip from "@/ui/page/Chip.vue";
 import ContactTypeahead from "@/admin/components/crm/ContactTypeahead.vue";
+import InquiryReplyWorkspace from "@/admin/components/crm/InquiryReplyWorkspace.vue";
 import LeadQueue from "@/admin/components/crm/LeadQueue.vue";
 import LeadRail from "@/admin/components/crm/LeadRail.vue";
 import CappedList from "@/admin/components/crm/CappedList.vue";
 import Composer from "@/admin/components/crm/Composer.vue";
 import BookDialog from "@/admin/components/crm/BookDialog.vue";
+import BookingWorkspace from "@/admin/components/crm/BookingWorkspace.vue";
+import type { BookingPreview } from "@/admin/components/crm/BookingWorkspace.vue";
 import EmptyTiles from "@/admin/components/crm/EmptyTiles.vue";
 import MetricBand from "@/admin/components/crm/MetricBand.vue";
 import type { BandMetric } from "@/admin/components/crm/MetricBand.vue";
@@ -39,8 +43,9 @@ import { ROLE_SUGGESTIONS, roleLabel, roleValue } from "@/admin/lib/roles";
 import { dayWithWeekday as day, daysUntil } from "@/admin/lib/dates";
 import { bandMetrics, isBare } from "@/admin/lib/projectOverview";
 import { dayAndMonth } from "@/admin/lib/shoots";
+import { classifyDateConflicts, waitingHeadline } from "@/admin/lib/inquiryReply";
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     queue: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[];
     lead: {
         id: string;
@@ -57,6 +62,8 @@ const props = defineProps<{
         inquiryText: string | null;
         capturedVia: string | null;
         capturedAt: string;
+        waitingDays?: number;
+        waitingForReply?: boolean;
         lostReason: string | null;
         outcomeLabel: string | null;
     };
@@ -77,7 +84,22 @@ const props = defineProps<{
     conversation: App.Engagement.Data.ThreadData | null;
     quotes: App.Quotes.Data.QuoteData[];
     payments: { number: string | null; rows: { label: string; amount: number }[] } | null;
-}>();
+    mailTemplates?: App.Documents.Data.MailTemplateData[];
+    replyToken?: string;
+    partialReply?: { token: string; subject: string; body: string } | null;
+    replyBlocker?: string | null;
+    replyPartialPending?: boolean;
+    replyLatestMessageId?: string | null;
+    booking?: BookingPreview | null;
+}>(), {
+    mailTemplates: () => [],
+    replyToken: "",
+    partialReply: null,
+    replyBlocker: null,
+    replyPartialPending: false,
+    replyLatestMessageId: undefined,
+    booking: null,
+});
 
 const quoteTab = computed(() => `/anfragen/${props.lead.id}/angebot`);
 const newQuote = computed(() => `/angebote/neu?projekt=${props.lead.projectId}`);
@@ -108,7 +130,9 @@ onUnmounted(() => removeEventListener("keydown", onKey));
  * eigenes Formular und schickt ihre eigene Teilmenge. Wer die Kontakte
  * speichert, hat den Anfragetext nicht in der Hand.
  */
-const textEditing = ref(false);
+const textEditing = ref(
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("bearbeiten") === "1",
+);
 const kontakteEditing = ref(false);
 const canChoosePrimary = computed(
     () => props.header.canManageShoots && !props.people.some((person) => person.role === "primary" && !person.erased),
@@ -336,6 +360,7 @@ function addTask() {
 
 const { t } = useI18n();
 const page = usePage();
+const canManageSettings = computed(() => (page.props.auth?.can ?? []).includes("manage_settings"));
 const byline = (author: string | null) =>
     page.props.soloStudio && author === page.props.auth.user?.name ? null : author;
 const base = computed(() => `/auftraege/${props.lead.id}`);
@@ -354,6 +379,43 @@ function complete(row: App.Crm.Data.TaskRowData) {
 }
 
 const primary = computed(() => props.shoots.find((shoot) => shoot.isPrimary));
+const primaryContact = computed(() => {
+    const contact = props.people.find((person) => person.role === "primary") ?? props.people[0] ?? null;
+    return contact
+        ? { id: contact.id, name: contact.name, email: contact.email, phone: contact.phone }
+        : null;
+});
+const waitingDays = computed(() => {
+    if (typeof props.lead.waitingDays === "number") return props.lead.waitingDays;
+    for (const group of props.queue) {
+        const match = group.rows.find((row) => row.id === props.lead.id);
+        if (match) return match.waitingDays;
+    }
+    return 0;
+});
+const waitingForReply = computed(() => Boolean(props.lead.waitingForReply));
+const detailHeadline = computed(() =>
+    props.lead.outcomeLabel || !waitingForReply.value
+        ? props.header.name
+        : waitingHeadline(props.header.names || props.header.name, waitingDays.value, props.people.length),
+);
+const latestMessageId = computed(() => {
+    const messages = props.conversation?.messages ?? [];
+    return messages.length ? messages[messages.length - 1].id : null;
+});
+
+const declining = ref(false);
+const declineForm = useForm({ outcome: "declined", reason: "" });
+
+function submitDecline() {
+    declineForm.post(`/anfragen/${props.lead.id}/schliessen`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            declining.value = false;
+            declineForm.reset("reason");
+        },
+    });
+}
 const days = computed(() => (props.header.primaryDate ? daysUntil(props.header.primaryDate) : Number.NaN));
 
 const metrics = computed<BandMetric[]>(() => [
@@ -420,7 +482,13 @@ const tiles = computed(() => [
 
 const weekHint = (shoot: App.Crm.Data.ShootData) => {
     if (!shoot.isPrimary || !shoot.date) return null;
-    if (props.conflicts.length) return { warn: true, text: `${t("lead.conflicts")}: ${props.conflicts.map((c) => c.label ?? c.projectName).join(", ")}` };
+    const check = classifyDateConflicts(shoot.date, props.conflicts);
+    if (check.blocking.length) {
+        return { warn: true, text: `${t("lead.conflicts")}: ${check.blocking.map((c) => c.label ?? c.projectName).join(", ")}` };
+    }
+    if (check.competing.length) {
+        return { warn: true, text: `${t("lead.competingConflicts")}: ${check.competing.map((c) => c.label ?? c.projectName).join(", ")}` };
+    }
 
     return { warn: false, text: props.week.length ? t("lead.weekCount", props.week.length) : t("lead.weekClear") };
 };
@@ -428,9 +496,31 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
 
 <template>
     <AdminLayout active="anfragen">
-        <ProjectShell ref="shell" :header="header" :active="tab" :people="false">
+        <ProjectShell ref="shell" :header="header" :active="tab" :people="false" :hide-book="Boolean(props.booking)">
             <template #left>
                 <LeadQueue :groups="queue" @update:rows="reachable = $event" />
+            </template>
+
+            <template #title>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h1 class="m-0 text-heading font-semibold text-foreground max-[640px]:text-title">
+                        {{ detailHeadline }}
+                    </h1>
+                    <Chip v-if="waitingForReply && !lead.outcomeLabel" tone="warn">
+                        {{ $t("lead.group.unbeantwortet") }}
+                    </Chip>
+                </div>
+            </template>
+
+            <template #actions>
+                <Button
+                    v-if="header.canClose && !lead.outcomeLabel"
+                    variant="secondary"
+                    type="button"
+                    @click="declining = true"
+                >
+                    {{ $t("lead.decline") }}
+                </Button>
             </template>
 
             <template #rail><div /></template>
@@ -463,6 +553,35 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                 </AlertDialogContent>
             </AlertDialog>
 
+            <AlertDialog v-model:open="declining">
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>{{ $t("board.closeTitle") }}</AlertDialogTitle>
+                    </AlertDialogHeader>
+                    <AlertDialogBody>
+                        <Field v-slot="{ id }" :label="$t('board.outcome')">
+                            <Select v-model="declineForm.outcome">
+                                <SelectTrigger :id="id"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="declined">{{ $t("board.outcomeDeclined") }}</SelectItem>
+                                    <SelectItem value="lost">{{ $t("board.outcomeLost") }}</SelectItem>
+                                    <SelectItem value="closed">{{ $t("board.outcomeClosed") }}</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </Field>
+                        <Field v-slot="{ id }" :label="$t('board.closeReason')" :error="declineForm.errors.reason">
+                            <Input :id="id" v-model="declineForm.reason" type="text" />
+                        </Field>
+                    </AlertDialogBody>
+                    <AlertDialogFooter>
+                        <AlertDialogAction :disabled="declineForm.processing" @click.prevent="submitDecline">
+                            {{ $t("lead.decline") }}
+                        </AlertDialogAction>
+                        <AlertDialogCancel>{{ $t("common.cancel") }}</AlertDialogCancel>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
             <AlertDialog v-model:open="booking">
                 <AlertDialogContent>
                     <AlertDialogHeader>
@@ -479,33 +598,61 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
             </AlertDialog>
 
             <template v-if="tab === 'overview'">
-                <MetricBand v-if="hasBand" :metrics="metrics" :columns="bandMetrics(metrics).length" />
+                <BookingWorkspace
+                    v-if="props.booking"
+                    class="mb-6"
+                    :lead-id="lead.id"
+                    :lead-name="lead.name"
+                    :can-book="header.canBook"
+                    :can-manage-settings="canManageSettings"
+                    :booking="props.booking"
+                />
+
+                <InquiryReplyWorkspace
+                    :lead="{ ...lead, waitingDays }"
+                    :primary-date="primary?.date ?? header.primaryDate"
+                    :primary-venue="primary?.venue ?? null"
+                    :primary-contact="primaryContact"
+                    :conflicts="conflicts"
+                    :week="week"
+                    :mail-templates="mailTemplates"
+                    :reply-token="replyToken"
+                    :partial-reply="partialReply"
+                    :reply-blocker="replyBlocker"
+                    :reply-partial-pending="replyPartialPending"
+                    :latest-message-id="replyLatestMessageId !== undefined ? replyLatestMessageId : latestMessageId"
+                    :can-manage-messages="header.canManageMessages"
+                    :can-manage-quotes="header.canManageQuotes"
+                    :can-manage-shoots="header.canManageShoots"
+                    @edit-inquiry="textEditing = true"
+                />
+
+                <Panel v-if="textEditing && header.canManageShoots" class="mt-6" :title="$t('lead.theirMessage')">
+                    <Composer
+                        v-model="anfrage.inquiry_text"
+                        :placeholder="$t('leads.inquiryText')"
+                        :label="$t('leads.inquiryText')"
+                        :send-label="$t('common.save')"
+                        :busy="anfrage.processing"
+                        :allow-empty="true"
+                        @send="saveAnfrage"
+                    />
+                    <p v-if="anfrage.errors.inquiry_text" class="mt-2 mb-0 text-small text-destructive">{{ anfrage.errors.inquiry_text }}</p>
+                    <div class="mt-2">
+                        <Button variant="ghost" size="sm" type="button" @click="textEditing = false">
+                            {{ $t("common.cancel") }}
+                        </Button>
+                    </div>
+                </Panel>
+
+                <MetricBand v-if="hasBand" class="mt-8" :metrics="metrics" :columns="bandMetrics(metrics).length" />
 
                 <EmptyTiles v-if="bare" class="mt-4" :tiles="tiles" />
 
-                <div class="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
+                <div class="mt-6 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-start gap-4 max-[900px]:grid-cols-1">
                     <div class="flex flex-col gap-4">
                         <Panel :title="$t('project.lead')">
-                            <template v-if="header.canManageShoots && lead.inquiryText" #action>
-                                <Button class="ml-auto" variant="secondary" type="button" @click="textEditing = !textEditing">
-                                    {{ $t("lead.edit") }}
-                                </Button>
-                            </template>
-
-                            <p v-if="lead.inquiryText && !textEditing" class="m-0 max-w-[68ch] whitespace-pre-line">{{ lead.inquiryText }}</p>
-                            <Composer
-                                v-else
-                                v-model="anfrage.inquiry_text"
-                                :placeholder="$t('leads.inquiryText')"
-                                :label="$t('leads.inquiryText')"
-                                :send-label="$t('project.send')"
-                                :busy="anfrage.processing"
-                                :allow-empty="textEditing"
-                                @send="saveAnfrage"
-                            />
-                            <p v-if="anfrage.errors.inquiry_text" class="mt-2 mb-0 text-small text-destructive">{{ anfrage.errors.inquiry_text }}</p>
-
-                            <div class="mt-4 grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
+                            <div class="grid grid-cols-2 gap-4 max-[640px]:grid-cols-1">
                                 <Field v-slot="{ id }" dense :label="$t('leads.type')" :error="details.errors.type">
                                     <Select
                                         v-model="details.type"
@@ -617,7 +764,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                         v-else
                                         class="-mx-2 grid size-10 flex-none cursor-pointer place-items-center"
                                         type="button"
-                                        :aria-label="$t('project.taskComplete')"
+                                        :aria-label="$t('dashboard.markTaskDone', { title: row.title })"
                                         @click="complete(row)"
                                     >
                                         <span class="size-6 rounded-full border-[1.5px] border-line-hover hover:border-ring hover:bg-[var(--accent-bg)]" />

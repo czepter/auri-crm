@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { PricingMode, QuoteDraft, QuoteRow, VatSettings } from './quotePayload'
-import { quoteRowToLine } from './quotePayload'
-import { applyDiscount, lineAmount, span, subtotal, vatLines } from '@/lib/quoteTotals'
-import { formatEuros, formatPercent, parseDiscount, validCents } from '@/lib/money'
+import { calculationPayload } from './quotePayload'
+import { useQuoteCalculation, type QuoteCalculation } from '@/admin/lib/useQuoteFigures'
+import { formatEuros, formatPercent, validCents } from '@/lib/money'
 import { moveRow, rowKey } from '@/admin/lib/rows'
 import { Label } from '@/ui/label'
 import { Switch } from '@/ui/switch'
@@ -19,8 +19,13 @@ const props = defineProps<{
   packages: App.Catalog.Data.PackageData[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatSettings: VatSettings
+  serviceOn?: string
   invoice?: boolean
+  importRates?: boolean
   errors?: Record<string, string | undefined>
+  initialCalculation?: QuoteCalculation
+  /** The invoice being written: its figures come from the invoice's own calculation, not the quote's. */
+  invoicePayload?: Record<string, unknown>
 }>()
 
 const draft = defineModel<QuoteDraft>({ required: true })
@@ -39,7 +44,16 @@ function setOpen(index: number, value: boolean) {
 
 const rate = computed(() => validCents(draft.value.slider.hourlyRate))
 const hours = computed(() => draft.value.slider.hours ?? draft.value.slider.minHours ?? 0)
-const timeTotal = computed(() => hours.value * rate.value)
+
+const calculation = useQuoteCalculation(
+  () => props.invoicePayload
+    ? { ...props.invoicePayload, format: 'figures' }
+    : { ...calculationPayload(draft.value), quote_id: props.quoteId || undefined, paper_rate: props.importRates ? props.vatSettings.rate : undefined, service_on: props.serviceOn || undefined },
+  props.initialCalculation,
+  props.invoicePayload ? '/rechnungen/vorschau' : undefined,
+)
+const figures = computed(() => calculation.value?.figures)
+const vat = computed(() => calculation.value?.vatSettings ?? props.vatSettings)
 
 const includedImages = computed(() =>
   draft.value.slider.imagesPerHour ? hours.value * draft.value.slider.imagesPerHour : null,
@@ -149,54 +163,6 @@ function endDrag() {
   dragging.value = null
   over.value = null
 }
-
-const chargedRows = computed(() => draft.value.rows.filter((row) => !row.selectable || row.selected))
-
-const quoteSubtotal = computed(() => subtotal(chargedRows.value.map(quoteRowToLine), props.mode === 'choice' ? timeTotal.value : 0))
-
-const quoteDiscount = computed(() => parseDiscount(draft.value.discount))
-
-const tiles = computed(() => {
-  const lines = draft.value.rows.map(quoteRowToLine)
-  const selected = lines.filter((line, index) => !line.selectable || draft.value.rows[index].selected)
-  const { minHours, maxHours } = draft.value.slider
-
-  return {
-    min: applyDiscount(span(lines, minHours ?? 0, rate.value, false), discountArg.value),
-    preselected: applyDiscount(span(selected, hours.value, rate.value, true), discountArg.value),
-    max: applyDiscount(span(lines, maxHours ?? 0, rate.value, true), discountArg.value),
-  }
-})
-
-const discountArg = computed(() => {
-  const { type, value } = quoteDiscount.value
-
-  if (value === null || Number.isNaN(value)) {
-    return { type: null, value: null }
-  }
-
-  return {
-    type: type || null,
-    value: type === 'percentage' ? value / 100 : value,
-  }
-})
-
-const total = computed(() => applyDiscount(quoteSubtotal.value, discountArg.value))
-
-// Q-04 friert das erst beim Versenden ein (Quote::computeVat()) — bis dahin
-// zeigt der Builder dieselbe Live-Rechnung aus den aktuellen
-// Studio-Einstellungen, die die Portal-Vorschau daneben auch zeigt.
-// #412: eine Zeile je Steuersatz. Bei einem Satz ist das die eine Zeile,
-// die hier immer stand.
-const vatRows = computed(() =>
-  vatLines(
-    chargedRows.value.map((row) => ({ netTotal: lineAmount(quoteRowToLine(row)), vatRate: row.vatRate })),
-    props.vatSettings.rate,
-    total.value,
-    props.mode === 'choice' ? timeTotal.value : 0,
-  ),
-)
-const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0))
 </script>
 
 <template>
@@ -233,7 +199,7 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
           </div>
           <span class="flex items-center gap-2 text-small text-ink-2">
             <span class="rounded-[10px] bg-sunk-2 px-2 py-1 text-small  font-semibold">{{ $t('quotes.automatic') }}</span>
-            <span class="tabular-nums">{{ formatEuros(timeTotal) }}</span>
+            <span class="tabular-nums">{{ formatEuros(figures?.timeAmount ?? 0) }}</span>
           </span>
         </div>
       </div>
@@ -244,8 +210,11 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
         :quote-id="quoteId"
         :can-manage-catalog="canManageCatalog"
         :row="entry.row"
-        :vat-mode="vatSettings.mode"
+        :amount="figures?.lines[entry.index] ?? 0"
+        :vat-mode="vat.mode"
+        :prices-include-vat="draft.pricesIncludeVat"
         :invoice="invoice"
+        :import-rates="importRates"
         :unit-price-error="errors?.[`items.${entry.index}.unit_price`]"
         :discount-error="errors?.[`items.${entry.index}.discount`] ?? errors?.[`items.${entry.index}.discount_value`]"
         :open="isOpen(entry.index)"
@@ -262,7 +231,7 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
 
     <div class="flex items-baseline gap-2 pl-1">
       <div class="flex-1">
-        <QuoteInsertRow :packages="packages" :catalog-items="catalogItems" @insert="insert" />
+        <QuoteInsertRow :packages="packages" :catalog-items="catalogItems" :prices-include-vat="draft.pricesIncludeVat" @insert="insert" />
       </div>
     </div>
 
@@ -270,9 +239,9 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
     <div class="flex items-start gap-8 max-[640px]:flex-col max-[640px]:gap-4">
       <div v-if="$slots.default" class="min-w-0 flex-1 max-[640px]:w-full"><slot /></div>
       <div class="ml-auto flex w-[220px] flex-none flex-col gap-2 pt-2">
-        <div class="flex justify-between text-small text-ink-2">
+        <div v-if="!figures?.offset" class="flex justify-between text-small text-ink-2">
           <span>{{ $t('quotes.subtotal') }}</span>
-          <span class="tabular-nums">{{ formatEuros(quoteSubtotal) }}</span>
+          <span class="tabular-nums">{{ formatEuros(figures?.subtotal ?? 0) }}</span>
         </div>
         <div class="flex items-start justify-between gap-2 text-small text-ink-2">
           <span class="pt-2">{{ $t('quotes.discount') }}</span>
@@ -287,36 +256,46 @@ const vat = computed(() => vatRows.value.reduce((sum, line) => sum + line.vat, 0
           />
         </div>
         <div class="flex justify-between border-t border-rule pt-2 text-body font-semibold">
-          <span>{{ $t(vatSettings.mode === 'standard' ? 'quotes.net' : 'quotes.total') }}</span>
-          <span class="tabular-nums">{{ formatEuros(total) }}</span>
+          <span>{{ $t(vat.mode === 'standard' ? 'quotes.net' : 'quotes.total') }}</span>
+          <span class="tabular-nums">{{ formatEuros(figures?.net ?? 0) }}</span>
         </div>
   
-        <template v-if="vatSettings.mode === 'standard'">
-          <div v-for="line in vatRows" :key="line.rate" class="flex justify-between text-small text-ink-2">
+        <template v-if="vat.mode === 'standard'">
+          <div v-for="line in figures?.vatLines" :key="line.rate" class="flex justify-between text-small text-ink-2">
             <span>{{ $t('quotes.vat', { rate: formatPercent(line.rate) }) }}</span>
             <span class="tabular-nums">{{ formatEuros(line.vat) }}</span>
           </div>
           <div class="flex justify-between border-t border-rule pt-2 text-body font-semibold">
             <span>{{ $t('quotes.total') }}</span>
-            <span class="tabular-nums">{{ formatEuros(total + vat) }}</span>
+            <span class="tabular-nums">{{ formatEuros((figures?.offset ? figures.total : figures?.gross) ?? 0) }}</span>
           </div>
+          <template v-if="figures?.offset">
+            <div class="flex justify-between text-small text-ink-2">
+              <span>{{ $t('quotes.offset') }}</span>
+              <span class="tabular-nums">−{{ formatEuros(figures.offset) }}</span>
+            </div>
+            <div class="flex justify-between text-body font-semibold">
+              <span>{{ $t('quotes.payable') }}</span>
+              <span class="tabular-nums">{{ formatEuros(figures.gross) }}</span>
+            </div>
+          </template>
         </template>
-        <p v-else-if="vatSettings.note" class="text-small  text-ink-2">{{ vatSettings.note }}</p>
+        <p v-else-if="vat.note" class="text-small  text-ink-2">{{ vat.note }}</p>
       </div>
     </div>
 
     <div v-if="mode === 'choice'" class="grid grid-cols-3 gap-2 pt-2">
       <div class="rounded-[16px] bg-sunk p-4">
         <div class="text-small  font-semibold text-ink-2">{{ $t('quotes.spanMin') }}</div>
-        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(tiles.min) }}</div>
+        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(figures?.span.min ?? 0) }}</div>
       </div>
       <div class="rounded-[16px] bg-[var(--accent-bg)] p-4 text-[var(--accent)]">
         <div class="text-small  font-semibold">{{ $t('quotes.spanPreselected') }}</div>
-        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(tiles.preselected) }}</div>
+        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(figures?.span.preselected ?? 0) }}</div>
       </div>
       <div class="rounded-[16px] bg-sunk p-4">
         <div class="text-small  font-semibold text-ink-2">{{ $t('quotes.spanMax') }}</div>
-        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(tiles.max) }}</div>
+        <div class="mt-2 text-title  font-semibold  tabular-nums">{{ formatEuros(figures?.span.max ?? 0) }}</div>
       </div>
     </div>
   </div>

@@ -10,10 +10,11 @@ export type InvoicePage = {
   metaRows: [string, string][]
   description: string
   lines: { title: string; quantity: string; unitPrice: string; discount: string; total: string; vatRate: string }[]
-  deposits: { title: string; number: string; date: string; net: string; vat: string; gross: string }[]
+  deposits: { title: string; number: string; date: string; net: string; vat: string; gross: string; untaxed?: boolean }[]
   depositsVat?: string | null
   gross?: string
   totalGross: string
+  pricesIncludeVat?: boolean
   deviation?: string
   smallBusiness?: boolean
   showVatRates?: boolean
@@ -40,8 +41,9 @@ function lineDetail(line: InvoicePage['lines'][number]): string {
 
 function depositDetail(deposit: InvoicePage['deposits'][number]): string {
   return [
-    t('portal.invoiceDeposit', { number: deposit.number, date: deposit.date }),
-    !props.invoice.smallBusiness && deposit.net && deposit.vat
+    deposit.number ? t('portal.invoiceDeposit', { number: deposit.number, date: deposit.date }) : null,
+    !props.invoice.smallBusiness && deposit.untaxed ? t('portal.invoiceDepositUntaxed') : null,
+    !props.invoice.smallBusiness && !deposit.untaxed && deposit.net && deposit.vat
       ? t('portal.invoiceDepositTax', { net: deposit.net, vat: deposit.vat })
       : null,
   ]
@@ -79,7 +81,7 @@ const META_ROW = '[&>td]:py-1 [&>td]:align-top [&>td]:text-body [&>td]:text-mute
           <td>{{ line.total }}</td>
         </tr>
         <tr :class="[ROW, '[&>td]:border-t [&>td]:border-border [&>td]:pt-3!']">
-          <td>{{ $t('portal.invoiceServiceTotal') }}</td>
+          <td>{{ $t(invoice.pricesIncludeVat === false && !invoice.smallBusiness ? 'portal.invoiceServiceTotalWithVat' : 'portal.invoiceServiceTotal') }}</td>
           <td>{{ invoice.totalGross }}</td>
         </tr>
         <tr v-if="invoice.deviation" :class="[ROW, '[&>td]:py-1! [&>td]:text-muted-foreground']">

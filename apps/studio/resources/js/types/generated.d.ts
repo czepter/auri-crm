@@ -10,7 +10,7 @@ export type AutomationRunStatus = 'pending' | 'sent' | 'failed' | 'skipped' | 'a
 export type AutomationTriggerType = 'event' | 'date_offset';
 export type LegacyRuleOutcome = 'covered' | 'replaced' | 'own' | 'inactive' | 'discarded' | 'review';
 export type WorkflowMode = 'off' | 'draft' | 'automatic';
-export type WorkflowReason = 'mode_off' | 'mode_paused' | 'studio_paused' | 'missing_facts' | 'auto_send_locked' | 'no_recipient' | 'no_consent' | 'unsubscribed' | 'case_closed' | 'customer_replied' | 'case_settled' | 'condition_unknown' | 'wait_unsupported' | 'anchor_missing' | 'action_unavailable' | 'node_missing' | 'interrupted' | 'step_failed' | 'too_many_failures' | 'late' | 'rescheduled' | 'discarded' | 'no_wish_date' | 'care_mail_quota' | 'rollback' | 'legacy_sent' | 'step_off' | 'case_booked' | 'retried' | 'error_stop' | 'contact_erased' | 'contact_erased_unnamed';
+export type WorkflowReason = 'mode_off' | 'mode_paused' | 'studio_paused' | 'missing_facts' | 'auto_send_locked' | 'no_recipient' | 'no_consent' | 'unsubscribed' | 'case_closed' | 'customer_replied' | 'studio_replied' | 'case_settled' | 'condition_unknown' | 'wait_unsupported' | 'anchor_missing' | 'action_unavailable' | 'node_missing' | 'interrupted' | 'step_failed' | 'too_many_failures' | 'late' | 'rescheduled' | 'discarded' | 'no_wish_date' | 'care_mail_quota' | 'rollback' | 'legacy_sent' | 'step_off' | 'case_booked' | 'booking_confirmed' | 'retried' | 'error_stop' | 'contact_erased' | 'contact_erased_unnamed';
 export type WorkflowRunStatus = 'running' | 'waiting' | 'done' | 'stopped' | 'failed';
 export type WorkflowStepResult = 'sent' | 'draft' | 'skipped' | 'stopped' | 'failed' | 'rescheduled' | 'checked';
 export type WorkflowVersionStatus = 'draft' | 'published' | 'archived';
@@ -23,6 +23,9 @@ id: string,
 title: string,
 description: string | null,
 unitPrice: number | null,
+taxCategory: string,
+netPrice: number | null,
+endPrice: number | null,
 };
 export type PackageData = {
 id: string,
@@ -42,6 +45,7 @@ bookedCount: number,
 showcaseCount: number,
 galleryPresetId: string | null,
 albumLimit: number | null,
+albumExtraPriceCents: number | null,
 };
 export type PackageItemData = {
 id: string,
@@ -50,10 +54,13 @@ description: string | null,
 quantity: number,
 unitPrice: number | null,
 vatRate: number | null,
+taxCategory: string | null,
 selectable: boolean,
 selected: boolean,
 outcome: string | null,
 hasImage: boolean,
+netPrice: number | null,
+endPrice: number | null,
 };
 export type PortalServiceData = {
 id: string,
@@ -147,6 +154,18 @@ time: string | null,
 what: string,
 who: string | null,
 projectId: string | null,
+};
+export type CaseDocumentData = {
+id: string,
+kind: string,
+title: string,
+status: string,
+viewedAt: string | null,
+lastViewedAt: string | null,
+viewCount: number,
+href: string,
+answeredCount: number | null,
+questionCount: number | null,
 };
 export type CaseHistoryData = {
 rows: App.Crm.Data.CaseHistoryRowData[],
@@ -748,6 +767,7 @@ name: string,
 access: string,
 }[] | null,
 viewMode: string | null,
+watermarkText: string | null,
 downloadRule: string | null,
 downloadSizes: string[] | null,
 permissions: Record<string, Record<string, boolean>> | null,
@@ -767,6 +787,18 @@ expiresAt: string | null,
 cover: string | null,
 status: string,
 downloadRule: string,
+eventDate: string | null,
+actionGroup: string | null,
+albumListStatus: string | null,
+albumSelectedCount: number | null,
+albumLimit: number | null,
+downloadBlockedByPayment: boolean,
+downloadInvoiceOpenAmount: number | null,
+viewCount: number,
+downloadCount: number,
+neverViewed: boolean,
+neverDownloaded: boolean,
+expiringWithinDays: number | null,
 };
 }
 }
@@ -802,6 +834,11 @@ contacts: App.Integration.Data.CaseContactReadData[],
 shoots: App.Integration.Data.ShootReadData[],
 quotes: App.Quotes.Data.QuoteData[],
 portalUrl: string | null,
+openPartialReply: {
+sendToken: string,
+subject: string,
+body: string,
+} | null,
 };
 export type CaseLeadReadData = {
 stage: string,
@@ -937,6 +974,7 @@ role: string,
 export type StudioSettingsReadData = {
 vatMode: string,
 vatRate: number,
+pricesIncludeVat: boolean,
 quoteValidityDays: number,
 paymentTermDays: number,
 depositPercentage: number,
@@ -1006,6 +1044,7 @@ id: string,
 number: string,
 issuedOn: string,
 amount: number,
+refundAmount: number,
 reason: string | null,
 invoiceId: string,
 invoiceNumber: string,
@@ -1015,6 +1054,8 @@ contact: string | null,
 hasDocument: boolean,
 imported: boolean,
 fileName: string | null,
+stripeRefundSkippedAt: string | null,
+stripeRefundSkippedByName: string | null,
 };
 export type InvoiceDetailData = {
 row: App.Payments.Data.InvoiceRowData,
@@ -1022,6 +1063,7 @@ recipient: string | null,
 quoteId: string | null,
 quoteNumber: string | null,
 items: {
+position: number,
 title: string,
 description: string | null,
 quantity: number,
@@ -1038,6 +1080,7 @@ rate: number,
 net: number,
 vat: number,
 }[],
+offsetAmount: number,
 timeline: App.Documents.Data.TimelineEntryData[],
 undoablePaymentId: string | null,
 undatedTickId: string | null,
@@ -1047,6 +1090,14 @@ id: string,
 label: string,
 paidOn: string,
 }[],
+undoablePayments: {
+id: string,
+label: string,
+paidAmount: number,
+paidOn: string | null,
+}[],
+stripeRefundReviewNeeded: boolean,
+hasStripePayment: boolean,
 };
 export type InvoiceRowData = {
 id: string,
@@ -1080,14 +1131,38 @@ creditNotes: {
 id: string,
 number: string,
 amount: number,
+refundAmount: number,
 issuedOn: string,
 reason: string | null,
 hasDocument: boolean,
 imported: boolean,
 fileName: string | null,
+stripeRefundSkippedAt: string | null,
+stripeRefundSkippedByName: string | null,
 }[],
 hasUndatedTick: boolean,
 hasPaidInstallment: boolean,
+firstReminderSentAt: string | null,
+secondReminderSentAt: string | null,
+lastRemindedAt: string | null,
+reminderPausedAt: string | null,
+reminderEscalatedAt: string | null,
+nextReminderOn: string | null,
+escalateOn: string | null,
+reminderInstallmentId: string | null,
+hasPendingStripePayment: boolean,
+mailRecipientName: string | null,
+mailRecipientEmail: string | null,
+mailBlocker: string | null,
+legacyReminded: boolean,
+automationInstallmentId: string | null,
+automationPausedAt: string | null,
+secondReminderDraftPending: boolean,
+refunded: number,
+refundable: number,
+canIssueCreditNote?: boolean,
+finalInvoiceNumber?: string | null,
+paidDueOn?: string | null,
 };
 export type PaymentInstallmentData = {
 id: string,
@@ -1114,6 +1189,7 @@ creditNotes: {
 id: string,
 number: string,
 amount: number,
+refundAmount: number,
 issuedOn: string,
 hasDocument: boolean,
 }[],
@@ -1136,6 +1212,8 @@ excess: number,
 } | null,
 covered: boolean,
 undoable: boolean,
+settleCreditable: number,
+serviceDate: string | null,
 };
 export type PaymentPlanData = {
 id: string,
@@ -1158,6 +1236,12 @@ id: string,
 number: string | null,
 gross: number,
 }[],
+openFreeInvoices?: {
+invoiceNumber: string,
+amount: number,
+}[],
+paidTotal: number,
+paidShare: number,
 };
 export type PortalInstallmentData = {
 portalState: string,
@@ -1187,6 +1271,7 @@ creditNotes: {
 id: string,
 number: string,
 amount: number,
+refundAmount: number,
 issuedOn: string,
 hasDocument: boolean,
 }[],
@@ -1209,9 +1294,10 @@ excess: number,
 } | null,
 covered: boolean,
 undoable: boolean,
+settleCreditable: number,
+serviceDate: string | null,
 };
 export type PortalPaymentPlanData = {
-paidTotal: number,
 id: string,
 total: number,
 openTotal: number,
@@ -1232,6 +1318,12 @@ id: string,
 number: string | null,
 gross: number,
 }[],
+openFreeInvoices?: {
+invoiceNumber: string,
+amount: number,
+}[],
+paidTotal: number,
+paidShare: number,
 };
 export type QuoteOfferData = {
 id: string,
@@ -1252,7 +1344,7 @@ namespace Enums {
 export type CancellationKind = 'correction' | 'void';
 export type OverdueReason = 'due_date_passed' | 'payment_failed';
 export type PaymentInstallmentStatus = 'scheduled' | 'paid' | 'invoiced' | 'cancelled' | 'partial';
-export type SettledVia = 'stripe' | 'transfer' | 'manual';
+export type SettledVia = 'stripe' | 'transfer' | 'cash' | 'paypal' | 'manual';
 }
 }
 namespace Privacy {
@@ -1314,6 +1406,7 @@ discountValue: number | null,
 discountAmount: number,
 discountHidden: boolean,
 net: number,
+pricesIncludeVat: boolean,
 vatMode: string,
 vatRate: number,
 vatNote: string | null,
@@ -1355,6 +1448,33 @@ fileName: string | null,
 timeAmount: number | null,
 acceptedVia: string | null,
 vatCoversTime: boolean,
+figures: App.Quotes.Data.QuoteFiguresData | null,
+};
+export type QuoteFiguresData = {
+lines: number[],
+shown: number[],
+subtotal: number,
+discountAmount: number,
+net: number,
+vatLines: {
+rate: number,
+net: number,
+vat: number,
+}[],
+vatAmount: number,
+gross: number,
+timeAmount: number,
+hourlyRate: number,
+stages: {
+label: string,
+amount: number,
+}[],
+span: {
+min: number,
+preselected: number,
+max: number,
+},
+groups: Record<string, number>,
 };
 export type QuoteItemData = {
 id: string,
@@ -1369,6 +1489,7 @@ discountValue: number | null,
 discountAmount: number,
 netTotal: number,
 vatRate: number | null,
+taxCategory: string | null,
 selectable: boolean,
 selected: boolean,
 outcome: string | null,
@@ -1419,6 +1540,11 @@ design: Record<string, string>,
 homeMode: string,
 homeRedirectUrl: string | null,
 homeNoindex: boolean,
+watermarkText: string | null,
+watermarkPosition: string,
+hasWatermarkLogo: boolean,
+hasCustomWatermarkLogo: boolean,
+watermarkLogoUrl: string | null,
 };
 export type NumberRangeData = {
 id: string,
@@ -1495,6 +1621,9 @@ bankBic: string | null,
 vatMode: string,
 vatRate: number,
 vatNote: string | null,
+taxedFrom: string | null,
+pricesIncludeVat: boolean,
+zeroRateNote: string | null,
 quoteValidityDays: number,
 paymentTermDays: number,
 depositPercentage: number,
@@ -1520,6 +1649,11 @@ mailFooterExtra: string | null,
 namespace Enums {
 export type FontPair = 'hanken' | 'fraunces' | 'cormorant' | 'grotesk';
 export type StudioExportKind = 'daten' | 'galerie';
+}
+}
+namespace Tax {
+namespace Enums {
+export type TaxCategory = 'standard' | 'reduced' | 'zero';
 }
 }
 }

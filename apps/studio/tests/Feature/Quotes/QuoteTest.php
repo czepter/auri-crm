@@ -322,7 +322,7 @@ describe('Q-04: VAT snapshot', function () {
             ->and($quote->vat_note)->toBe('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
     });
 
-    it('ignores studio_settings.vat_rate entirely under small_business, matching effectiveVatRate()', function () {
+    it('ignores studio_settings.vat_rate entirely under small_business', function () {
         // T-03's own rule: vat_rate is never zeroed by a mode switch, so a
         // studio holds e.g. 19% on file while small_business is active. The
         // snapshot must still charge nothing.
@@ -470,6 +470,8 @@ describe('Q-06: a sent quote is immutable at the model level', function () {
 // --- Q-06: revising a sent quote --------------------------------------------
 
 describe('Q-06: revising a sent quote', function () {
+    beforeEach(fn () => $this->travelTo('2026-10-15 12:00:00'));
+
     it('creates a new row carrying the predecessor\'s id, copying its items, discount and validity', function () {
         $project = ClientCase::factory()->create();
         $predecessor = Quote::factory()->for($project, 'case')->create([

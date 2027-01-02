@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { useQuoteCalculation } from '@/admin/lib/useQuoteFigures'
+import { type TaxCategory } from '@/lib/taxCategory'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { Link, router, useForm } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
@@ -9,7 +11,7 @@ import InvoicePreviewPane from '@/admin/components/payments/InvoicePreviewPane.v
 import DocumentPaper from '@/admin/components/document/DocumentPaper.vue'
 import LetterField from '@/admin/components/quote/LetterField.vue'
 import QuotePositionsCard from '@/admin/components/quote/QuotePositionsCard.vue'
-import { buildQuotePayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
+import { buildQuotePayload, calculationPayload, rowsFromInvoiceItems, validateQuoteDraft, type InvoiceItemPayload, type QuoteDraft, type VatSettings } from '@/admin/components/quote/quotePayload'
 import InvoiceDataGate from '@/admin/pages/Settings/panes/InvoiceDataGate.vue'
 import { Alert, AlertDescription } from '@/ui/alert'
 import { Button } from '@/ui/button'
@@ -24,6 +26,7 @@ type Rate = {
   id: string
   label: string
   amount: number
+  net: number
   dueOn: string
   unclear?: boolean
   quoteId?: string | null
@@ -42,10 +45,12 @@ type QuoteBilling = {
 type DraftPayload = {
   contact?: { name: string; email: string; street: string; postcode: string; city: string }
   issued_on?: string | null
+  service_on?: string | null
   due_on?: string | null
   discount_type?: string | null
   discount_value?: number | null
   items?: InvoiceItemPayload[]
+  prices_include_vat?: boolean
   intro?: string | null
   outro?: string | null
 }
@@ -60,6 +65,8 @@ type QuoteLine = {
   discountType?: string | null
   discountValue?: number | null
   vatRate: number | null
+  pricesIncludeVat?: boolean
+  taxCategory: TaxCategory
 }
 
 type QuoteGap = { quote: number; invoice: number }
@@ -78,6 +85,7 @@ const props = defineProps<{
   packages: App.Catalog.Data.PackageData[]
   catalogItems: App.Catalog.Data.CatalogItemData[]
   vatSettings: VatSettings
+  serviceDates?: Record<string, string>
   intro: string
   studioSettings: App.Settings.Data.StudioSettingsData
   missingInvoiceData: string[]
@@ -95,6 +103,15 @@ const contact = ref(props.draft?.contact ?? null)
 const newContact = ref(saved?.contact ?? null)
 const isoDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const issuedOn = ref(saved?.issued_on ?? isoDate(new Date()))
+const serviceOn = ref(saved?.service_on ?? '')
+const shownServiceOn = computed({
+  get: () => serviceOn.value || props.serviceDates?.[project.value?.id ?? ''] || '',
+  set: (date: string) => { serviceOn.value = date },
+})
+// The server falls back to the delivery or shoot date, so the field has to hold it before anything is issued.
+watch(() => project.value?.id, (id) => {
+  if (id && !props.serviceDates?.[id]) router.reload({ data: { projekt: id }, only: ['serviceDates'] })
+})
 const inDays = (days: number, from = issuedOn.value) => {
   const date = new Date(`${from || isoDate(new Date())}T00:00`)
   date.setDate(date.getDate() + days)
@@ -135,6 +152,7 @@ const draft = ref<QuoteDraft>({
   timeTitle: null,
   timeDescription: null,
   timeSortOrder: 0,
+  pricesIncludeVat: saved?.prices_include_vat ?? props.studioSettings.pricesIncludeVat,
 })
 
 // IssueInvoice refuses a project without a usable primary contact (AURIC-357).
@@ -168,7 +186,7 @@ function asTaken(lines: QuoteLine[]) {
         && row.quantity === line.quantity
         && eurosToCents(row.unitPrice) === line.unitPrice
         && row.discount === formatDiscount(line.discountType ?? null, line.discountValue ?? null)
-        && row.vatRate === line.vatRate
+        && row.taxCategory === line.taxCategory
     })
 }
 
@@ -184,10 +202,8 @@ const quoteOffers = computed(() => (project.value ? props.quoteOffers[project.va
   return { ...offer, open: lines.filter((line) => !rowOf(line)), gap: offer.gap && asTaken(lines) ? offer.gap : null }
 }))
 
-const doubleBillingWarnings = computed(() => {
-  if (!project.value) return []
-
-  const billing = props.quoteBilling?.[project.value.id] ?? []
+// The accepted quote each row bills a line of; null for a rate and for a free position.
+const rowQuotes = computed(() => {
   const quoteByItem = new Map<string, string>()
   const quoteByTime = new Map<string, string>()
 
@@ -197,56 +213,32 @@ const doubleBillingWarnings = computed(() => {
     if (line.timeQuoteId) quoteByTime.set(line.timeQuoteId, line.quoteId)
   }
 
-  const built = buildQuotePayload(draft.value, { canManageCatalog: false })
-  const netByQuoteAndRate = new Map<string, Map<number, number>>()
-  const pickedQuotes = new Set<string>()
+  return draft.value.rows.map((row) => row.installmentId
+    ? null
+    : (row.quoteItemId ? quoteByItem.get(row.quoteItemId) : undefined) ?? (row.timeQuoteId ? quoteByTime.get(row.timeQuoteId) : undefined) ?? null)
+})
 
-  draft.value.rows.forEach((row, index) => {
-    if (row.installmentId) {
-      const rate = projectRates.value.find((candidate) => candidate.id === row.installmentId)
-      if (rate?.quoteId) pickedQuotes.add(rate.quoteId)
-      return
-    }
+const addedFree = useQuoteCalculation(() => (rowQuotes.value.some(Boolean) ? calculationPayload(draft.value, rowQuotes.value) : { items: [] }))
 
-    const quoteId = (row.quoteItemId ? quoteByItem.get(row.quoteItemId) : undefined)
-      ?? (row.timeQuoteId ? quoteByTime.get(row.timeQuoteId) : undefined)
-    if (!quoteId) return
+const doubleBillingWarnings = computed(() => {
+  if (!project.value) return []
 
-    const item = built.items[index]
-    const raw = (item?.quantity ?? 1) * (item?.unit_price ?? 0)
-    const discount = item?.discount_type === 'percentage'
-      ? Math.round(raw * (item.discount_value ?? 0) / 10_000)
-      : item?.discount_type === 'amount'
-        ? Math.min(raw, item.discount_value ?? 0)
-        : 0
-    const net = raw - discount
-    const rateBp = props.vatSettings.mode === 'small_business' ? 0 : (item?.vat_rate ?? props.vatSettings.rate)
+  const billing = props.quoteBilling?.[project.value.id] ?? []
+  const pickedQuotes = new Set(draft.value.rows.flatMap((row) => {
+    const quoteId = row.installmentId ? projectRates.value.find((candidate) => candidate.id === row.installmentId)?.quoteId : null
 
-    let byRate = netByQuoteAndRate.get(quoteId)
-    if (!byRate) {
-      byRate = new Map<number, number>()
-      netByQuoteAndRate.set(quoteId, byRate)
-    }
-    byRate.set(rateBp, (byRate.get(rateBp) ?? 0) + net)
-  })
-
-  const addedFreeByQuote = new Map<string, number>()
-  for (const [quoteId, byRate] of netByQuoteAndRate) {
-    let gross = 0
-    for (const [rateBp, net] of byRate) {
-      gross += net + Math.round(net * rateBp / 10_000)
-    }
-    addedFreeByQuote.set(quoteId, gross)
-  }
+    return quoteId ? [quoteId] : []
+  }))
+  const addedFreeByQuote = addedFree.value?.figures.groups ?? {}
 
   return billing.flatMap((summary) => {
-    const addedFree = addedFreeByQuote.get(summary.id) ?? 0
-    const touches = addedFree > 0 || pickedQuotes.has(summary.id)
+    const added = addedFreeByQuote[summary.id] ?? 0
+    const touches = added > 0 || pickedQuotes.has(summary.id)
     if (!touches || summary.gross <= 0) return []
 
-    const endTotal = summary.freeBilled + addedFree + summary.planTotal
+    const endTotal = summary.freeBilled + added + summary.planTotal
     const excess = endTotal - summary.gross
-    if (excess <= 1 || summary.freeBilled + addedFree <= 0) return []
+    if (excess <= 1 || summary.freeBilled + added <= 0) return []
 
     return [{
       id: summary.id,
@@ -258,6 +250,31 @@ const doubleBillingWarnings = computed(() => {
   })
 })
 
+// A quote's lines bring their unit along, but a typed number never changes its own.
+const lineModes = computed(() => draft.value.rows
+  .map((row) => projectLines.value.find((line) => (line.id ? row.quoteItemId === line.id : row.timeQuoteId === line.timeQuoteId))?.pricesIncludeVat)
+  .filter((mode) => mode !== undefined))
+const wantedMode = computed(() => lineModes.value[0] ?? props.studioSettings.pricesIncludeVat)
+const isAmount = (discount: string) => discount !== '' && !discount.includes('%')
+const hasTyped = computed(() => isAmount(draft.value.discount) || draft.value.rows.some((row) =>
+  !row.installmentId && !row.quoteItemId && !row.timeQuoteId && (String(row.unitPrice) !== '' || isAmount(row.discount))))
+const priceModeConflict = computed(() => hasTyped.value && wantedMode.value !== draft.value.pricesIncludeVat)
+
+// Also on leaving a field, not on every keystroke: a price cleared to be retyped keeps its unit.
+function followWantedMode() {
+  const included = wantedMode.value
+  if (hasTyped.value || draft.value.pricesIncludeVat === included) return
+
+  draft.value.pricesIncludeVat = included
+  draft.value.rows = draft.value.rows.map((row) => {
+    const rate = projectRates.value.find((candidate) => candidate.id === row.installmentId)
+
+    return rate ? { ...row, unitPrice: centsToEuros(included ? rate.amount : rate.net) } : row
+  })
+}
+
+watch([wantedMode, () => draft.value.rows.length], followWantedMode)
+
 function takeLines(lines: QuoteLine[]) {
   draft.value.rows = [...draft.value.rows, ...lines.map((line) => ({
     title: line.title,
@@ -265,7 +282,7 @@ function takeLines(lines: QuoteLine[]) {
     quantity: line.quantity,
     unitPrice: centsToEuros(line.unitPrice),
     discount: formatDiscount(line.discountType ?? null, line.discountValue ?? null),
-    vatRate: line.vatRate,
+    taxCategory: line.taxCategory,
     selectable: false,
     selected: false,
     outcome: '',
@@ -277,17 +294,13 @@ function takeLines(lines: QuoteLine[]) {
 
 // The row shows the rate's net at the studio's rate; the server bills the gross itself.
 function pick(rate: Rate) {
-  const net = props.vatSettings.mode === 'small_business'
-    ? rate.amount
-    : Math.floor((rate.amount * 10_000 + Math.floor((10_000 + props.vatSettings.rate) / 2)) / (10_000 + props.vatSettings.rate))
-
   draft.value.rows = [...draft.value.rows, {
     title: rate.label,
     description: '',
     quantity: 1,
-    unitPrice: centsToEuros(net),
+    unitPrice: centsToEuros(draft.value.pricesIncludeVat ? rate.amount : rate.net),
     discount: '',
-    vatRate: null,
+    taxCategory: 'standard',
     selectable: false,
     selected: false,
     outcome: '',
@@ -303,11 +316,14 @@ const payload = computed(() => {
     contact_id: contact.value?.id,
     contact: newContact.value ?? undefined,
     case_id: project.value?.id,
+    // Without a typed number there is no unit to keep: the lines' or the studio's applies.
+    prices_include_vat: hasTyped.value ? quote.prices_include_vat : wantedMode.value,
     issued_on: issuedOn.value || null,
+    service_on: serviceOn.value || null,
     due_on: dueOn.value || null,
     discount_type: quote.discount_type,
     discount_value: quote.discount_value,
-    items: quote.items.map((item, index) => ({ ...item, installment_id: draft.value.rows[index].installmentId, quote_item_id: draft.value.rows[index].quoteItemId, time_quote_id: draft.value.rows[index].timeQuoteId })),
+    items: quote.items.map((item, index) => ({ ...item, tax_category: draft.value.rows[index].installmentId ? undefined : item.tax_category, installment_id: draft.value.rows[index].installmentId, quote_item_id: draft.value.rows[index].quoteItemId, time_quote_id: draft.value.rows[index].timeQuoteId })),
     ...texts.value,
   }
 })
@@ -318,6 +334,7 @@ const clientErrors = ref<Record<string, string>>({})
 const errors = computed<Record<string, string | undefined>>(() => ({
   ...(form.errors as Record<string, string | undefined>),
   ...clientErrors.value,
+  ...(priceModeConflict.value ? { prices_include_vat: t('invoicesCreate.priceModesMixed') } : {}),
 }))
 const lineError = computed(() =>
   errors.value.discount
@@ -335,7 +352,7 @@ onUnmounted(stopLive)
 function validate(): boolean {
   clientErrors.value = validateQuoteDraft(draft.value, { amount: t('common.invalid.amount'), discount: t('common.invalid.discount') })
 
-  return Object.keys(clientErrors.value).length === 0
+  return !priceModeConflict.value && Object.keys(clientErrors.value).length === 0
 }
 
 function submit() {
@@ -381,7 +398,7 @@ function saveDraft() {
       <InvoicePreviewPane v-if="previewing" class="mx-auto max-w-[900px]" :payload="payload" />
 
       <DocumentPaper v-show="!previewing" :studio="studioSettings.displayName ?? ''" :kind="$t('invoicesCreate.paperKind')" :date="dayWithWeekday(issuedOn || null)">
-        <form id="invoice" class="grid content-start gap-4" @submit.prevent="submit">
+        <form id="invoice" class="grid content-start gap-4" @submit.prevent="submit" @focusout="followWantedMode">
           <div class="grid grid-cols-[minmax(0,1fr)_260px] items-start gap-8 max-[640px]:grid-cols-1 max-[640px]:gap-4">
             <Field :label="$t('invoicesCreate.recipient')" :error="errors['contact.name'] ?? errors.contact_id">
               <div v-if="newContact" class="grid grid-cols-2 gap-2">
@@ -411,6 +428,9 @@ function saveDraft() {
             <div class="grid gap-2">
               <Field v-slot="{ id }" :label="$t('payments.invoiceDate')" :error="errors.issued_on">
                 <DatePicker :id="id" v-model="issuedOn" required />
+              </Field>
+              <Field v-slot="{ id }" :label="$t('payments.serviceOn')" :error="errors.service_on">
+                <DatePicker :id="id" v-model="shownServiceOn" />
               </Field>
               <template v-if="hasFreeRows || billsLateRate || !draft.rows.length">
                 <Field v-slot="{ id }" :label="$t('payments.dueOn')" :error="errors.due_on">
@@ -466,7 +486,7 @@ function saveDraft() {
             <LetterField v-model="texts.intro" bare />
           </Field>
 
-          <Field :label="$t('quotes.items')" :error="errors.items ?? lineError">
+          <Field :label="$t('quotes.items')" :error="errors.items ?? errors.prices_include_vat ?? lineError">
             <QuotePositionsCard
               v-model="draft"
               mode="classic"
@@ -475,6 +495,8 @@ function saveDraft() {
               :packages="packages"
               :catalog-items="catalogItems"
               :vat-settings="vatSettings"
+              :service-on="shownServiceOn"
+              :invoice-payload="payload"
               :errors="errors"
             >
               <Field :label="$t('quotes.outro')">

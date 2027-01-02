@@ -22,8 +22,11 @@ return [
     // Said the same way whether or not the address has an account.
     'reset_sent' => 'Falls ein Konto zu dieser Adresse gehört, ist die E-Mail unterwegs.',
     'reset_done' => 'Passwort geändert. Jetzt anmelden.',
+    'reset_done_passkeys' => 'Passwort geändert. Passkeys wurden gelöscht und müssen neu angelegt werden.',
+    'password_changed' => 'Passwort geändert.',
     'password' => 'Das angegebene Passwort ist nicht korrekt.',
     'throttle' => 'Zu viele Anmeldeversuche. Bitte in :seconds Sekunden erneut versuchen.',
+    'throttle_account' => 'Zu viele Anmeldeversuche. Bitte in :seconds Sekunden erneut versuchen, das Passwort zurücksetzen oder mit Passkey anmelden.',
 
     // Uniform for a wrong code, an expired one and a spent recovery code —
     // which of the three it was is not something to tell the browser.

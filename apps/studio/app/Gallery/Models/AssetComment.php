@@ -23,7 +23,7 @@ class AssetComment extends Model
     use HasFactory;
     use HasPublicId;
 
-    protected $fillable = ['gallery_version_id', 'asset_key', 'guest_identifier', 'body', 'contact_id', 'user_id'];
+    protected $fillable = ['gallery_version_id', 'asset_key', 'guest_identifier', 'author_name', 'body', 'contact_id', 'user_id'];
 
     /**
      * G-01 (#229): set when a signed-in client did this, so the studio reads

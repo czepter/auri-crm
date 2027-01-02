@@ -166,7 +166,8 @@ class QuoteController extends Controller
             'valid_until' => $quote->valid_until?->toDateString(),
             'discount_type' => $quote->discount_type?->value,
             'items' => $quote->items->map(fn (QuoteItem $item) => [
-                ...$item->only(['title', 'description', 'quantity', 'unit_price', 'discount_value', 'vat_rate', 'selectable', 'selected', 'outcome']),
+                ...$item->only(['title', 'description', 'quantity', 'unit_price', 'discount_value', 'selectable', 'selected', 'outcome']),
+                'tax_category' => $item->taxCategory()->value,
                 'discount_type' => $item->discount_type?->value,
                 'id' => $item->public_id,
             ])->all(),

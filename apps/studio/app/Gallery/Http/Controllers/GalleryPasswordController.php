@@ -118,6 +118,9 @@ class GalleryPasswordController extends Controller
             ],
             'intro' => $gallery->intro_enabled,
             'locked' => $gallery->view_mode === 'locked',
+            'needsEmailVerification' => ! $isClient
+                && $gallery->requiresVerifiedEmail()
+                && ! $claims->has($gallery, GalleryAccessSession::EMAIL, $gallery->email_verification_version),
             'downloadAfterPayment' => $gallery->download_rule === 'after_payment' && ! GalleryDownloadGate::allows($gallery),
             'payUrl' => $payUrl,
             // AURIC-122: what the banner above the grid names; null whenever
@@ -267,13 +270,21 @@ class GalleryPasswordController extends Controller
     private function album(Gallery $gallery): array
     {
         $album = $this->withAlbum($gallery)->firstWhere('is_album', true);
+        $count = $album->pictureCount();
 
         return [
-            'count' => $album->pictureCount(),
+            'count' => $count,
             'limit' => $gallery->album_limit,
             'status' => $album->status(),
+            'locked' => $album->isLocked(),
+            'deadlineOn' => $gallery->album_deadline_on?->format('Y-m-d'),
+            'deadlinePassed' => $gallery->isAlbumDeadlinePassed(),
+            'extraPriceCents' => $gallery->album_extra_price_cents,
+            'extraCount' => $gallery->albumExtraCount($count),
+            'surchargeCents' => $gallery->albumSurchargeCents($count),
             'sentAt' => $album->sent_at?->toIso8601String(),
             'acceptedAt' => $album->accepted_at?->toIso8601String(),
+            'submittedNote' => $album->submitted_note,
         ];
     }
 

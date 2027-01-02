@@ -42,6 +42,7 @@ class GalleryImageController extends Controller
         abort_if($gallery->view_mode === 'locked', 403);
         abort_if(WithheldAssets::keys($gallery, [$key]) !== [], 404);
         $watermark = GalleryWatermark::for($gallery);
+        $clientOnly = ! $galleryVersion->sees($key, false);
 
         return response(ImageVariant::deliver($key, $width, $format, $watermark), 200, [
             'Content-Type' => ImageVariant::mimeType($format),
@@ -49,8 +50,13 @@ class GalleryImageController extends Controller
             // changes which GalleryVersion a gallery's currentVersion
             // points at (see GalleryReadController), it never rewrites this
             // one's contents.
-            // Das Wasserzeichen wechselt an der Galerie, nicht an der Fassung.
-            'Cache-Control' => $watermark === null ? 'public, max-age=31536000, immutable' : 'private, max-age=300',
+            // Das Wasserzeichen wechselt an der Galerie, nicht an der Fassung;
+            // kundenexklusive Fächer gehören nicht in geteilte Caches.
+            'Cache-Control' => match (true) {
+                $watermark !== null => 'private, max-age=300',
+                $clientOnly => 'private, max-age=31536000, immutable',
+                default => 'public, max-age=31536000, immutable',
+            },
         ]);
     }
 }

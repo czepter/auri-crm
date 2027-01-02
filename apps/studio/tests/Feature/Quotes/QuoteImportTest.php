@@ -285,7 +285,7 @@ it('edits an import through the form and moves it only with authority over both 
     $new = ClientCase::factory()->create();
     $quote = importedQuote([], $old, legacyPdf());
 
-    $this->get("/angebote/{$quote->public_id}/bearbeiten")->assertOk();
+    $this->get("/angebote/{$quote->public_id}/bearbeiten")->assertInertia(fn ($page) => $page->where('quote.vatEdited', false));
 
     Gate::before(fn ($user, $ability, $arguments) => $ability === 'manageContracts' && ($arguments[0] ?? null)?->is($new) ? false : null);
     $this->put("/angebote/{$quote->public_id}/hochgeladen", [...quoteBody($new), 'file' => null])->assertForbidden();

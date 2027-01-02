@@ -11,10 +11,11 @@ use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
 use App\Notifications\Contracts\Transactional;
+use App\Notifications\Support\ComposedParagraph;
 use App\Portal\Support\LegalTexts;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Models\Quote;
-use App\Quotes\Support\VatLines;
+use App\Tax\Support\TaxRates;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Number;
@@ -132,7 +133,7 @@ class QuoteSent extends Notification implements Transactional
         // Blank-line separated paragraphs that carry their own greeting, so
         // MailMessage's ->greeting() would double it.
         foreach (preg_split('/\n{2,}/', $custom !== '' ? $custom : trim($defaults['message'])) as $paragraph) {
-            $message->line($paragraph);
+            $message->line(ComposedParagraph::line($paragraph));
         }
 
         // The same figure QuoteWorkspace's own summaryRows shows: Rabatt only
@@ -148,7 +149,7 @@ class QuoteSent extends Notification implements Transactional
             $message->line('Netto: '.Number::currency($this->quote->net / 100, in: 'EUR', locale: 'de'));
 
             foreach ($this->quote->vatLines() as $line) {
-                $message->line('USt. '.VatLines::percent($line['rate']).' %: '.Number::currency($line['vat'] / 100, in: 'EUR', locale: 'de'));
+                $message->line('USt. '.TaxRates::percent($line['rate']).' %: '.Number::currency($line['vat'] / 100, in: 'EUR', locale: 'de'));
             }
 
             $message->line('Gesamtbetrag: '.Number::currency($this->quote->gross() / 100, in: 'EUR', locale: 'de'));

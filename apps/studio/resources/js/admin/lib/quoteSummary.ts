@@ -11,8 +11,8 @@ export function topLines<T extends { netTotal: number }>(items: T[], limit = 3):
   return { shown, rest: Math.max(0, items.length - shown.length) }
 }
 
-export function grossTotal(quote: { net: number; vatAmount: number; vatMode: string }): number {
-  return quote.vatMode === 'standard' ? quote.net + quote.vatAmount : quote.net
+export function grossTotal(quote: Pick<App.Quotes.Data.QuoteData, 'figures'>): number {
+  return quote.figures!.gross
 }
 
 /*
@@ -24,7 +24,7 @@ export function grossTotal(quote: { net: number; vatAmount: number; vatMode: str
 export function summaryRows(quote: App.Quotes.Data.QuoteData) {
   // total und discountAmount eines Stundensatz-Angebots schreibt erst AcceptQuote.
   const open = quote.hourlyRate !== null && quote.status !== 'accepted'
-  const subtotal = quote.net + quote.discountAmount
+  const subtotal = quote.figures!.subtotal
   const rows: { label: string; value: string; rate?: number }[] = quote.discountAmount && !open
     ? [
         { label: 'quotes.subtotal', value: formatEuros(subtotal) },
@@ -39,7 +39,7 @@ export function summaryRows(quote: App.Quotes.Data.QuoteData) {
       rows.push({ label: 'quotes.vat', value: formatEuros(line.vat), rate: line.rate })
     }
 
-    rows.push({ label: 'quotes.total', value: formatEuros(quote.net + (quote.vatAmount ?? 0)) })
+    rows.push({ label: 'quotes.total', value: formatEuros(grossTotal(quote)) })
   }
 
   return rows.map((row, index) => ({ ...row, last: index === rows.length - 1 }))

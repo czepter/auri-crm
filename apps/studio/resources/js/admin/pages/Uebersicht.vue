@@ -1,493 +1,994 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { Link, router } from "@inertiajs/vue3";
-import { useI18n } from "vue-i18n";
-import { completeTask } from "@/admin/lib/undoable";
-import AdminLayout from "@/admin/layouts/AdminLayout.vue";
-import Page from "@/ui/page/Page.vue";
-import PageHead from "@/ui/page/PageHead.vue";
-import Panel from "@/admin/components/crm/Panel.vue";
-import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/ui/dropdown-menu";
-import { formatEurosRounded } from "@/lib/money";
-import { groupEntries } from "@/admin/lib/groupEntries";
-import { NOTICEABLE_DAYS, since } from "@/admin/lib/leadQueue";
-import { dayMonth, longDate, monthLabel } from '@/admin/lib/dates'
+import { computed, ref } from 'vue'
+import { Link, router, usePage } from '@inertiajs/vue3'
+import { useI18n } from 'vue-i18n'
+import { toast } from 'vue-sonner'
+import AdminLayout from '@/admin/layouts/AdminLayout.vue'
+import Page from '@/ui/page/Page.vue'
+import { Button } from '@/ui/button'
+import { Checkbox } from '@/ui/checkbox'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
+import {
+  SlideOver,
+  SlideOverBody,
+  SlideOverContent,
+  SlideOverHeader,
+  SlideOverTitle,
+} from '@/ui/slide-over'
+import InvoiceReminderDrawer from '@/admin/components/payments/InvoiceReminderDrawer.vue'
+import InstallmentPaidDialog from '@/admin/components/payments/InstallmentPaidDialog.vue'
+import InquiryReplyWorkspace from '@/admin/components/crm/InquiryReplyWorkspace.vue'
+import BookingWorkspace from '@/admin/components/crm/BookingWorkspace.vue'
+import type { BookingPreview } from '@/admin/components/crm/BookingWorkspace.vue'
+import { completeTask } from '@/admin/lib/undoable'
+import { formatEurosRounded } from '@/lib/money'
+import { dayMonth, dayWithWeekday, longDate } from '@/admin/lib/dates'
 
-type Entry = {
-    date: string;
-    time: string | null;
-    what: string;
-    where: string | null;
-    away: boolean;
-    href: string | null;
-};
-
-type Activity = { text: string; href: string; when: string; fresh: boolean };
-
-const props = defineProps<{
-    today: string;
-    range: "30" | "90" | "year";
-    entries: Entry[];
-    pipeline: { total: number; priorYear: number | null };
-    payments: {
-        open: number;
-        overdue: number;
-        overdueItems: { label: string; href: string; amount: number }[];
-        overdueSinceDays: number | null;
-        nextDueOn: string | null;
-        nextAmount: number | null;
-    };
-    quotes: { sent: number; accepted: number; priorSent: number | null; priorAccepted: number | null };
-    shoots: { count: number; priorYear: number | null };
-    activity: Activity[];
-    tasks: App.Crm.Data.TaskRowData[];
-    openTasks: number;
-    todo: App.Crm.Data.DomainRowData[];
-    dunning: App.Crm.Data.DomainRowData[];
-    leads: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[];
-    projects: { key: string; rows: App.Crm.Data.CaseQueueRowData[] }[];
-    galleries: App.Crm.Data.DomainRowData[];
-}>();
-
-const { t } = useI18n();
-
-const heading = computed(() =>
-    longDate(props.today),
-);
-
-// Das Jahr steht nur, wo es nicht das laufende ist.
-function dayOf(date: string) {
-    const other = date.slice(0, 4) !== props.today.slice(0, 4);
-    return dayMonth(date, other);
+export type StartOfDayKpis = {
+  open: number
+  overdue: number
+  pendingQuotes: number
+  receivedThisMonth: number
+  creditedThisMonth?: number
+  receivedCount: number
+  receivedMonth: string
 }
 
-const activityGroups = computed(() =>
-    groupEntries(props.activity.map((entry) => ({ ...entry, body: entry.text, author: null, at: null }))),
-);
+export type DayShoot = {
+  id: string
+  projectId: string
+  time: string | null
+  title: string
+  venue: string | null
+  mapsUrl: string | null
+  people: string | null
+  importantNote: string | null
+  paymentSummary:
+    | { status: 'paid'; amount: number }
+    | { status: 'partial'; paid: number; open: number }
+    | { status: 'open'; amount: number }
+    | null
+  phone: string | null
+  shotListHref: string
+  projectHref: string
+}
 
-const SHOWN = 5;
+export type DayNextShoot = {
+  date: string
+  time: string | null
+  title: string
+  venue: string | null
+  href: string
+}
 
-const upcoming = computed(() =>
-    props.entries.slice(0, SHOWN).map((entry) => {
-        const day = new Date(`${entry.date}T12:00:00`);
+export type DayWorkItem = {
+  key: string
+  title: string
+  subtitle: string | null
+  href: string
+  actionLabel: string
+  assetCount?: number | null
+}
 
-        return {
-            ...entry,
-            num: day.getDate(),
-            month: monthLabel(day),
-        };
-    }),
-);
-
-// Verglichen wird mit demselben Fenster ein Jahr davor, nicht mit dem davor:
-// das Geschäft ist saisonal, Oktober gegen September zeigte nur den Herbst.
-function trend(now: number, prior: number | null, format: (value: number) => string) {
-    if (prior === null || now === prior) {
-        return { trend: null, delta: null };
+export type TodoItem =
+  | {
+      kind: 'overdue_invoice'
+      key: string
+      highlighted: boolean
+      title: string
+      overdueDays: number
+      amount: number
+      reminderState: 'unsent' | 'unreminded' | 'first_sent' | 'second_sent' | 'escalated' | 'legacy'
+      detail: string
+      invoice: App.Payments.Data.InvoiceRowData
+      canCallTask: boolean
+      hasCallTask: boolean
+      callTaskHref: string | null
+      href: string
+    }
+  | {
+      kind: 'inquiry'
+      key: string
+      highlighted: boolean
+      caseId: string
+      title: string
+      waitingDays: number
+      hasConflict: boolean
+      detail: string
+      canReply: boolean
+      href: string
+    }
+  | {
+      kind: 'accepted_quote'
+      key: string
+      highlighted: boolean
+      caseId: string
+      title: string
+      amount: number
+      detail: string
+      canBook: boolean
+      href: string
+    }
+  | {
+      kind: 'expiring_quote'
+      key: string
+      highlighted: boolean
+      quoteId: string
+      title: string
+      validUntil: string
+      amount: number
+      nudges: number
+      detail: string
+      canFollowUp: boolean
+      href: string
+    }
+  | {
+      kind: 'task'
+      key: string
+      highlighted: boolean
+      title: string
+      detail: string
+      task: App.Crm.Data.TaskRowData
+      canComplete: boolean
+      href: string
     }
 
-    return { trend: now > prior ? "up" : "down", delta: format(Math.abs(now - prior)) };
+export type SinceYesterdayItem = {
+  key: string
+  kind: 'payment' | 'form' | 'favorites' | 'selection' | 'document_view' | 'gallery_view' | 'activity'
+  title: string
+  subtitle: string
+  href: string
+  count: number | null
 }
 
-// Überfällig trägt den Betrag nur, wenn etwas überfällig ist; sonst zeigt die
-// Kachel das Geld, das läuft, mit dem nächsten Fälligkeitstag als Beleg.
-const figures = computed(() => {
-    const { payments, pipeline, quotes, shoots } = props;
-    const late = payments.overdue > 0;
-
-    return [
-        {
-            key: "pipeline",
-            label: t("dashboard.pipeline"),
-            value: formatEurosRounded(pipeline.total),
-            unit: null,
-            warn: false,
-            ...trend(pipeline.total, pipeline.priorYear, formatEurosRounded),
-            note: pipeline.priorYear === null ? null : t("dashboard.priorYear", { value: formatEurosRounded(pipeline.priorYear) }),
-        },
-        {
-            key: "payments",
-            label: late ? t("dashboard.overdue") : t("dashboard.open"),
-            value: formatEurosRounded(late ? payments.overdue : payments.open),
-            unit: null,
-            warn: late,
-            trend: null,
-            delta: null,
-            note: late
-                ? t("dashboard.overdueAge", payments.overdueSinceDays ?? 0)
-                : payments.nextDueOn && payments.nextAmount !== null
-                  ? t("dashboard.nextInstalment", { date: dayOf(payments.nextDueOn), amount: formatEurosRounded(payments.nextAmount) })
-                  : null,
-            items: late ? payments.overdueItems.slice(0, 3) : [],
-            more: late ? Math.max(0, payments.overdueItems.length - 3) : 0,
-        },
-        {
-            key: "quotes",
-            label: `${t("dashboard.acceptance")} · ${t(PAST[props.range])}`,
-            value: String(quotes.accepted),
-            unit: quotes.sent ? t("dashboard.ofSent", { count: quotes.sent }) : null,
-            warn: false,
-            ...trend(quotes.accepted, quotes.priorSent === null ? null : (quotes.priorAccepted ?? 0), String),
-            note:
-                quotes.priorSent === null
-                    ? null
-                    : t("dashboard.priorYear", { value: `${quotes.priorAccepted ?? 0} ${t("dashboard.ofSent", { count: quotes.priorSent })}` }),
-        },
-        {
-            key: "shoots",
-            label: t("dashboard.shoots"),
-            value: String(shoots.count),
-            unit: shoots.count ? t(PAST[props.range]) : null,
-            warn: false,
-            ...trend(shoots.count, shoots.priorYear, String),
-            note: shoots.priorYear === null ? null : t("dashboard.priorYear", { value: shoots.priorYear }),
-        },
-    ];
-});
-
-const hero = computed(() => figures.value[0]);
-const acceptance = computed(() => figures.value[2]);
-const minor = computed(() => [figures.value[1], figures.value[3]]);
-const acceptedShare = computed(() => (props.quotes.sent ? Math.min(100, (props.quotes.accepted / props.quotes.sent) * 100) : 0));
-
-// Day one has nothing to measure: four tiles reading 0 say nothing a new studio does not know.
-const measured = computed(() => {
-    const { payments, pipeline, quotes, shoots } = props;
-
-    return props.range !== "year" || pipeline.total > 0 || payments.open > 0 || payments.overdue > 0 || quotes.sent > 0 || shoots.count > 0
-        || pipeline.priorYear !== null || quotes.priorSent !== null || shoots.priorYear !== null;
-});
-
-const PAST = { "30": "dashboard.range30Past", "90": "dashboard.range90Past", year: "dashboard.lastTwelveMonths" } as const;
-
-type Row = {
-    key: string;
-    who: string;
-    href: string;
-    what: string;
-    emphasis: string | null;
-    whatTail: string | null;
-    chip: { text: string; tone: "late" | "due" | "plain" } | null;
-    action: App.Crm.Data.RowActionData | null;
-    task: App.Crm.Data.TaskRowData | null;
-};
-
-function fromTask(task: App.Crm.Data.TaskRowData): Row {
-    return {
-        key: `task:${task.id}`,
-        who: task.title,
-        href: task.projectId ? `/auftraege/${task.projectId}` : task.contactId ? `/kontakte/${task.contactId}` : '/aufgaben',
-        what: task.projectName ?? task.contactName ?? '',
-        emphasis: null,
-        whatTail: null,
-        chip: task.dueOn ? { text: task.isOverdue ? t("dashboard.overdueSince", { date: dayOf(task.dueOn) }) : dayOf(task.dueOn), tone: task.isOverdue ? "late" : "plain" } : null,
-        action: null,
-        task,
-    };
+export type WeekDayGroup = {
+  date: string
+  items: {
+    key: string
+    title: string
+    time: string | null
+    href: string
+  }[]
 }
 
-function fromRow(row: App.Crm.Data.DomainRowData): Row {
-    return { key: `row:${row.projectId}:${row.what}`, who: row.who, href: `/auftraege/${row.projectId}`, what: row.what, emphasis: row.emphasis, whatTail: row.whatTail, chip: null, action: row.action, task: null };
+export type EmptyPipelineData = {
+  lastInquiryAt: string | null
+  daysSinceLastInquiry: number | null
+  dormantContacts: {
+    count: number
+    yearLabel: string | null
+    href: string
+  } | null
+  freeSaturdays: {
+    date: string
+    href: string | null
+  }[]
 }
 
-// Wie im Queue-Pane: erst ab NOTICEABLE_DAYS wird das Warten zur Betonung.
-function fromLead(group: string, lead: App.Crm.Data.LeadQueueRowData): Row {
-    const long = lead.waitingDays >= NOTICEABLE_DAYS;
-
-    return {
-        key: `lead:${lead.id}`,
-        who: lead.name,
-        href: `/anfragen/${lead.id}`,
-        what: t(`lead.group.${group}`),
-        emphasis: null,
-        whatTail: null,
-        chip: { text: lead.waitingDays < 1 ? since(0) : t("dashboard.waitDays", lead.waitingDays), tone: lead.waitingDays >= 7 ? "late" : long ? "due" : "plain" },
-        action: null,
-        task: null,
-    };
+type ReplyPreviewPayload = {
+  lead: {
+    id: string
+    projectId: string
+    name: string
+    typeLabel: string
+    sourceLabel: string | null
+    inquiryText: string | null
+    outcomeLabel: string | null
+    waitingDays: number
+  }
+  primaryDate: string | null
+  primaryVenue: string | null
+  primaryContact: {
+    id: string
+    name: string
+    email: string | null
+    phone: string | null
+  } | null
+  conflicts: App.Crm.Data.DateConflictData[]
+  week: { date: string; what: string; projectId: string }[]
+  mailTemplates: App.Documents.Data.MailTemplateData[]
+  replyToken: string
+  partialReply: { token: string; subject: string; body: string } | null
+  replyBlocker: string | null
+  latestMessageId: string | null
+  canManageMessages: boolean
+  canManageQuotes: boolean
+  canManageShoots: boolean
 }
 
-function fromProject(project: App.Crm.Data.CaseQueueRowData): Row {
-    const day = project.date ? ` · ${dayOf(project.date)}` : null;
-
-    return {
-        key: `project:${project.id}`,
-        who: project.name,
-        href: `/auftraege/${project.id}`,
-        what: project.reason ? t(`projectQueue.reason.${project.reason}`, { stage: project.stage }) : project.stage,
-        emphasis: project.days === null ? null : t("projectQueue.days", project.days),
-        whatTail: project.days === null ? day : null,
-        chip: null,
-        action: null,
-        task: null,
-    };
+type BookingPreviewPayload = {
+  leadId: string
+  leadName: string
+  canBook: boolean
+  canManageSettings: boolean
+  booking: BookingPreview
 }
 
-const leadRows = computed(() =>
-    props.leads
-        .flatMap((group) => group.rows.map((lead) => ({ lead, row: fromLead(group.key, lead) })))
-        .sort((a, b) => b.lead.waitingDays - a.lead.waitingDays)
-        .map(({ row }) => row),
-);
-const projectRows = computed(() => props.projects.flatMap((group) => group.rows.map(fromProject)));
+const props = defineProps<{
+  today: string
+  hour: number
+  firstName: string
+  state: 'full' | 'no_shoot' | 'pipeline_empty'
+  kpis: StartOfDayKpis | null
+  day: {
+    todayShoots: DayShoot[]
+    nextShoot: DayNextShoot | null
+    laterWork: DayWorkItem[]
+  }
+  todoItems: TodoItem[]
+  sinceYesterday: SinceYesterdayItem[]
+  thisWeek: WeekDayGroup[]
+  emptyPipeline: EmptyPipelineData | null
+}>()
 
-// The longest-waiting inquiry gets the page's one dark action, but only once
-// the wait is worth a nudge.
-const urgent = computed(() => {
-    const longest = props.leads
-        .flatMap((group) => group.rows)
-        .reduce<App.Crm.Data.LeadQueueRowData | null>((top, lead) => (top === null || lead.waitingDays > top.waitingDays ? lead : top), null);
+const { t } = useI18n()
+const page = usePage()
+const can = computed(() => (page.props.auth as { can?: string[] } | undefined)?.can ?? [])
 
-    return longest !== null && longest.waitingDays >= NOTICEABLE_DAYS ? longest : null;
-});
+const dateHeading = computed(() => longDate(`${props.today}T12:00:00`))
+const primaryShoot = computed(() => props.day.todayShoots[0] ?? null)
+const extraShoots = computed(() => props.day.todayShoots.slice(1))
 
-const cards = computed(() =>
-    [
-        { key: "leads", title: t("dashboard.leads"), count: leadRows.value.length, href: "/anfragen", link: t("dashboard.toBoard"), rows: leadRows.value, span: "xl:row-span-2" },
-        { key: "projects", title: t("dashboard.projects"), count: projectRows.value.length, href: "/projekte", link: t("dashboard.allProjects"), rows: projectRows.value, span: "" },
-    ]
-        .filter((card) => card.rows.length > 0)
-        .map((card) => ({ ...card, rows: card.rows.slice(0, SHOWN) })),
-);
+const greeting = computed(() => {
+  const key = props.hour < 12 ? 'dashboard.greetingMorning' : props.hour < 18 ? 'dashboard.greetingDay' : 'dashboard.greetingEvening'
+  return t(key, { name: props.firstName })
+})
 
-const dunning = computed(() => props.dunning.slice(0, SHOWN).map(fromRow));
-const todo = computed(() => [...props.tasks.map(fromTask), ...props.todo.map(fromRow)].slice(0, SHOWN));
+const desktopHeadline = computed(() => {
+  if (primaryShoot.value) {
+    const tail = primaryShoot.value.time
+      ? t('dashboard.headlineShootAt', { time: primaryShoot.value.time })
+      : t('dashboard.headlineShootToday')
+    return `${greeting.value} ${tail}`
+  }
+
+  if (props.todoItems.length === 0) {
+    return `${greeting.value} ${t('dashboard.headlineNothingDue')}`
+  }
+
+  return `${greeting.value} ${t('dashboard.headlineNoShoot')}`
+})
+
+const mobileHeadline = computed(() => {
+  if (primaryShoot.value) {
+    return primaryShoot.value.time
+      ? t('dashboard.headlineMobileShootAt', { time: primaryShoot.value.time })
+      : t('dashboard.headlineMobileShootToday')
+  }
+
+  return props.todoItems.length === 0
+    ? t('dashboard.headlineMobileNothingDue')
+    : t('dashboard.headlineMobileNoShoot')
+})
+
+const primaryTodo = computed(() => props.todoItems.find((item) => item.highlighted) ?? null)
+const secondaryTodos = computed(() => props.todoItems.filter((item) => !item.highlighted))
+
+const CREATE = computed(() => [
+  { label: 'create.lead', href: '/anfragen/neu', perm: 'manage_leads' },
+  { label: 'create.shoot', href: '/shootings/neu', perm: 'manage_shoots' },
+  { label: 'create.quote', href: '/angebote/neu', perm: 'manage_quotes' },
+  { label: 'create.questionnaire', href: '/frageboegen/neu', perm: 'manage_form_templates' },
+  { label: 'create.gallery', href: '/galerien/neu', perm: 'manage_shoots' },
+].filter((item) => can.value.includes(item.perm)))
+
+function formatNextShootDate(shoot: DayNextShoot): string {
+  const time = shoot.time ?? t('dashboard.allDay')
+  return `${formatWeekDate(shoot.date)}, ${time}`
+}
+
+function formatPaymentSummary(summary: NonNullable<DayShoot['paymentSummary']>): string {
+  if (summary.status === 'paid') {
+    return t('dashboard.paidYes', { amount: formatEurosRounded(summary.amount) })
+  }
+  if (summary.status === 'partial') {
+    return t('dashboard.paidPartial', {
+      paid: formatEurosRounded(summary.paid),
+      total: formatEurosRounded(summary.paid + summary.open),
+    })
+  }
+  return t('dashboard.paidOpen', { amount: formatEurosRounded(summary.amount) })
+}
+
+function formatWeekDate(iso: string): string {
+  const formatted = dayWithWeekday(`${iso}T12:00:00`) ?? iso
+  return formatted.replace(/\.20\d\d$/, '.')
+}
+
+function xsrfToken(): string {
+  const match = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/)
+  return match ? decodeURIComponent(match[1]) : ''
+}
+
+// 816 Slide-over (Invoice reminder + payment dialog)
+const activeReminderInvoice = ref<App.Payments.Data.InvoiceRowData | null>(null)
+const reminderOpen = ref(false)
+const activePaymentInvoice = ref<App.Payments.Data.InvoiceRowData | null>(null)
+const paymentOpen = ref(false)
+
+function openReminder(invoice: App.Payments.Data.InvoiceRowData) {
+  activeReminderInvoice.value = invoice
+  reminderOpen.value = true
+}
+
+function editReplyInquiry() {
+  if (!replyCaseHref.value) return
+  replyOpen.value = false
+  router.visit(`${replyCaseHref.value}?bearbeiten=1`)
+}
+
+function switchToPayment() {
+  if (!activeReminderInvoice.value) return
+  activePaymentInvoice.value = activeReminderInvoice.value
+  paymentOpen.value = true
+}
+
+// "Am Telefon klären" idempotent call task creation
+const callTaskInFlight = ref<Record<string, boolean>>({})
+const callTaskCreatedHref = ref<Record<string, string>>({})
+
+async function createCallTask(invoiceId: string) {
+  if (callTaskInFlight.value[invoiceId] || callTaskCreatedHref.value[invoiceId]) return
+  callTaskInFlight.value = { ...callTaskInFlight.value, [invoiceId]: true }
+
+  try {
+    const response = await fetch(`/rechnungen/${invoiceId}/telefon-aufgabe`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        'X-XSRF-TOKEN': xsrfToken(),
+      },
+      credentials: 'same-origin',
+    })
+
+    if (!response.ok) {
+      toast.error(t('dashboard.callTaskFailed'))
+      return
+    }
+
+    const data = (await response.json()) as { taskId: string; created: boolean; href: string }
+    callTaskCreatedHref.value = { ...callTaskCreatedHref.value, [invoiceId]: data.href }
+    toast.success(t('dashboard.callTaskCreated'))
+  } catch {
+    toast.error(t('dashboard.callTaskFailed'))
+  } finally {
+    callTaskInFlight.value = { ...callTaskInFlight.value, [invoiceId]: false }
+  }
+}
+
+// 814 Slide-over (Inquiry reply)
+const replyOpen = ref(false)
+const replyLoading = ref(false)
+const replyError = ref<string | null>(null)
+const replyPayload = ref<ReplyPreviewPayload | null>(null)
+const replyCaseHref = ref<string | null>(null)
+
+async function openReplyDrawer(caseId: string, href: string) {
+  replyOpen.value = true
+  replyLoading.value = true
+  replyError.value = null
+  replyPayload.value = null
+  replyCaseHref.value = href
+
+  try {
+    const response = await fetch(`/anfragen/${caseId}/antwort-vorschau`, {
+      headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      credentials: 'same-origin',
+    })
+    if (!response.ok) {
+      replyError.value = t('dashboard.drawerLoadError')
+      return
+    }
+    replyPayload.value = (await response.json()) as ReplyPreviewPayload
+  } catch {
+    replyError.value = t('dashboard.drawerLoadError')
+  } finally {
+    replyLoading.value = false
+  }
+}
+
+// 815 Slide-over (Accepted quote booking)
+const bookingOpen = ref(false)
+const bookingLoading = ref(false)
+const bookingError = ref<string | null>(null)
+const bookingPayload = ref<BookingPreviewPayload | null>(null)
+const bookingCaseHref = ref<string | null>(null)
+
+async function openBookingDrawer(caseId: string, href: string) {
+  bookingOpen.value = true
+  bookingLoading.value = true
+  bookingError.value = null
+  bookingPayload.value = null
+  bookingCaseHref.value = href
+
+  try {
+    const response = await fetch(`/anfragen/${caseId}/buchung-vorschau`, {
+      headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      credentials: 'same-origin',
+    })
+    if (!response.ok) {
+      bookingError.value = t('dashboard.drawerLoadError')
+      return
+    }
+    bookingPayload.value = (await response.json()) as BookingPreviewPayload
+  } catch {
+    bookingError.value = t('dashboard.drawerLoadError')
+  } finally {
+    bookingLoading.value = false
+  }
+}
+
+function handleBookingOpenChange(isOpen: boolean) {
+  bookingOpen.value = isOpen
+  if (!isOpen) {
+    router.reload()
+  }
+}
 
 function complete(task: App.Crm.Data.TaskRowData) {
-    completeTask(task, { done: t('common.done'), undo: t('common.undo') });
+  completeTask(task, { done: t('common.done'), undo: t('common.undo') })
 }
-
-const CREATE = [
-    { label: "create.lead", href: "/anfragen/neu" },
-    { label: "create.shoot", href: "/shootings/neu" },
-    { label: "create.quote", href: "/angebote/neu" },
-    { label: "create.questionnaire", href: "/frageboegen/neu" },
-    { label: "create.gallery", href: "/galerien/neu" },
-];
-
-const ROW = "border-t border-rule first:border-t-0";
-const CHIP = {
-    late: "bg-late-bg text-destructive",
-    due: "bg-due-bg text-due",
-    plain: "bg-sunk text-ink-2",
-} as const;
 </script>
 
 <template>
-    <AdminLayout active="uebersicht">
-        <Page data-tokens wide>
-            <div class="flex min-w-0 flex-1 flex-col">
-                <PageHead :kicker="heading" :title="$t('dashboard.title')">
-                    <DropdownMenu>
-                        <DropdownMenuTrigger as-child>
-                            <Button class="ml-auto" type="button" :variant="urgent ? 'outline' : 'default'">
-                                <svg class="size-3.5 fill-none stroke-current stroke-2 [stroke-linecap:round]" viewBox="0 0 24 24" aria-hidden="true">
-                                    <path d="M12 5v14M5 12h14" />
-                                </svg>
-                                {{ $t("dashboard.create") }}
-                            </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                            <DropdownMenuItem v-for="action in CREATE" :key="action.href" as-child>
-                                <Link :href="action.href">{{ $t(action.label) }}</Link>
-                            </DropdownMenuItem>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                </PageHead>
+  <AdminLayout active="uebersicht">
+    <Page data-tokens wide>
+      <div class="flex min-w-0 flex-1 flex-col px-8 py-6 max-[640px]:px-4 max-[640px]:py-4">
+        <header class="flex flex-wrap items-start justify-between gap-4">
+          <div class="min-w-0 flex-1">
+            <p class="m-0 text-small text-ink-2">{{ dateHeading }}</p>
+            <h1 class="mt-1 mb-0 text-title font-semibold text-foreground max-[640px]:hidden">
+              {{ desktopHeadline }}
+            </h1>
+            <h1 class="mt-1 mb-0 hidden text-title font-semibold text-foreground max-[640px]:block">
+              {{ mobileHeadline }}
+            </h1>
+          </div>
 
-                <div v-if="urgent" class="mx-6 mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[var(--r)] bg-foreground px-6 py-4 text-background">
-                    <span class="text-small opacity-70">{{ $t("create.lead") }}</span>
-                    <span class="min-w-0 flex-1 truncate text-title  font-semibold ">{{ urgent.name }}</span>
-                    <span class="rounded-[var(--r-sm)] bg-late-bg px-2 py-1 text-small font-semibold text-destructive">
-                        {{ $t("dashboard.waited", urgent.waitingDays) }}
-                    </span>
-                    <Button :as="Link" class="bg-background text-foreground" variant="default" :href="`/anfragen/${urgent.id}`">
-                        {{ $t("dashboard.reply") }}
-                    </Button>
-                </div>
+          <DropdownMenu v-if="CREATE.length">
+            <DropdownMenuTrigger as-child>
+              <Button type="button" variant="default" class="shrink-0">
+                <svg class="size-4 fill-none stroke-current stroke-2 [stroke-linecap:round]" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                {{ $t('dashboard.create') }}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem v-for="action in CREATE" :key="action.href" as-child>
+                <Link :href="action.href">{{ $t(action.label) }}</Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </header>
 
-                <div class="grid grid-flow-dense grid-cols-1 items-stretch gap-4 px-6 pt-4 pb-8 min-[900px]:grid-cols-2 xl:grid-cols-3">
-                    <Panel v-for="card in cards" :key="card.key" :class="card.span" :title="card.title" :count="card.count">
-                        <template #action>
-                            <Link class="ml-auto text-small text-ink-2 no-underline" :href="card.href">{{ card.link }}</Link>
-                        </template>
+        <section
+          v-if="kpis"
+          data-slot="kpi-strip"
+          :aria-label="$t('dashboard.figures')"
+          class="mt-4 mb-6 grid grid-cols-4 rounded-[var(--r-lg)] border border-border bg-background max-[768px]:grid-cols-2"
+        >
+          <Link href="/rechnungen?filter=open" class="block px-6 py-4 text-foreground no-underline hover:bg-sunk max-[640px]:px-4 max-[640px]:py-3">
+            <span class="block text-small text-ink-2">{{ $t('dashboard.kpiOpen') }}</span>
+            <span class="mt-1 block text-title font-semibold tabular-nums">{{ formatEurosRounded(kpis.open) }}</span>
+          </Link>
+          <Link
+            href="/rechnungen?filter=open"
+            class="block border-l border-border px-6 py-4 text-foreground no-underline hover:bg-sunk max-[640px]:px-4 max-[640px]:py-3"
+          >
+            <span class="block text-small text-ink-2">{{ $t('dashboard.kpiOverdue') }}</span>
+            <span
+              class="mt-1 block text-title font-semibold tabular-nums"
+              :class="kpis.overdue > 0 ? 'text-destructive' : 'text-foreground'"
+            >
+              {{ formatEurosRounded(kpis.overdue) }}
+            </span>
+          </Link>
+          <Link
+            href="/angebote"
+            class="block border-l border-border px-6 py-4 text-foreground no-underline hover:bg-sunk max-[768px]:border-t max-[768px]:border-l-0 max-[640px]:px-4 max-[640px]:py-3"
+          >
+            <span class="block text-small text-ink-2">{{ $t('dashboard.kpiPendingQuotes') }}</span>
+            <span class="mt-1 block text-title font-semibold tabular-nums">{{ formatEurosRounded(kpis.pendingQuotes) }}</span>
+          </Link>
+          <Link
+            href="/rechnungen?filter=paid"
+            class="block border-l border-border px-6 py-4 text-foreground no-underline hover:bg-sunk max-[768px]:border-t max-[640px]:px-4 max-[640px]:py-3"
+          >
+            <span class="block text-small text-ink-2">{{ $t('dashboard.kpiReceivedIn', { month: kpis.receivedMonth }) }}</span>
+            <span class="mt-1 block text-title font-semibold tabular-nums">{{ formatEurosRounded(kpis.receivedThisMonth) }}</span>
+            <span v-if="(kpis.creditedThisMonth ?? 0) > 0" class="mt-1 block text-small text-ink-2 tabular-nums">
+              {{ $t('dashboard.kpiCreditedSub', { amount: formatEurosRounded(kpis.creditedThisMonth!) }) }}
+            </span>
+          </Link>
+        </section>
 
-                        <div v-for="row in card.rows" :key="row.key" class="flex items-center gap-2 py-2" :class="ROW">
-                            <div class="min-w-0 flex-1">
-                                <Link class="block truncate text-body font-semibold  text-foreground no-underline" :href="row.href">
-                                    {{ row.who }}
-                                </Link>
-                                <span class="block truncate text-small text-ink-2 [&_em]:text-ring [&_em]:not-italic">
-                                    {{ row.what }} <em v-if="row.emphasis">{{ row.emphasis }}</em>
-                                    <template v-if="row.whatTail">{{ row.whatTail }}</template>
-                                </span>
-                            </div>
-                            <span v-if="row.chip" class="flex-none rounded-full px-2 py-1 text-small font-semibold tabular-nums" :class="CHIP[row.chip.tone]">
-                                {{ row.chip.text }}
-                            </span>
-                        </div>
-                    </Panel>
+        <div class="grid grid-cols-1 items-start gap-8 lg:grid-cols-[280px_minmax(0,1fr)] 2xl:grid-cols-[336px_minmax(0,1fr)_240px]" :class="!kpis && 'mt-6'">
+          <!-- Left column: Dein Tag -->
+          <section :aria-label="$t('dashboard.yourDay')" class="min-w-0">
+            <h2 class="mt-0 mb-4 text-body font-semibold text-foreground">{{ $t('dashboard.yourDay') }}</h2>
 
-                    <section v-if="measured" class="rounded-[var(--r)] bg-[var(--accent-bg)] px-6 py-4">
-                        <div class="flex flex-col gap-1">
-                            <div class="text-small font-semibold text-ink-2">{{ hero.label }}</div>
-                            <div class="text-heading  font-semibold  tabular-nums">{{ hero.value }}</div>
-                            <div v-if="hero.note || hero.delta" class="flex flex-wrap items-center gap-x-2 gap-y-1 text-small tabular-nums text-ink-2">
-                                <span
-                                    v-if="hero.delta"
-                                    class="rounded-[var(--r-sm)] px-2 py-px font-semibold"
-                                    :class="hero.trend === 'up' ? 'bg-ok-bg text-ok' : 'bg-late-bg text-destructive'"
-                                >
-                                    {{ hero.trend === "up" ? "↑" : "↓" }} {{ hero.delta }}
-                                </span>
-                                <span v-if="hero.note">{{ hero.note }}</span>
-                            </div>
-                        </div>
+            <div v-if="primaryShoot" data-slot="day-card" class="rounded-[var(--r-lg)] bg-accent-bg p-6">
+              <p class="m-0 text-title font-semibold tabular-nums text-foreground">
+                {{ primaryShoot.time ?? $t('dashboard.allDay') }}
+              </p>
+              <h3 class="mt-2 mb-1 text-body font-semibold text-foreground">
+                <Link :href="primaryShoot.projectHref" class="text-foreground no-underline hover:underline">
+                  {{ primaryShoot.title }}
+                </Link>
+              </h3>
+              <p v-if="primaryShoot.venue" class="m-0 text-small text-ink-2">{{ primaryShoot.venue }}</p>
 
-                        <div class="mt-4 flex flex-col gap-1">
-                            <div class="text-small font-semibold text-ink-2">{{ acceptance.label }}</div>
-                            <div class="flex items-baseline gap-1 text-heading  font-semibold  tabular-nums">
-                                {{ acceptance.value }}<span v-if="acceptance.unit" class="text-small font-semibold  text-ink-2">{{ acceptance.unit }}</span>
-                            </div>
-                            <div v-if="quotes.sent" class="mt-1 h-2 overflow-hidden rounded-full bg-line-hover" aria-hidden="true">
-                                <div class="h-full rounded-full bg-ring" :style="{ width: `${acceptedShare}%` }" />
-                            </div>
-                        </div>
+              <ul
+                v-if="primaryShoot.people || primaryShoot.importantNote || primaryShoot.paymentSummary"
+                class="my-4 list-none border-t border-border p-0"
+              >
+                <li v-if="primaryShoot.people" class="flex justify-between gap-4 border-b border-border py-2 text-small">
+                  <span class="text-ink-2">{{ $t('dashboard.people') }}</span>
+                  <span class="text-right font-semibold text-foreground">{{ primaryShoot.people }}</span>
+                </li>
+                <li v-if="primaryShoot.importantNote" class="flex justify-between gap-4 border-b border-border py-2 text-small">
+                  <span class="text-ink-2">{{ $t('dashboard.important') }}</span>
+                  <span class="text-right font-semibold text-foreground">{{ primaryShoot.importantNote }}</span>
+                </li>
+                <li v-if="primaryShoot.paymentSummary" class="flex justify-between gap-4 border-b border-border py-2 text-small">
+                  <span class="text-ink-2">{{ $t('dashboard.paid') }}</span>
+                  <span class="text-right font-semibold tabular-nums text-foreground">
+                    {{ formatPaymentSummary(primaryShoot.paymentSummary) }}
+                  </span>
+                </li>
+              </ul>
 
-                        <div class="mt-4 grid grid-cols-2 gap-4">
-                            <div v-for="figure in minor" :key="figure.key" class="flex flex-col gap-1">
-                                <div class="text-small font-semibold text-ink-2">{{ figure.label }}</div>
-                                <div class="text-heading  font-semibold  tabular-nums" :class="figure.warn && 'text-due'">
-                                    {{ figure.value }}
-                                </div>
-                                <div v-if="figure.note" class="text-small tabular-nums text-ink-2">{{ figure.note }}</div>
-                                <Link v-for="item in figure.items" :key="item.href + item.label" class="flex min-w-0 gap-1 text-small tabular-nums text-foreground no-underline hover:underline" :href="item.href">
-                                    <span class="truncate">{{ item.label }}</span>
-                                    <span class="flex-none">· {{ formatEurosRounded(item.amount) }}</span>
-                                </Link>
-                                <Link v-if="figure.more" class="text-small text-ink-2 no-underline hover:underline" href="/rechnungen?filter=open">{{ $t("dashboard.overdueMore", figure.more) }}</Link>
-                            </div>
-                        </div>
-                    </section>
-
-                    <Panel v-if="dunning.length" :title="$t('dashboard.payments')" :count="dunning.length">
-                        <div v-for="row in dunning" :key="row.key" class="flex items-center gap-2 py-2" :class="ROW">
-                            <div class="min-w-0 flex-1">
-                                <Link class="block truncate text-body font-semibold  text-foreground no-underline" :href="row.href">
-                                    {{ row.who }}
-                                </Link>
-                                <span class="block text-small text-ink-2 [&_em]:text-ring [&_em]:not-italic">
-                                    {{ row.what }} <em v-if="row.emphasis">{{ row.emphasis }}</em>
-                                    <template v-if="row.whatTail">{{ row.whatTail }}</template>
-                                </span>
-                            </div>
-                            <Button v-if="row.action" :as="Link" variant="secondary" :href="row.action.target">
-                                {{ row.action.label }}
-                            </Button>
-                        </div>
-                    </Panel>
-
-                    <Panel v-if="galleries.length" :title="$t('dashboard.galleries')" :count="galleries.length">
-                        <Link
-                            v-for="row in galleries"
-                            :key="`${row.projectId}${row.what}`"
-                            class="block py-2 text-foreground no-underline"
-                            :class="ROW"
-                            :href="`/auftraege/${row.projectId}`"
-                        >
-                            <span class="block text-body font-semibold ">{{ row.who }}</span>
-                            <span class="block text-small text-ink-2">{{ row.what }}<template v-if="row.emphasis"> {{ row.emphasis }}</template><template v-if="row.whatTail">{{ row.whatTail }}</template></span>
-                        </Link>
-                    </Panel>
-
-                    <Panel :title="$t('dashboard.upcoming')" :count="entries.length || null">
-                        <template #action>
-                            <Link class="ml-auto text-small  text-ring no-underline hover:underline" href="/kalender">
-                                {{ $t("dashboard.calendar") }}
-                            </Link>
-                        </template>
-
-                        <component
-                            :is="entry.href ? Link : 'div'"
-                            v-for="entry in upcoming"
-                            :key="`${entry.date}${entry.time}${entry.what}`"
-                            :href="entry.href"
-                            class="grid grid-cols-[48px_1fr] items-center gap-2 py-2 text-foreground no-underline"
-                            :class="ROW"
-                        >
-                            <span class="text-center ">
-                                <span class="block text-title font-semibold  tabular-nums">{{ entry.num }}</span>
-                                <span class="block text-small text-ink-2">{{ entry.month }}</span>
-                            </span>
-                            <span class="min-w-0">
-                                <span class="block truncate text-body font-semibold ">
-                                    {{ entry.away ? $t("dashboard.away", { name: entry.what }) : entry.what }}
-                                </span>
-                                <span v-if="entry.time || entry.where" class="block truncate text-small text-ink-2">
-                                    <span v-if="entry.time" class="tabular-nums">{{ entry.time }}</span>
-                                    <template v-if="entry.time && entry.where"> · </template>{{ entry.where }}
-                                </span>
-                            </span>
-                        </component>
-                        <Link
-                            v-if="!upcoming.length"
-                            class="flex h-14 items-center justify-center rounded-[var(--r-sm)] bg-sunk text-body text-ink-2 no-underline hover:bg-sunk-2 hover:text-foreground"
-                            href="/shootings/neu"
-                            :aria-label="$t('create.shoot')"
-                        >
-                            +
-                        </Link>
-                    </Panel>
-
-                    <Panel v-if="todo.length" class="xl:col-span-2 min-[900px]:col-span-2" :title="$t('dashboard.todo')" :count="openTasks + props.todo.length">
-                        <template #action>
-                            <Link class="ml-auto text-small text-ink-2 no-underline" href="/aufgaben">{{ $t("dashboard.allTasks") }}</Link>
-                        </template>
-
-                        <div v-for="row in todo" :key="row.key" class="flex items-center gap-2 py-2" :class="ROW">
-                            <Checkbox
-                                v-if="row.task"
-                                :model-value="false"
-                                :aria-label="$t('dashboard.done')"
-                                @update:model-value="complete(row.task)"
-                            />
-                            <div class="min-w-0 flex-1">
-                                <Link class="block truncate text-body font-semibold  text-foreground no-underline" :href="row.href">
-                                    {{ row.who }}
-                                </Link>
-                                <span class="block truncate text-small text-ink-2 [&_em]:text-ring [&_em]:not-italic">
-                                    {{ row.what }} <em v-if="row.emphasis">{{ row.emphasis }}</em>
-                                    <template v-if="row.whatTail">{{ row.whatTail }}</template>
-                                </span>
-                            </div>
-                            <span v-if="row.chip" class="flex-none rounded-full px-2 py-1 text-small font-semibold tabular-nums" :class="CHIP[row.chip.tone]">
-                                {{ row.chip.text }}
-                            </span>
-                            <Button v-if="row.action" :as="Link" variant="secondary" :href="row.action.target">
-                                {{ row.action.label }}
-                            </Button>
-                        </div>
-                    </Panel>
-
-                    <Panel v-if="activity.length" :title="$t('dashboard.activity')">
-                        <Link
-                            v-for="entry in activityGroups"
-                            :key="`${entry.when}${entry.text}`"
-                            :href="entry.href"
-                            class="flex items-baseline justify-between gap-2 py-2 text-foreground no-underline hover:text-ring"
-                            :class="ROW"
-                        >
-                            <span class="flex min-w-0 gap-2 text-small ">
-                                <i class="mt-1 size-[7px] flex-none rounded-full" :class="entry.fresh ? 'bg-ring' : 'bg-mark'" />
-                                {{ entry.count > 1 ? $t("project.historyCount", { body: entry.text, count: entry.count }) : entry.text }}
-                            </span>
-                            <span class="flex-none text-small whitespace-nowrap text-faint">{{ entry.when }}</span>
-                        </Link>
-                    </Panel>
-                </div>
+              <div class="mt-4 flex flex-wrap gap-2">
+                <Button
+                  v-if="primaryShoot.mapsUrl"
+                  as="a"
+                  variant="default"
+                  :href="primaryShoot.mapsUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="max-[640px]:min-h-11 max-[640px]:flex-1"
+                >
+                  {{ $t('dashboard.route') }}
+                </Button>
+                <Button
+                  v-if="primaryShoot.phone"
+                  as="a"
+                  variant="outline"
+                  :href="`tel:${primaryShoot.phone.replace(/\s+/g, '')}`"
+                  class="max-[640px]:min-h-11 max-[640px]:flex-1"
+                >
+                  {{ $t('dashboard.call') }}
+                </Button>
+                <Button
+                  :as="Link"
+                  variant="outline"
+                  :href="primaryShoot.shotListHref"
+                  class="max-[640px]:min-h-11 max-[640px]:flex-1"
+                >
+                  {{ $t('dashboard.shotList') }}
+                </Button>
+              </div>
             </div>
-        </Page>
-    </AdminLayout>
+
+            <div v-else data-slot="day-card" class="rounded-[var(--r-lg)] bg-accent-bg p-6">
+              <h3 class="m-0 text-title font-semibold text-foreground">{{ $t('dashboard.noShootToday') }}</h3>
+
+              <ul v-if="day.nextShoot" class="my-4 list-none border-t border-border p-0">
+                <li class="flex justify-between gap-4 border-b border-border py-2 text-small">
+                  <span class="text-ink-2">{{ $t('dashboard.nextAppointment') }}</span>
+                  <span class="text-right font-semibold tabular-nums text-foreground">
+                    {{ formatNextShootDate(day.nextShoot) }}
+                  </span>
+                </li>
+                <li class="flex justify-end border-b border-border py-2 text-small">
+                  <Link :href="day.nextShoot.href" class="text-right font-semibold text-foreground no-underline hover:underline">
+                    {{ day.nextShoot.title }}
+                  </Link>
+                </li>
+              </ul>
+
+              <div class="mt-4 flex flex-wrap gap-2">
+                <Button :as="Link" variant="outline" href="/kalender" class="max-[640px]:min-h-11">
+                  {{ $t('dashboard.openCalendar') }}
+                </Button>
+              </div>
+            </div>
+
+            <ul v-if="extraShoots.length" class="mt-2 mb-0 list-none p-0">
+              <li
+                v-for="shoot in extraShoots"
+                :key="shoot.id"
+                class="flex items-center justify-between gap-4 border-b border-border py-4"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="text-small font-semibold tabular-nums text-ink-2">{{ shoot.time ?? $t('dashboard.allDay') }}</div>
+                  <Link :href="shoot.projectHref" class="block truncate text-body font-semibold text-foreground no-underline hover:underline">
+                    {{ shoot.title }}
+                  </Link>
+                  <div v-if="shoot.venue" class="truncate text-small text-ink-2">{{ shoot.venue }}</div>
+                </div>
+                <Button :as="Link" variant="outline" :href="shoot.shotListHref" class="shrink-0">
+                  {{ $t('dashboard.openItem') }}
+                </Button>
+              </li>
+            </ul>
+
+            <ul v-if="day.laterWork.length" class="mt-2 mb-0 list-none p-0">
+              <li
+                v-for="work in day.laterWork"
+                :key="work.key"
+                class="flex items-center justify-between gap-4 border-b border-border py-4"
+              >
+                <div class="min-w-0 flex-1">
+                  <Link :href="work.href" class="block truncate text-body font-semibold text-foreground no-underline hover:underline">
+                    {{ work.title }}
+                  </Link>
+                  <span v-if="work.subtitle" class="block truncate text-small text-ink-2">{{ work.subtitle }}</span>
+                </div>
+                <Button :as="Link" variant="outline" :href="work.href" class="shrink-0">
+                  {{ work.actionLabel }}
+                </Button>
+              </li>
+            </ul>
+          </section>
+
+          <!-- Center column: Heute erledigen / Pipeline leer -->
+          <section class="min-w-0 lg:row-span-2 2xl:row-span-1" :aria-label="todoItems.length ? $t('dashboard.todayTodo') : $t('dashboard.pipelineEmptyTitle')">
+            <template v-if="primaryTodo">
+              <h2 class="mt-0 mb-4 text-body font-semibold text-foreground">{{ $t('dashboard.todayTodo') }}</h2>
+
+              <div data-slot="todo-primary" class="mb-2 rounded-[var(--r-lg)] border-2 border-foreground p-6">
+                <template v-if="primaryTodo.kind === 'overdue_invoice'">
+                  <p class="m-0 text-small font-semibold text-destructive">
+                    {{ $t('dashboard.overdueBanner', primaryTodo.overdueDays) }}
+                  </p>
+                  <h3 class="mt-1 mb-2 text-title font-semibold text-foreground">{{ primaryTodo.title }}</h3>
+                  <p class="m-0 text-small text-ink-2">{{ primaryTodo.detail }}</p>
+                  <div class="mt-4 flex flex-wrap gap-2">
+                    <Button
+                      v-if="primaryTodo.reminderState === 'unsent'"
+                      :as="Link"
+                      variant="default"
+                      :href="`/rechnungen/${primaryTodo.invoice.id}/versenden`"
+                      class="max-[640px]:min-h-11 max-[640px]:w-full"
+                    >
+                      {{ $t('invoicesOverview.send') }}
+                    </Button>
+                    <Button
+                      v-else
+                      type="button"
+                      variant="default"
+                      class="max-[640px]:min-h-11 max-[640px]:w-full"
+                      @click="openReminder(primaryTodo.invoice)"
+                    >
+                      {{ $t('dashboard.viewReminder') }}
+                    </Button>
+                    <Button
+                      v-if="primaryTodo.hasCallTask || callTaskCreatedHref[primaryTodo.invoice.id]"
+                      :as="Link"
+                      variant="outline"
+                      :href="callTaskCreatedHref[primaryTodo.invoice.id] ?? primaryTodo.callTaskHref ?? '/aufgaben'"
+                      class="max-[640px]:min-h-11 max-[640px]:w-full"
+                    >
+                      {{ $t('dashboard.callTaskOpen') }}
+                    </Button>
+                    <Button
+                      v-else-if="primaryTodo.canCallTask"
+                      type="button"
+                      variant="outline"
+                      :disabled="Boolean(callTaskInFlight[primaryTodo.invoice.id])"
+                      class="max-[640px]:min-h-11 max-[640px]:w-full"
+                      @click="createCallTask(primaryTodo.invoice.id)"
+                    >
+                      {{ $t('dashboard.clarifyByPhone') }}
+                    </Button>
+                  </div>
+                </template>
+
+                <template v-else-if="primaryTodo.kind === 'inquiry'">
+                  <h3 class="mt-0 mb-2 text-title font-semibold text-foreground">{{ primaryTodo.title }}</h3>
+                  <p v-if="primaryTodo.detail" class="m-0 text-small text-ink-2">{{ primaryTodo.detail }}</p>
+                  <div class="mt-4 flex flex-wrap gap-2">
+                    <Button
+                      v-if="primaryTodo.canReply"
+                      type="button"
+                      variant="default"
+                      class="max-[640px]:min-h-11 max-[640px]:w-full"
+                      @click="openReplyDrawer(primaryTodo.caseId, primaryTodo.href)"
+                    >
+                      {{ $t('dashboard.reply') }}
+                    </Button>
+                    <Button v-else :as="Link" variant="outline" :href="primaryTodo.href">
+                      {{ $t('dashboard.viewItem') }}
+                    </Button>
+                  </div>
+                </template>
+
+                <template v-else-if="primaryTodo.kind === 'accepted_quote'">
+                  <h3 class="mt-0 mb-2 text-title font-semibold text-foreground">{{ primaryTodo.title }}</h3>
+                  <p v-if="primaryTodo.detail" class="m-0 text-small text-ink-2">{{ primaryTodo.detail }}</p>
+                  <div class="mt-4 flex flex-wrap gap-2">
+                    <Button
+                      v-if="primaryTodo.canBook"
+                      type="button"
+                      variant="default"
+                      class="max-[640px]:min-h-11 max-[640px]:w-full"
+                      @click="openBookingDrawer(primaryTodo.caseId, primaryTodo.href)"
+                    >
+                      {{ $t('dashboard.book') }}
+                    </Button>
+                    <Button v-else :as="Link" variant="outline" :href="primaryTodo.href">
+                      {{ $t('dashboard.openItem') }}
+                    </Button>
+                  </div>
+                </template>
+
+                <template v-else-if="primaryTodo.kind === 'expiring_quote'">
+                  <h3 class="mt-0 mb-2 text-title font-semibold text-foreground">{{ primaryTodo.title }}</h3>
+                  <p v-if="primaryTodo.detail" class="m-0 text-small text-ink-2">{{ primaryTodo.detail }}</p>
+                  <div class="mt-4 flex flex-wrap gap-2">
+                    <Button :as="Link" variant="default" :href="primaryTodo.href" class="max-[640px]:min-h-11 max-[640px]:w-full">
+                      {{ primaryTodo.canFollowUp ? $t('dashboard.followUp') : $t('dashboard.viewItem') }}
+                    </Button>
+                  </div>
+                </template>
+
+                <template v-else>
+                  <div class="flex items-start gap-4">
+                    <Checkbox
+                      v-if="primaryTodo.canComplete"
+                      :model-value="false"
+                      class="mt-1"
+                      :aria-label="$t('dashboard.markTaskDone', { title: primaryTodo.title })"
+                      @update:model-value="complete(primaryTodo.task)"
+                    />
+                    <div class="min-w-0 flex-1">
+                      <h3 class="mt-0 mb-1 text-title font-semibold text-foreground">{{ primaryTodo.title }}</h3>
+                      <p v-if="primaryTodo.detail" class="m-0 text-small text-ink-2">{{ primaryTodo.detail }}</p>
+                    </div>
+                  </div>
+                  <div class="mt-4 flex flex-wrap gap-2">
+                    <Button :as="Link" variant="default" :href="primaryTodo.href" class="max-[640px]:min-h-11 max-[640px]:w-full">
+                      {{ $t('dashboard.openItem') }}
+                    </Button>
+                  </div>
+                </template>
+              </div>
+
+              <div
+                v-for="item in secondaryTodos"
+                :key="item.key"
+                data-slot="todo-row"
+                class="flex items-center justify-between gap-4 border-b border-border py-4"
+              >
+                <div class="flex min-w-0 flex-1 items-center gap-4">
+                  <Checkbox
+                    v-if="item.kind === 'task' && item.canComplete"
+                    :model-value="false"
+                    :aria-label="$t('dashboard.markTaskDone', { title: item.title })"
+                    @update:model-value="complete(item.task)"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-body font-semibold text-foreground">{{ item.title }}</div>
+                    <div v-if="item.detail" class="truncate text-small text-ink-2">{{ item.detail }}</div>
+                  </div>
+                </div>
+
+                <div class="flex shrink-0 items-center gap-2">
+                  <template v-if="item.kind === 'overdue_invoice'">
+                    <Button
+                      v-if="item.reminderState === 'unsent'"
+                      :as="Link"
+                      variant="outline"
+                      :href="`/rechnungen/${item.invoice.id}/versenden`"
+                    >
+                      {{ $t('invoicesOverview.send') }}
+                    </Button>
+                    <Button v-else type="button" variant="outline" @click="openReminder(item.invoice)">
+                      {{ $t('dashboard.viewReminder') }}
+                    </Button>
+                  </template>
+                  <template v-else-if="item.kind === 'inquiry'">
+                    <Button v-if="item.canReply" type="button" variant="outline" @click="openReplyDrawer(item.caseId, item.href)">
+                      {{ $t('dashboard.reply') }}
+                    </Button>
+                    <Button v-else :as="Link" variant="outline" :href="item.href">
+                      {{ $t('dashboard.viewItem') }}
+                    </Button>
+                  </template>
+                  <template v-else-if="item.kind === 'accepted_quote'">
+                    <Button v-if="item.canBook" type="button" variant="outline" @click="openBookingDrawer(item.caseId, item.href)">
+                      {{ $t('dashboard.book') }}
+                    </Button>
+                    <Button v-else :as="Link" variant="outline" :href="item.href">
+                      {{ $t('dashboard.openItem') }}
+                    </Button>
+                  </template>
+                  <template v-else-if="item.kind === 'expiring_quote'">
+                    <Button :as="Link" variant="outline" :href="item.href">
+                      {{ item.canFollowUp ? $t('dashboard.followUp') : $t('dashboard.viewItem') }}
+                    </Button>
+                  </template>
+                  <template v-else>
+                    <Button :as="Link" variant="outline" :href="item.href">
+                      {{ $t('dashboard.openItem') }}
+                    </Button>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <template v-if="emptyPipeline">
+              <h2 class="mb-4 text-body font-semibold text-foreground" :class="primaryTodo ? 'mt-8' : 'mt-0'">
+                {{ $t('dashboard.pipelineEmptyTitle') }}
+              </h2>
+
+              <div data-slot="pipeline-empty-card" class="mb-2 rounded-[var(--r-lg)] border-2 border-foreground p-6">
+                <h3 class="m-0 text-title font-semibold text-foreground">
+                  {{
+                    emptyPipeline.daysSinceLastInquiry === null
+                      ? $t('dashboard.noInquiryYet')
+                      : $t('dashboard.lastInquiryDays', emptyPipeline.daysSinceLastInquiry)
+                  }}
+                </h3>
+              </div>
+
+              <div
+                v-if="emptyPipeline.dormantContacts && emptyPipeline.dormantContacts.count > 0"
+                class="flex items-center justify-between gap-4 border-b border-border py-4"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="text-body font-semibold text-foreground">
+                    {{
+                      emptyPipeline.dormantContacts.yearLabel
+                        ? $t('dashboard.dormantClientsYear', { year: emptyPipeline.dormantContacts.yearLabel, count: emptyPipeline.dormantContacts.count }, emptyPipeline.dormantContacts.count)
+                        : $t('dashboard.dormantClients', emptyPipeline.dormantContacts.count)
+                    }}
+                  </div>
+                  <div class="text-small text-ink-2">{{ $t('dashboard.noContactOneYear') }}</div>
+                </div>
+                <Button :as="Link" variant="outline" :href="emptyPipeline.dormantContacts.href" class="shrink-0">
+                  {{ $t('dashboard.viewItem') }}
+                </Button>
+              </div>
+
+              <template v-if="emptyPipeline.freeSaturdays.length">
+                <h2 class="mt-8 mb-2 text-body font-semibold text-foreground">{{ $t('dashboard.nextFreeSaturdays') }}</h2>
+                <div
+                  v-for="sat in emptyPipeline.freeSaturdays"
+                  :key="sat.date"
+                  class="flex items-center justify-between gap-4 border-b border-border py-4"
+                >
+                  <span class="text-body font-semibold tabular-nums text-foreground">{{ dayMonth(`${sat.date}T12:00:00`) }}</span>
+                  <Button v-if="sat.href" :as="Link" variant="outline" :href="sat.href" class="shrink-0">
+                    {{ $t('dashboard.scheduleDate') }}
+                  </Button>
+                </div>
+              </template>
+            </template>
+          </section>
+
+          <!-- Right column: Neu seit gestern & Diese Woche -->
+          <div class="flex min-w-0 flex-col gap-8 lg:col-start-1 2xl:col-start-3 2xl:row-start-1">
+            <section :aria-label="$t('dashboard.sinceYesterday')">
+              <h2 class="mt-0 mb-4 text-body font-semibold text-foreground">{{ $t('dashboard.sinceYesterday') }}</h2>
+              <ul v-if="sinceYesterday.length" class="m-0 list-none p-0">
+                <li
+                  v-for="item in sinceYesterday"
+                  :key="item.key"
+                  class="border-b border-border py-2"
+                >
+                  <Link :href="item.href" class="block text-foreground no-underline hover:underline">
+                    <span class="block text-body font-semibold">{{ item.title }}</span>
+                    <span class="block text-small text-ink-2">{{ item.subtitle }}</span>
+                  </Link>
+                </li>
+              </ul>
+              <p v-else class="m-0 text-small text-ink-2">{{ $t('dashboard.nothingNew') }}</p>
+            </section>
+
+            <section :aria-label="$t('dashboard.thisWeek')">
+              <h2 class="mt-0 mb-4 text-body font-semibold text-foreground">{{ $t('dashboard.thisWeek') }}</h2>
+              <ul v-if="thisWeek.length" class="m-0 list-none p-0">
+                <li
+                  v-for="group in thisWeek"
+                  :key="group.date"
+                  class="border-b border-border py-2"
+                >
+                  <div class="text-body font-semibold tabular-nums text-foreground">{{ formatWeekDate(group.date) }}</div>
+                  <div v-for="entry in group.items" :key="entry.key" class="mt-1">
+                    <Link :href="entry.href" class="block text-small text-ink-2 no-underline hover:text-foreground hover:underline">
+                      <span v-if="entry.time" class="mr-2 tabular-nums">{{ entry.time }}</span>{{ entry.title }}
+                    </Link>
+                  </div>
+                </li>
+              </ul>
+              <p v-else class="m-0 text-small text-ink-2">{{ $t('dashboard.thisWeekEmpty') }}</p>
+            </section>
+          </div>
+        </div>
+      </div>
+    </Page>
+
+    <!-- 816: Invoice reminder Slide-over + payment recording dialog -->
+    <InvoiceReminderDrawer
+      v-if="activeReminderInvoice"
+      v-model:open="reminderOpen"
+      :invoice="activeReminderInvoice"
+      @switch-to-payment="switchToPayment"
+      @updated="router.reload()"
+    />
+    <InstallmentPaidDialog
+      v-if="activePaymentInvoice && activePaymentInvoice.openInstallments.length"
+      v-model:open="paymentOpen"
+      bare
+      :invoice-id="activePaymentInvoice.id"
+      :installment-id="activePaymentInvoice.openInstallments[0].id"
+      :subject="activePaymentInvoice.number"
+      :recipient="activePaymentInvoice.mailRecipientName ?? activePaymentInvoice.contact"
+      :recipient-email="activePaymentInvoice.mailRecipientEmail"
+      :mail-blocker="activePaymentInvoice.mailBlocker"
+      :imported="activePaymentInvoice.imported"
+      :remaining="activePaymentInvoice.openAmount"
+    />
+
+    <!-- 814: Inquiry reply Slide-over -->
+    <SlideOver v-model:open="replyOpen">
+      <SlideOverContent width="lg">
+        <SlideOverHeader>
+          <SlideOverTitle>{{ replyPayload?.lead.name ?? $t('dashboard.replyDrawerTitle') }}</SlideOverTitle>
+          <Link v-if="replyCaseHref" :href="replyCaseHref" class="text-small text-ring no-underline hover:underline">
+            {{ $t('dashboard.openFullRecord') }}
+          </Link>
+        </SlideOverHeader>
+        <SlideOverBody>
+          <p v-if="replyError" role="alert" class="m-0 text-small text-destructive">{{ replyError }}</p>
+          <InquiryReplyWorkspace
+            v-else-if="replyPayload && !replyLoading"
+            :lead="replyPayload.lead"
+            :primary-date="replyPayload.primaryDate"
+            :primary-venue="replyPayload.primaryVenue"
+            :primary-contact="replyPayload.primaryContact"
+            :conflicts="replyPayload.conflicts"
+            :week="replyPayload.week"
+            :mail-templates="replyPayload.mailTemplates"
+            :reply-token="replyPayload.replyToken"
+            :partial-reply="replyPayload.partialReply"
+            :reply-blocker="replyPayload.replyBlocker"
+            :latest-message-id="replyPayload.latestMessageId"
+            :can-manage-messages="replyPayload.canManageMessages"
+            :can-manage-quotes="replyPayload.canManageQuotes"
+            :can-manage-shoots="replyPayload.canManageShoots"
+            @edit-inquiry="editReplyInquiry"
+          />
+        </SlideOverBody>
+      </SlideOverContent>
+    </SlideOver>
+
+    <!-- 815: Accepted quote booking Slide-over -->
+    <SlideOver :open="bookingOpen" @update:open="handleBookingOpenChange">
+      <SlideOverContent width="lg">
+        <SlideOverHeader>
+          <SlideOverTitle>{{ bookingPayload?.leadName ?? $t('dashboard.bookDrawerTitle') }}</SlideOverTitle>
+          <Link v-if="bookingCaseHref" :href="bookingCaseHref" class="text-small text-ring no-underline hover:underline">
+            {{ $t('dashboard.openFullRecord') }}
+          </Link>
+        </SlideOverHeader>
+        <SlideOverBody>
+          <p v-if="bookingError" role="alert" class="m-0 text-small text-destructive">{{ bookingError }}</p>
+          <BookingWorkspace
+            v-else-if="bookingPayload && !bookingLoading"
+            :lead-id="bookingPayload.leadId"
+            :lead-name="bookingPayload.leadName"
+            :can-book="bookingPayload.canBook"
+            :can-manage-settings="bookingPayload.canManageSettings"
+            :booking="bookingPayload.booking"
+          />
+        </SlideOverBody>
+      </SlideOverContent>
+    </SlideOver>
+  </AdminLayout>
 </template>

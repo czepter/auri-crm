@@ -66,11 +66,12 @@ class PaymentPlan extends Model
     public function owedRate(): ?PaymentInstallment
     {
         return $this->installments()
-            ->whereIn('status', [PaymentInstallmentStatus::Scheduled, PaymentInstallmentStatus::Invoiced])
+            ->whereIn('status', PaymentInstallmentStatus::open())
             ->whereNotNull('due_on')
             ->invoiced()
-            ->with('invoice')
+            ->with(['plan', 'invoice.items', 'invoice.creditNotes', 'invoice.installments'])
             ->get()
+            ->filter(fn (PaymentInstallment $rate) => $rate->remaining() > 0)
             ->sortBy(fn (PaymentInstallment $rate) => $rate->owedFrom())
             ->first();
     }

@@ -198,3 +198,20 @@ it('renders StaffInvited and all system mails cleanly in HTML and plain text eve
     // 12: StudioDeletionReminder
     assertCleanRenderedMail($sent[12], [url('/einstellungen/studio-loeschen')]);
 });
+
+it('rejects <mj-style inline> and <mj-html-attributes> in MJML sources while domutils ^4.1.2 override is active', function () {
+    // Root package.json pins domutils@^4.1.2 to close GHSA-42h4-gpjh-8xhf and
+    // GHSA-67qx-9g9r-35qr (0 High in pnpm audit). domutils 4 removed isTag(),
+    // which cheerio-select@2.1.0 inside MJML 5 calls only for <mj-style inline>
+    // (juice) and <mj-html-attributes>. Keep both out of resources/mail/*.mjml
+    // until cheerio-select supports domutils 4.
+    $files = glob(resource_path('mail/*.mjml')) ?: [];
+    expect($files)->not->toBeEmpty();
+
+    foreach ($files as $file) {
+        $source = (string) file_get_contents($file);
+        expect($source)
+            ->not->toMatch('/<mj-style\b[^>]*\binline\b/i', basename($file).' must not use <mj-style inline> while domutils@^4.1.2 override is active')
+            ->not->toMatch('/<mj-html-attributes\b/i', basename($file).' must not use <mj-html-attributes> while domutils@^4.1.2 override is active');
+    }
+});

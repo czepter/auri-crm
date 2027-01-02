@@ -257,6 +257,7 @@ describe('QuoteTermsCard, QuoteTimeCard, QuotePositionRow and DiscountInput', ()
       unitPrice: '-1.500,50',
       discount: '',
       vatRate: null,
+      taxCategory: 'standard' as const,
       selectable: false,
       selected: false,
       outcome: '',
@@ -270,6 +271,7 @@ describe('QuoteTermsCard, QuoteTimeCard, QuotePositionRow and DiscountInput', ()
         quoteId: 'q-1',
         canManageCatalog: false,
         row,
+        amount: -150_050,
         vatMode: 'standard',
         open: true,
         'onUpdate:open': () => {},
@@ -349,9 +351,20 @@ describe('QuoteWorkspace planForm total error and Invoices/Import NaN guard', ()
     expect(sent.calls).toHaveLength(1)
     expect((sent.calls[0].data as { total: number }).total).toBe(150_000)
     app.unmount()
+    vi.unstubAllGlobals()
   })
 
   it('does not write NaN into VAT when gross is invalid in Invoices/Import', async () => {
+    // The VAT default is the server's answer to the gross that was typed.
+    const vatByGross: Record<number, number> = { 119_000: 19_000, 150_000: 23_950 }
+    vi.stubGlobal('fetch', async (_url: string, init?: RequestInit) => {
+      if (!init?.body) return { ok: true, json: async () => [] }
+      const body = JSON.parse(String(init.body))
+
+      return { ok: true, json: async () => ({ figures: { gross: 0 }, grossVat: vatByGross[body.paper_gross] ?? null }) }
+    })
+    const answered = () => new Promise((resolve) => setTimeout(resolve, 200))
+
     const stub = await import('../../../../.storybook/inertia')
     stub.setPage({})
 
@@ -397,6 +410,7 @@ describe('QuoteWorkspace planForm total error and Invoices/Import NaN guard', ()
     expect(root.textContent).toContain(de.common.invalid.amount)
 
     setInput(grossInput, '1.500')
+    await answered()
     await settle()
     expect(vatInput.value).toBe('239.50')
 

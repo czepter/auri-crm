@@ -40,6 +40,7 @@ function quoteProps(overrides: Record<string, unknown> = {}) {
       vatNote: null,
       vatAmount: 26_600,
       vatLines: [{ rate: 1900, net: 140_000, vat: 26_600 }],
+      figures: { subtotal: 140_000, gross: 166_600, stages: [] },
       items: [
         { id: 'i-1', title: 'Reportage', description: null, isIncluded: false, netTotal: 90_000, selectable: false, selected: false },
         { id: 'i-2', title: 'Album', description: null, isIncluded: false, netTotal: 50_000, selectable: false, selected: false },
@@ -76,6 +77,7 @@ describe('Portal Quotes/Show.vue totals', () => {
       net: 133_000,
       vatAmount: 25_270,
       vatLines: [{ rate: 1900, net: 133_000, vat: 25_270 }],
+      figures: { subtotal: 140_000, gross: 158_270, stages: [] },
     })
 
     expect(html).toContain(formatEuros(140_000))
@@ -93,6 +95,7 @@ describe('Portal Quotes/Show.vue totals', () => {
       vatAmount: 0,
       vatLines: [],
       vatNote: 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.',
+      figures: { subtotal: 140_000, gross: 140_000, stages: [] },
     })
 
     expect(html).toContain(formatEuros(140_000))

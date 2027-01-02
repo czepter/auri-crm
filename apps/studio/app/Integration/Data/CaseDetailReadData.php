@@ -4,6 +4,7 @@ namespace App\Integration\Data;
 
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Shoot;
+use App\Engagement\Models\Message;
 use App\Quotes\Data\QuoteData;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
@@ -44,6 +45,8 @@ class CaseDetailReadData extends Data
         // config('portal.url') statt route(): die Portal-Route existiert im
         // Admin-Prozess nicht.
         public ?string $portalUrl,
+        /** @var ?array{sendToken: string, subject: string, body: string} */
+        public ?array $openPartialReply = null,
     ) {}
 
     public static function fromModel(ClientCase $project): self
@@ -72,6 +75,36 @@ class CaseDetailReadData extends Data
                 ->all(),
             quotes: $project->quotes->map(QuoteData::fromModel(...))->all(),
             portalUrl: $project->portal_visible ? config('portal.url')."/projekte/{$project->public_id}" : null,
+            openPartialReply: self::openPartialReply($project),
         );
+    }
+
+    /** @return ?array{sendToken: string, subject: string, body: string} */
+    private static function openPartialReply(ClientCase $project): ?array
+    {
+        $thread = $project->visibleActiveThread() ?? $project->activeThread()->first();
+
+        if ($thread === null) {
+            return null;
+        }
+
+        $latest = Message::query()
+            ->where('thread_id', $thread->id)
+            ->latest('id')
+            ->first();
+
+        if ($latest === null
+            || $latest->author_id === null
+            || ! in_array($latest->delivery_state, ['sending', 'failed'], true)
+            || ($latest->send_tokens ?? []) === []
+            || ! $latest->deliveries()->exists()) {
+            return null;
+        }
+
+        return [
+            'sendToken' => $latest->send_tokens[0],
+            'subject' => (string) $latest->subject,
+            'body' => (string) $latest->body,
+        ];
     }
 }

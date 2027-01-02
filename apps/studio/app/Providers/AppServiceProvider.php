@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Automation\Actions\DeliverWorkflowEvent;
 use App\Automation\Actions\MoveWaitingRunsToZone;
 use App\Automation\Actions\NotifyDraftWaiting;
 use App\Automation\Actions\RescheduleWaitingRuns;
@@ -12,6 +13,7 @@ use App\Automation\Actions\Workflow\NotifyTeamAction;
 use App\Automation\Actions\Workflow\ReleaseQuestionnaireAction;
 use App\Automation\Actions\Workflow\SetStatusAction;
 use App\Automation\Actions\Workflow\TaskAction;
+use App\Automation\Enums\WorkflowReason;
 use App\Automation\Jobs\DispatchWorkflowEvents;
 use App\Automation\Models\WorkflowDraft;
 use App\Automation\Support\WorkflowActions;
@@ -79,11 +81,14 @@ use App\Quotes\Models\Quote;
 use App\Quotes\Support\QuoteMergeData;
 use App\Staff\Listeners\NotifyStudioOfDomainEvent;
 use App\Staff\Listeners\WithholdClientMail;
+use App\Staff\Support\LoginThrottle;
 use App\Support\DraftImprover;
+use App\Support\DropProhibitedFields;
 use App\Support\PersonalAccessToken;
 use App\Support\Surface;
 use Aws\S3\S3Client;
 use Dedoc\Scramble\Scramble;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\MigrationsEnded;
@@ -121,6 +126,7 @@ class AppServiceProvider extends ServiceProvider
         // The committed packages/contracts/openapi.json is this app's only
         // exposure of the document — see the `scramble:export` CI step.
         Scramble::ignoreDefaultRoutes();
+        Scramble::afterOpenApiGenerated(new DropProhibitedFields);
 
         // E-07: the transport registry. A new channel is added here, never
         // wired to a domain event directly — see NotificationService's own
@@ -178,6 +184,28 @@ class AppServiceProvider extends ServiceProvider
         // By address, not by `throttle:10,1`: that keys on the bearer's
         // principal, and an ApiToken is no Authenticatable.
         RateLimiter::for('legacy-document-uploads', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
+
+        RateLimiter::for('gallery-favorite', function (Request $request) {
+            $scope = $request->route('gallery')?->public_id
+                ?? $request->route('galleryVersion')?->public_id
+                ?? (string) ($request->route('gallery') ?? $request->route('galleryVersion') ?? 'global');
+
+            return [
+                Limit::perMinute(30)->by('fav:'.$scope.':'.$request->ip()),
+                Limit::perMinute(180)->by('fav-gallery:'.$scope),
+            ];
+        });
+
+        RateLimiter::for('gallery-comment', function (Request $request) {
+            $scope = $request->route('gallery')?->public_id
+                ?? $request->route('galleryVersion')?->public_id
+                ?? (string) ($request->route('gallery') ?? $request->route('galleryVersion') ?? 'global');
+
+            return [
+                Limit::perMinute(10)->by('cmt:'.$scope.':'.$request->ip()),
+                Limit::perMinute(60)->by('cmt-gallery:'.$scope),
+            ];
+        });
 
         // #324: the e2e suite pins the clock for the seeder and every server,
         // or seeded dates and pixel baselines age by a day each night.
@@ -254,6 +282,12 @@ class AppServiceProvider extends ServiceProvider
         // CRM keeps its listeners beside the events they answer to.
         // The settings row sits in Redis for an hour; one cached before a migration lacks its new columns.
         Event::listen(MigrationsEnded::class, fn () => StudioSettings::forgetCurrent());
+        Event::listen(Login::class, function (Login $event) {
+            if ($event->guard === 'staff') {
+                LoginThrottle::trustDevice($event->user);
+            }
+        });
+
         Event::listen(CaseBooked::class, ApplyTemplatesOnBooking::class);
         Event::listen(CaseBooked::class, RevealCaseOnBooking::class);
         Event::listen(CaseBooked::class, CreatePaymentPlanOnBooking::class);
@@ -305,7 +339,7 @@ class AppServiceProvider extends ServiceProvider
             }
         });
         Quote::saved(function (Quote $quote) {
-            if ($quote->wasChanged('status')) {
+            if ($quote->wasChanged(['status', 'valid_until'])) {
                 app(RescheduleWaitingRuns::class)($quote->case, 'quote_valid_until');
             }
         });
@@ -322,8 +356,17 @@ class AppServiceProvider extends ServiceProvider
 
         WorkflowDraft::created(fn (WorkflowDraft $draft) => app(NotifyDraftWaiting::class)($draft));
 
-        // AURIC-161: an outbox row is delivered once the change that wrote it commits.
-        WorkflowEvent::created(fn () => DispatchWorkflowEvents::dispatch()->afterCommit());
+        // AURIC-161 / AURIC-814: mark open drafts stale inside the same transaction
+        // so no draft can slip out before the queued outbox worker runs.
+        WorkflowEvent::created(function (WorkflowEvent $event) {
+            if ($event->type === WorkflowEventType::StudioReplied) {
+                DeliverWorkflowEvent::markDraftsStale($event->case_id, $event->occurred_at, WorkflowReason::StudioReplied);
+            } elseif ($event->type === WorkflowEventType::CaseClosed) {
+                DeliverWorkflowEvent::markDraftsStale($event->case_id, $event->occurred_at, WorkflowReason::CaseClosed);
+            }
+
+            DispatchWorkflowEvents::dispatch()->afterCommit();
+        });
 
         // The Gate resolves users from the *default* guard, which ships as
         // `web`, while every staff session lives on `staff`. Left alone, every

@@ -67,17 +67,26 @@ class RenderInvoicePdf
     {
         $build = fn (): array => $this->mergeData->forInvoice($creditNote->invoice, $creditNote);
         $data = $snapshotPath === null ? $build() : MergeDataSnapshot::remember($snapshotPath, $build);
+        $prose = MergeFieldResolver::resolve(
+            InlineHtmlSanitizer::document(($creditNote->template ?? $this->currentTemplate(DocumentTemplateType::CreditNote))?->body ?? '', keepMergeHref: true) ?? '',
+            $data,
+            escape: true,
+        );
+
+        if ($creditNote->effectiveRefundAmount() !== (int) $creditNote->amount) {
+            $prose = preg_replace(
+                '/<p[^>]*>\s*Der Betrag wird auf das uns bekannte Konto erstattet\.\s*<\/p>/iu',
+                '',
+                $prose,
+            ) ?? $prose;
+        }
 
         return $this->wrap(
             DocumentTemplateType::CreditNote,
             InvoiceDocument::forCreditNote($creditNote, $data),
             $data,
             $data['creditNote']['number'] ?? null,
-            MergeFieldResolver::resolve(
-                InlineHtmlSanitizer::document(($creditNote->template ?? $this->currentTemplate(DocumentTemplateType::CreditNote))?->body ?? '', keepMergeHref: true) ?? '',
-                $data,
-                escape: true,
-            ),
+            $prose,
             $layoutOverride,
         );
     }

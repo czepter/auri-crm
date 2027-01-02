@@ -24,7 +24,8 @@ trait RendersInvoiceParts
     private function reference(InvoiceDocument $document): string
     {
         return ($document->reference === null ? '' : '<p>'.e($document->reference).'</p>')
-            .($document->reason === '' ? '' : '<p>Grund: '.e($document->reason).'</p>');
+            .($document->reason === '' ? '' : '<p>Grund: '.e($document->reason).'</p>')
+            .($document->refundLine === '' ? '' : '<p>'.e($document->refundLine).'</p>');
     }
 
     /** #480: sanitised at save, merge fields escaped by InvoiceDocument. */
@@ -105,7 +106,9 @@ trait RendersInvoiceParts
     /** The Gesamtbetrag of an Endrechnung's lines, less every Teilentgelt already invoiced. */
     private function lineTotals(InvoiceDocument $document, int $columns): string
     {
-        $rows = $this->spanningRow($columns, 'Gesamtbetrag der Leistung', $document->totalGross);
+        // Under net positions the total has to say that it is not another net sum.
+        $label = $document->pricesIncludeVat || $document->smallBusiness ? 'Gesamtbetrag der Leistung' : 'Gesamtbetrag der Leistung inkl. USt';
+        $rows = $this->spanningRow($columns, $label, $document->totalGross);
 
         if ($document->deviation !== '') {
             $rows .= $this->spanningRow($columns, 'Abweichung vom Angebot', $document->deviation);
@@ -120,7 +123,11 @@ trait RendersInvoiceParts
                 $columns,
                 "Abzüglich {$deposit['title']}",
                 '−'.$deposit['gross'],
-                "Rechnung {$deposit['number']} vom {$deposit['date']}".($document->smallBusiness ? '' : " · netto {$deposit['net']} · USt {$deposit['vat']}"),
+                "Rechnung {$deposit['number']} vom {$deposit['date']}".match (true) {
+                    $document->smallBusiness => '',
+                    $deposit['untaxed'] ?? false => ' · ohne USt',
+                    default => " · netto {$deposit['net']} · USt {$deposit['vat']}",
+                },
             );
         }
 

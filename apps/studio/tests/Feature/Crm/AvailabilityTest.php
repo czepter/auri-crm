@@ -5,8 +5,10 @@ use App\Crm\Actions\CheckDateAvailability;
 use App\Crm\Enums\LeadOutcome;
 use App\Crm\Enums\ShootStatus;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\CrewAssignment;
 use App\Crm\Models\Lead;
 use App\Crm\Models\Shoot;
+use App\Enums\StaffRole;
 use App\Models\Absence;
 use App\Models\StudioClosure;
 use App\Models\User;
@@ -85,4 +87,27 @@ it('serves availability to signed-in staff and rejects unauthenticated requests'
         ->assertOk()
         ->assertJsonCount(1, 'conflicts')
         ->assertJsonPath('conflicts.0.projectName', 'Meier & Kowalski');
+});
+
+it('N-03: hides foreign booked projects and inquiries on /verfuegbarkeit for Contributor', function () {
+    $contributor = staffMember(StaffRole::Contributor);
+
+    $foreignBooked = bookedOn('2026-06-14', 'Fremde Hochzeit');
+    markBooked($foreignBooked);
+    bookedOn('2026-06-14', 'Fremde Anfrage');
+
+    $ownCase = bookedOn('2026-06-14', 'Eigenes Shooting');
+    CrewAssignment::create([
+        'shoot_id' => $ownCase->shoots()->sole()->id,
+        'user_id' => $contributor->id,
+    ]);
+
+    $response = $this->actingAs($contributor, 'staff')
+        ->getJson('/verfuegbarkeit?datum=2026-06-14')
+        ->assertOk();
+
+    $names = collect($response->json('conflicts'))->pluck('projectName')->filter()->values()->all();
+    expect($names)->toBe(['Eigenes Shooting'])
+        ->not->toContain('Fremde Hochzeit')
+        ->not->toContain('Fremde Anfrage');
 });

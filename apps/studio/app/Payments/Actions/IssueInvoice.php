@@ -21,11 +21,14 @@ use App\Payments\Models\InvoiceItem;
 use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\QuoteLines;
+use App\Payments\Support\ServiceDate;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
 use App\Support\AuditLogger;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
@@ -65,9 +68,9 @@ class IssueInvoice
 
     /**
      * @param  iterable<PaymentInstallment>|PaymentInstallment  $installments
-     * @param  array{intro?: ?string, outro?: ?string}  $texts
+     * @param  array{intro?: ?string, outro?: ?string, service_on?: ?string}  $texts
      */
-    public function __invoke(iterable|PaymentInstallment $installments, ?User $actor = null, array $texts = []): Invoice
+    public function __invoke(iterable|PaymentInstallment $installments, ?User $actor = null, array $texts = [], bool $dispatchRender = true): Invoice
     {
         $installments = Collection::wrap($installments)->values();
 
@@ -98,6 +101,7 @@ class IssueInvoice
             null,
             $texts,
             $actor,
+            $dispatchRender,
         );
     }
 
@@ -111,7 +115,7 @@ class IssueInvoice
      * @param  list<array{title: string, description?: ?string, quantity?: int, unit_price?: ?int, discount_type?: ?string, discount_value?: ?int, vat_rate?: ?int, installment?: ?PaymentInstallment, quote_item_id?: ?int, time_quote_id?: ?int}>  $positions
      * @param  array{issued_on?: ?string, intro?: ?string, outro?: ?string, discount_type?: ?string, discount_value?: ?int}  $attributes
      */
-    public function positions(?Contact $contact, ?ClientCase $project, array $positions, ?string $dueOn, array $attributes = [], ?User $actor = null): Invoice
+    public function positions(?Contact $contact, ?ClientCase $project, array $positions, ?string $dueOn, array $attributes = [], ?User $actor = null, bool $dispatchRender = true): Invoice
     {
         self::ensureRecipient($contact, $project);
 
@@ -166,11 +170,17 @@ class IssueInvoice
             throw ValidationException::withMessages(['due_on' => __('payments.dueBeforeIssued')]);
         }
 
+        $linePriceMode = self::linePriceMode($positions, $attributes['prices_include_vat'] ?? null);
+        unset($attributes['prices_include_vat']);
+
+        $attributes['service_on'] = app(ServiceDate::class)->for($project, $attributes['service_on'] ?? null)
+            ?? throw ValidationException::withMessages(['service_on' => __('payments.serviceDateMissing')]);
+
         return $this->issue(
             ['contact_id' => $contact?->id, 'case_id' => $project?->id, 'issued_at' => $issuedAt, 'due_on' => $issuedAt->toDateString(), ...$attributes],
             function (Invoice $invoice) use ($positions, $free, $dueOn) {
                 $smallBusiness = $invoice->vat_mode === 'small_business';
-                $defaultRate = $smallBusiness ? 0 : ($invoice->vat_rate ?? StudioSettings::current()->effectiveVatRate());
+                $defaultRate = $smallBusiness ? 0 : ($invoice->vat_rate ?? TaxContext::for(now())->rate(TaxCategory::Standard));
 
                 foreach ($positions as $index => $position) {
                     $row = $position['installment'] ?? null;
@@ -181,7 +191,7 @@ class IssueInvoice
                         'quantity' => $row === null ? ($position['quantity'] ?? 1) : 1,
                         'unit_price' => $row === null
                             ? ($position['unit_price'] ?? 0)
-                            : InvoiceFigures::forInstallment($row, $position['vat_rate'] ?? null, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null)->net,
+                            : InvoiceFigures::forInstallment($row, $position['vat_rate'] ?? null, $smallBusiness, $defaultRate, $free->isEmpty() ? $invoice : null, $invoice)->net,
                         'discount_type' => $row === null ? ($position['discount_type'] ?? null) : null,
                         'discount_value' => $row === null ? ($position['discount_value'] ?? null) : null,
                         'vat_rate' => $position['vat_rate'] ?? null,
@@ -227,6 +237,7 @@ class IssueInvoice
                 }
 
                 $wasFinal = self::ensureFinalComplete($positions);
+
                 self::ensureNonZeroRateInvoice($picked, $free, $wasFinal, $attributes);
 
                 return [
@@ -235,6 +246,8 @@ class IssueInvoice
                 ];
             },
             $free->isEmpty() ? ($picked->first()['installment'] ?? null)?->assignedQuote() : null,
+            $dispatchRender,
+            $linePriceMode,
         );
     }
 
@@ -332,6 +345,11 @@ class IssueInvoice
      * @param  Collection<int, array<string, mixed>>  $free
      * @param  array<string, mixed>  $attributes
      */
+    /**
+     * @param  Collection<int, array<string, mixed>>  $picked
+     * @param  Collection<int, array<string, mixed>>  $free
+     * @param  array<string, mixed>  $attributes
+     */
     private static function ensureNonZeroRateInvoice(Collection $picked, Collection $free, bool $wasFinal, array $attributes): void
     {
         if ($picked->isEmpty()) {
@@ -366,6 +384,24 @@ class IssueInvoice
 
         if (! $hasDeposits) {
             throw ValidationException::withMessages(['items' => __('payments.zeroRateInvoiceBlocked')]);
+        }
+    }
+
+    private static function storePositionLines(Invoice $invoice, InvoiceFigures $figures): void
+    {
+        $breakdown = InvoiceFigures::itemBreakdown($invoice, $figures);
+
+        foreach ($invoice->items as $item) {
+            $smallBusiness = $invoice->vat_mode === 'small_business';
+            $categories = $smallBusiness ? [] : InvoiceFigures::positionCategories($invoice, $item);
+
+            $item->update(['tax_lines' => array_map(fn (array $line) => [
+                'category' => ($smallBusiness
+                    ? $item->quoteItem?->taxCategory() ?? TaxCategory::Standard
+                    // A position without a quote was priced at today's rate a moment ago.
+                    : $categories[$line['rate']] ?? TaxCategory::ofRate($line['rate']))->value,
+                ...$line,
+            ], $breakdown[$item->id]['rates'] ?? [])]);
         }
     }
 
@@ -411,8 +447,48 @@ class IssueInvoice
             : CarbonImmutable::parse($issuedOn)->addDays(StudioSettings::current()->payment_term_days)->toDateString();
     }
 
+    /**
+     * The unit the typed prices are in: that of the quote whose lines are
+     * billed, else what the form was written in, else the studio's (null).
+     * A free position without a stated unit is in the studio's. Rates alone
+     * carry no typed price and follow their quote.
+     *
+     * @param  Collection<int, array<string, mixed>>  $positions
+     */
+    public static function linePriceMode(Collection $positions, ?bool $written): ?bool
+    {
+        $typed = $positions->filter(fn (array $position) => ($position['installment'] ?? null) === null);
+
+        if ($typed->isEmpty()) {
+            return ($positions->first()['installment'] ?? null)?->assignedQuote()?->prices_include_vat;
+        }
+
+        $modes = Quote::query()
+            ->whereKey($positions->pluck('time_quote_id')->filter()->all())
+            ->orWhereHas('items', fn ($items) => $items->whereKey($positions->pluck('quote_item_id')->filter()->all()))
+            ->pluck('prices_include_vat')
+            ->map(fn ($mode) => (bool) $mode)
+            ->unique();
+
+        $free = $typed->contains(fn (array $position) => ($position['quote_item_id'] ?? null) === null && ($position['time_quote_id'] ?? null) === null);
+
+        if ($free && $modes->isNotEmpty()) {
+            $written ??= StudioSettings::current()->prices_include_vat;
+        }
+
+        if ($modes->count() > 1 || ($modes->isNotEmpty() && $written !== null && $modes->first() !== $written)) {
+            throw ValidationException::withMessages(['prices_include_vat' => __('payments.priceModesMixed')]);
+        }
+
+        if ($modes->isEmpty() && $written !== null && $written !== StudioSettings::current()->prices_include_vat) {
+            throw ValidationException::withMessages(['prices_include_vat' => __('payments.priceModeChanged')]);
+        }
+
+        return $modes->first() ?? $written;
+    }
+
     /** @param  array<string, mixed>  $attributes */
-    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard, ?Quote $quote = null): Invoice
+    private function issue(array $attributes, \Closure $attach, ?User $actor, \Closure $guard, ?Quote $quote = null, bool $dispatchRender = true, ?bool $linePriceMode = null): Invoice
     {
         // Ahead of the transaction: a number drawn for a document that cannot
         // be issued would leave a gap in the tenant's invoice sequence.
@@ -429,13 +505,24 @@ class IssueInvoice
             ->orderBy('id')
             ->first();
 
-        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $settings, $quote) {
+        $invoice = DB::transaction(function () use ($attributes, $attach, $template, $actor, $guard, $quote, $linePriceMode) {
             $extra = $guard();
-            $useQuote = $quote !== null && $quote->vat_mode !== null;
-            $vatMode = $useQuote ? $quote->vat_mode : $settings->vat_mode;
-            $vatRate = $useQuote
-                ? ($vatMode === 'small_business' ? 0 : (int) $quote->vat_rate)
-                : $settings->effectiveVatRate();
+            // A switch of the tax status waits for this invoice, or this invoice for it.
+            $settings = StudioSettings::query()->sharedLock()->firstOrFail();
+            StudioSettings::forgetCurrent();
+            $context = TaxContext::for($attributes['issued_at'], $attributes['service_on']);
+            $switched = $settings->taxed_since !== null;
+            $vatMode = match (true) {
+                $switched => $context->taxed ? 'standard' : 'small_business',
+                $quote?->vat_mode !== null => $quote->vat_mode,
+                default => $settings->vat_mode,
+            };
+            $useQuote = $quote?->vat_mode === $vatMode;
+            $vatRate = match (true) {
+                $vatMode === 'small_business' => 0,
+                $useQuote => (int) $quote->vat_rate,
+                default => $context->rate(TaxCategory::Standard),
+            };
             $vatNote = $vatMode === 'small_business'
                 ? ($useQuote ? $quote->vat_note : $settings->vat_note)
                 : null;
@@ -443,6 +530,8 @@ class IssueInvoice
             $invoice = Invoice::create([
                 ...$attributes,
                 ...$extra,
+                // Lines copied from a quote keep the unit they were written in.
+                'prices_include_vat' => $linePriceMode ?? $quote?->prices_include_vat ?? $settings->prices_include_vat,
                 'vat_mode' => $vatMode,
                 'vat_rate' => $vatRate,
                 'vat_note' => $vatNote,
@@ -462,9 +551,28 @@ class IssueInvoice
             ]);
             $figures = InvoiceFigures::forInvoice($loaded);
 
+            $invoice->forceFill(['offset_amount' => $figures->offset]);
+
             if ($figures->rates !== []) {
-                $invoice->forceFill(['tax_lines' => $figures->rates])->save();
+                $invoice->forceFill(['tax_lines' => $figures->rates]);
             }
+
+            $invoice->save();
+
+            // A studio whose standard rate is 0 has no 0 % position to explain.
+            $zeroPosition = $loaded->items->toBase()
+                ->merge($loaded->installments->flatMap(fn (PaymentInstallment $row) => $row->quote?->items ?? []))
+                ->contains(fn (InvoiceItem|QuoteItem $item) => $item->vat_rate === 0);
+
+            if ($vatMode === 'standard' && $zeroPosition && collect($figures->rates)->contains(fn (array $line) => $line['rate'] === 0 && $line['net'] !== 0)) {
+                if (blank($settings->zero_rate_note)) {
+                    throw ValidationException::withMessages(['items' => __('payments.zeroRateNoteMissing')]);
+                }
+
+                $invoice->forceFill(['zero_rate_note' => $settings->zero_rate_note])->save();
+            }
+
+            self::storePositionLines($loaded, $figures);
 
             AuditLogger::record(
                 event: 'payments.invoice.issued',
@@ -477,7 +585,7 @@ class IssueInvoice
             return $invoice;
         }, 3);
 
-        if ($template !== null) {
+        if ($template !== null && $dispatchRender) {
             RenderInvoiceJob::dispatch($invoice);
         }
 

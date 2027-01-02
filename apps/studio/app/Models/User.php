@@ -10,6 +10,7 @@ use App\Notifications\Jobs\SendMailNotification;
 use App\Notifications\Models\InAppNotification;
 use App\Notifications\StaffPasswordReset;
 use App\Staff\Models\Passkey;
+use App\Support\AuditLogger;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
@@ -49,6 +50,20 @@ class User extends Authenticatable
      */
     protected $guard_name = 'staff';
 
+    private static bool $suppressRoleChangeAudit = false;
+
+    public static function withoutRoleChangeAudit(callable $callback): mixed
+    {
+        $previous = self::$suppressRoleChangeAudit;
+        self::$suppressRoleChangeAudit = true;
+
+        try {
+            return $callback();
+        } finally {
+            self::$suppressRoleChangeAudit = $previous;
+        }
+    }
+
     protected static function booted(): void
     {
         static::saved(function (User $user) {
@@ -56,6 +71,41 @@ class User extends Authenticatable
                 $user->syncRoles([$user->role->value]);
             }
         });
+
+        static::updated(function (User $user) {
+            if (! self::$suppressRoleChangeAudit
+                && $user->wasChanged('role')
+                && $user->getRawOriginal('role') === StaffRole::Admin->value
+                && $user->role !== StaffRole::Admin) {
+                AuditLogger::record(
+                    event: 'staff.role_changed',
+                    actor: auth('staff')->user(),
+                    context: ['from' => StaffRole::Admin->value, 'to' => $user->role->value],
+                    subject: $user->public_id,
+                );
+            }
+        });
+
+        static::deleted(function (User $user) {
+            $user->tokens()->delete();
+
+            if ($user->role === StaffRole::Admin) {
+                $actor = auth('staff')->user();
+
+                AuditLogger::record(
+                    event: 'staff.deleted',
+                    actor: $actor?->is($user) ? null : $actor,
+                    context: ['role' => StaffRole::Admin->value],
+                    subject: $user->public_id,
+                );
+            }
+        });
+    }
+
+    /** Changes with the password: whatever carries an older one stops counting. */
+    public function credentialStamp(): string
+    {
+        return hash_hmac('sha256', $this->id.'|'.$this->password, (string) config('app.key'));
     }
 
     public static function soloStudio(): bool

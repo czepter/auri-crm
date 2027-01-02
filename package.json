@@ -8,5 +8,17 @@
     "test": "pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
     "php": "docker compose run --rm php"
+  },
+  "pnpm": {
+    "overrides": {
+      "axios": "^1.22.0",
+      "brace-expansion@^2.0.0": "^2.1.7",
+      "cross-spawn": "^7.1.2",
+      "domutils": "^4.1.2",
+      "hono": "^4.13.26",
+      "minimatch@^11.0.0": "^11.0.25",
+      "parse5": "^8.1.1",
+      "stylus": "^0.64.0"
+    }
   }
 }

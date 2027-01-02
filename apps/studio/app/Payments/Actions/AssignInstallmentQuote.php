@@ -2,6 +2,7 @@
 
 namespace App\Payments\Actions;
 
+use App\Models\StudioSettings;
 use App\Models\User;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\PaymentInstallment;
@@ -59,6 +60,13 @@ class AssignInstallmentQuote
         $hasFrozenLines = is_array($invoice->tax_lines) && $invoice->tax_lines !== [];
 
         if ($invoice->vat_mode === null && ! $hasFrozenLines) {
+            return false;
+        }
+
+        // A § 19 quote billed after the switch is taxed out of its agreed gross.
+        $settings = StudioSettings::current();
+
+        if ($quote->vat_mode === 'small_business' && $invoice->vat_mode === 'standard' && $settings->taxed_since !== null && $settings->taxedOn($invoice->service_on ?? $invoice->issued_at)) {
             return false;
         }
 

@@ -31,10 +31,10 @@ class OwnershipController extends Controller
             // A second transfer that raced this one finds the role already gone.
             abort_unless($rows[$actor->id]->role === StaffRole::Admin, 404);
 
-            $rows[$actor->id]->update(['role' => StaffRole::Manager]);
+            User::withoutRoleChangeAudit(fn () => $rows[$actor->id]->update(['role' => StaffRole::Manager]));
             $rows[$user->id]->update(['role' => StaffRole::Admin]);
 
-            $rows[$actor->id]->tokens()->where('name', 'mcp')->delete();
+            $rows[$actor->id]->tokens()->delete();
 
             AuditLogger::record('staff.ownership_transferred', $actor, subject: $user->public_id);
         });

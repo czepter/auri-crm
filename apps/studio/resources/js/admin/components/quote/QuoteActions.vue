@@ -19,6 +19,8 @@ const props = withDefaults(defineProps<{
   canManageQuotes: boolean
   primary?: boolean
   duplicateFirst?: boolean
+  /** Resolves false while something typed is not stored; nothing leaves then. */
+  beforeSend?: () => Promise<boolean> | undefined
 }>(), { primary: true, duplicateFirst: false })
 
 const { t } = useI18n()
@@ -44,7 +46,13 @@ function send() {
 // Die Ablehnung kommt als errors.quote, ohne Feld, an dem sie stehen könnte.
 const onError = (errors: Record<string, string>) => toast.error(errors.quote)
 
-function markSent() {
+async function stored() {
+  return (await props.beforeSend?.()) !== false
+}
+
+async function markSent() {
+  if (!(await stored())) return
+
   router.post(`/angebote/${props.quote.id}/versendet`, {}, { preserveScroll: true, onError })
 }
 
@@ -109,7 +117,9 @@ function remember(key: ActionKey) {
   router.post('/angebote/letzte-aktion', { action: key }, { preserveScroll: true, preserveState: true, only: [] })
 }
 
-function run(key: ActionKey) {
+async function run(key: ActionKey) {
+  if (key === 'send_by_mail' && !(await stored())) return
+
   remember(key)
 
   if (key === 'copy_link') copyLink()

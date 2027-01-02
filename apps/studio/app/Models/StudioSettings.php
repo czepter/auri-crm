@@ -7,6 +7,8 @@ use App\Concerns\HasPublicId;
 use App\Enums\ContractMode;
 use App\Notifications\Enums\TelegramEvent;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
@@ -51,7 +53,7 @@ class StudioSettings extends Model
         'tax_number', 'vat_id', 'register_number', 'register_court', 'representative',
         'website', 'email', 'accent_color', 'logo_path', 'font_pair',
         'bank_account_holder', 'bank_iban', 'bank_bic',
-        'vat_mode', 'vat_rate', 'vat_note', 'document_layout', 'client_register',
+        'vat_mode', 'vat_rate', 'prices_include_vat', 'vat_note', 'zero_rate_note', 'taxed_since', 'document_layout', 'client_register',
         'quote_validity_days', 'payment_term_days', 'deposit_percentage',
         'document_letterhead_html', 'document_footer_html',
         'timezone', 'working_days',
@@ -74,6 +76,7 @@ class StudioSettings extends Model
         'gallery_default_download_rule', 'gallery_default_lists_enabled',
         'gallery_default_comments_enabled', 'gallery_default_design',
         'gallery_home_mode', 'gallery_home_redirect_url', 'gallery_home_noindex',
+        'gallery_watermark_text', 'gallery_watermark_logo_path', 'gallery_watermark_position',
         'portal_contact_name', 'portal_contact_phone', 'portal_contact_email',
         'portal_contact_response_time', 'portal_contact_avatar_path',
         'onboarding_completed_at', 'onboarding_reminder_sent_at', 'deletion_requested_at',
@@ -250,14 +253,31 @@ class StudioSettings extends Model
         };
     }
 
-    /**
-     * What a document actually prints — zero under small_business whatever
-     * vat_rate holds, so a mode switch never leaves a stale 19% behind. The
-     * stored rate stays, or switching back to standard has nothing to restore.
-     */
-    public function effectiveVatRate(): int
+    /** Refuses a form that was opened under the other price mode. */
+    public static function priceModeRule(): \Closure
     {
-        return $this->vat_mode === 'small_business' ? 0 : $this->vat_rate;
+        return function (string $attribute, mixed $value, \Closure $fail): void {
+            if ((bool) $value !== static::current()->prices_include_vat) {
+                $fail(__('payments.priceModeChanged'));
+            }
+        };
+    }
+
+    /**
+     * ADR-0006: the tax status on a date of service. A switch may be dated ahead,
+     * and § 19 stays in force until that day.
+     */
+    public function taxedOn(CarbonInterface $date): bool
+    {
+        return $this->taxed_since === null
+            ? ($this->attributes['vat_mode'] ?? null) !== 'small_business'
+            : $date->toDateString() >= $this->taxed_since->toDateString();
+    }
+
+    /** The status of today; the stored column already says `standard` for a scheduled switch. */
+    protected function vatMode(): Attribute
+    {
+        return Attribute::get(fn (?string $stored) => $this->taxed_since !== null && ! $this->taxedOn(now()) ? 'small_business' : $stored);
     }
 
     /** Der Löschtag: Tag des Antrags plus Frist, in der Zeit des Studios. Ab dessen Morgen läuft DeleteTenant. */
@@ -316,6 +336,8 @@ class StudioSettings extends Model
             'onboarding_reminder_sent_at' => 'datetime',
             'deletion_requested_at' => 'datetime',
             'retention_months' => 'integer',
+            'taxed_since' => 'immutable_date',
+            'prices_include_vat' => 'boolean',
             'retention_policy' => 'array',
             'telegram_events' => 'array',
         ];

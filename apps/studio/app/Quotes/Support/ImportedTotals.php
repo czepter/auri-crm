@@ -5,6 +5,7 @@ namespace App\Quotes\Support;
 use App\Quotes\Enums\DiscountType;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
+use App\Tax\Support\TaxCalculator;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 
@@ -128,7 +129,7 @@ final class ImportedTotals
         });
         $net = Quote::computeTotals($lines, DiscountType::tryFrom($input['discount_type'] ?? ''), $input['discount_value'] ?? null)['net'];
 
-        return VatLines::fromItems($lines, (int) ($input['vat_rate'] ?? $items[0]['vat_rate']), $net);
+        return Quote::rateLines($lines, (int) ($input['vat_rate'] ?? $items[0]['vat_rate']), $net);
     }
 
     /**
@@ -145,7 +146,7 @@ final class ImportedTotals
             return $computed;
         }
 
-        $shares = VatLines::grossShares($computed, $total);
+        $shares = (new TaxCalculator)->grossShares($computed, $total);
 
         if ($shares === []) {
             throw ValidationException::withMessages(['total' => __('payments.importItemsDiffer', ['amount' => self::euros($gross)])]);
@@ -181,6 +182,6 @@ final class ImportedTotals
     /** @return array{rate: int, net: int, vat: int} */
     private static function line(int $gross, int $rate): array
     {
-        return VatLines::fromGross($gross, $rate);
+        return (new TaxCalculator)->splitGross($gross, $rate);
     }
 }

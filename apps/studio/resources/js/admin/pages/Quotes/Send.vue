@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { router } from '@inertiajs/vue3'
 import SendByMailView from '@/admin/components/templates/SendByMailView.vue'
 import { toast } from 'vue-sonner'
-import { toPlainText } from '@/admin/documents/blocks/serialize'
+import { fromPlainText, toPlainText } from '@/admin/documents/blocks/serialize'
 import type { EditorDocument } from '@/admin/documents/blocks/types'
 
 const props = defineProps<{
@@ -22,9 +22,7 @@ const props = defineProps<{
   occasion?: string
 }>()
 
-const message: EditorDocument = {
-  blocks: props.message.split('\n\n').map((text) => ({ type: 'paragraph', data: { text } })),
-}
+const message: EditorDocument = fromPlainText(props.message)
 
 const back = () => (props.followUp ? `/anfragen/${props.projectId}` : `/auftraege/${props.projectId}`)
 

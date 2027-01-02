@@ -3,6 +3,7 @@
 namespace App\Payments\Actions;
 
 use App\Crm\Models\ClientCase;
+use App\Models\StudioSettings;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Support\QuoteLines;
 use App\Quotes\Enums\QuoteStatus;
@@ -17,9 +18,9 @@ class CreatePaymentPlanFromQuote
 {
     public function __construct(private readonly CreatePaymentPlan $create) {}
 
-    public function __invoke(ClientCase $project, bool $onBooking = false): ?PaymentPlan
+    public function __invoke(ClientCase $project, bool $onBooking = false, bool $allowStudioDeposit = false): ?PaymentPlan
     {
-        return DB::transaction(function () use ($project, $onBooking) {
+        return DB::transaction(function () use ($project, $onBooking, $allowStudioDeposit) {
             // A double click waits here instead of running into the unique index on case_id.
             ClientCase::query()->whereKey($project->id)->lockForUpdate()->first();
 
@@ -27,10 +28,18 @@ class CreatePaymentPlanFromQuote
                 return null;
             }
 
-            $quote = $project->quotes()->own()->where('status', QuoteStatus::Accepted)->with('items')->latest('accepted_at')->first();
+            $quote = $project->quotes()->own()->where('status', QuoteStatus::Accepted)->with('items')->latest('accepted_at')->latest('id')->first();
             $stages = $quote?->paymentStages()->count() ?? 0;
 
-            if ($stages === 0) {
+            if ($quote === null) {
+                return null;
+            }
+
+            $depositBasisPoints = $stages === 0 && $allowStudioDeposit
+                ? (int) StudioSettings::current()->deposit_percentage
+                : 0;
+
+            if ($stages === 0 && $depositBasisPoints <= 0) {
                 return null;
             }
 
@@ -45,9 +54,13 @@ class CreatePaymentPlanFromQuote
             }
 
             $today = today()->toDateString();
-            $last = $project->primaryShoot()->value('date') ?? $today;
+            $last = substr((string) ($project->primaryShoot()->value('date') ?? $today), 0, 10);
 
-            return ($this->create)($project, $open, array_pad([$today], $stages, substr((string) $last, 0, 10)), $onBooking ? $quote->public_id : null);
+            if ($stages === 0) {
+                return $this->create->fromDepositPercentage($project, $open, $depositBasisPoints, $today, $last, $onBooking ? $quote->public_id : null);
+            }
+
+            return ($this->create)($project, $open, array_pad([$today], $stages, $last), $onBooking ? $quote->public_id : null);
         });
     }
 }

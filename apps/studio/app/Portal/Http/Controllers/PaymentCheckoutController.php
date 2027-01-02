@@ -46,7 +46,8 @@ class PaymentCheckoutController extends Controller
         // named-route lookup depends on whichever RouteCollection last
         // booted, which the admin/portal surface switch (App\Support\Surface)
         // does not always leave pointed at this surface's own table.
-        $showUrl = url("/projekte/{$case}/zahlungen");
+        // A mail-link session has no overview to come back to.
+        $showUrl = url("/projekte/{$case}/zahlungen".(session('portal_scope_invoice') === null ? '' : "/{$installment->invoice->public_id}"));
 
         $url = $createSession(
             $installment,

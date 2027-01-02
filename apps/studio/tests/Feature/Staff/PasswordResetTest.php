@@ -5,6 +5,7 @@ use App\Notifications\StaffPasswordReset;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
@@ -121,4 +122,48 @@ it('writes the reset mail in German with the reset link', function () {
         ->toContain('öffne diesen Link')
         ->toContain('/passwort/neu/tok')
         ->not->toContain('Reset Password');
+});
+
+function holdPasskey(User $user): void
+{
+    $user->passkeys()->create(['name' => 'MacBook', 'credential_id' => 'abc'.$user->id, 'source' => '{}']);
+}
+
+function resetPasswordOf(User $user): TestResponse
+{
+    return test()->post('/passwort/neu', [
+        'token' => Password::broker()->createToken($user),
+        'email' => $user->email,
+        'password' => 'ein-ganz-neues-passwort',
+        'password_confirmation' => 'ein-ganz-neues-passwort',
+    ]);
+}
+
+it('deletes every passkey on a reset and says they have to be set up again', function () {
+    $user = User::factory()->create();
+    $other = User::factory()->create();
+    holdPasskey($user);
+    holdPasskey($other);
+
+    resetPasswordOf($user)->assertSessionHas('status', __('auth.reset_done_passkeys'));
+
+    expect($user->passkeys()->count())->toBe(0)
+        ->and($other->passkeys()->count())->toBe(1);
+});
+
+it('says nothing about passkeys to an account that had none', function () {
+    resetPasswordOf(User::factory()->create())->assertSessionHas('status', __('auth.reset_done'));
+});
+
+it('keeps the passkeys on a normal password change and confirms it', function () {
+    $user = User::factory()->create(['password' => 'password']);
+    holdPasskey($user);
+
+    $this->actingAs($user, 'staff')->put('/profil/passwort', [
+        'current_password' => 'password',
+        'password' => 'ein-ganz-neues-passwort',
+        'password_confirmation' => 'ein-ganz-neues-passwort',
+    ])->assertSessionHasNoErrors()->assertSessionHas('status', __('auth.password_changed'));
+
+    expect($user->passkeys()->count())->toBe(1);
 });

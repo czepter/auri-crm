@@ -9,9 +9,11 @@ use App\Documents\Support\DocumentMergeData;
 use App\Gallery\Actions\CopyGalleryAssets;
 use App\Gallery\Actions\DeleteGallery;
 use App\Gallery\Actions\DuplicateGallery;
+use App\Gallery\Actions\ExtendGalleryExpiry;
 use App\Gallery\Actions\UpdateGallery;
 use App\Gallery\Data\GalleryNavData;
 use App\Gallery\Data\GalleryPresetData;
+use App\Gallery\Models\AssetComment;
 use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Models\GalleryGridPref;
@@ -27,17 +29,21 @@ use App\Gallery\Support\GalleryActivity;
 use App\Gallery\Support\GalleryDesign;
 use App\Gallery\Support\GalleryDownloadGate;
 use App\Gallery\Support\GalleryPermissions;
+use App\Gallery\Support\GalleryPresetDeviation;
 use App\Gallery\Support\GallerySlug;
 use App\Gallery\Support\WithheldAssets;
 use App\Http\Controllers\Controller;
 use App\Media\Data\FailedAssetData;
 use App\Media\Enums\AssetStatus;
 use App\Media\Enums\MultipartUploadStatus;
+use App\Media\Enums\ZipBuildScope;
 use App\Media\Enums\ZipBuildSize;
+use App\Media\Enums\ZipBuildStatus;
 use App\Media\Models\Asset;
 use App\Media\Models\DownloadEvent;
 use App\Media\Models\MultipartUpload;
 use App\Media\Models\ZipBuild;
+use App\Media\Models\ZipBuildPart;
 use App\Models\StudioSettings;
 use App\Payments\Models\Invoice;
 use App\Support\LiveUpdate;
@@ -70,7 +76,7 @@ use Inertia\Response;
 class GalleryRecordController extends Controller
 {
     /** Die Abschnitte der Einstellungen. Kein Modell, nur fünf Wörter. */
-    private const SECTIONS = ['zugang', 'download', 'darstellung'];
+    private const SECTIONS = ['zugang', 'ansehen', 'download', 'erlaubt', 'ablauf', 'darstellung'];
 
     public function __construct(private readonly DocumentMergeData $mergeData) {}
 
@@ -205,6 +211,7 @@ class GalleryRecordController extends Controller
                 'requiresVerifiedEmail' => $gallery->requiresVerifiedEmail(),
                 'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
                 'design' => $gallery->design,
+                'hasCover' => $gallery->cover_asset_id !== null,
                 'coverFocal' => $gallery->coverFor($gallery->coverAsset?->key)['focal'],
                 // Drives the publish button's label (Veröffentlichen ·
                 // Neu veröffentlichen · Wieder freigeben) — computed fresh
@@ -235,9 +242,17 @@ class GalleryRecordController extends Controller
                 'watermarkText' => $gallery->watermark_text,
                 'downloadRule' => $gallery->download_rule,
                 'downloadInvoiceId' => $gallery->downloadInvoice?->public_id,
+                'downloadBlockedByPayment' => $gallery->download_rule === 'after_payment' && ! GalleryDownloadGate::allows($gallery),
+                'downloadInvoiceOpenAmount' => GalleryDownloadGate::openAmount($gallery),
                 'downloadSizes' => $gallery->download_sizes,
                 'expiryReminder' => $gallery->expiry_reminder,
+                'status' => $gallery->lifecycle(),
+                'isExpired' => $gallery->isExpired(),
+                'preset' => GalleryPresetDeviation::for($gallery->loadMissing('preset')),
                 'albumLimit' => $gallery->album_limit,
+                'albumDeadlineOn' => $gallery->album_deadline_on?->format('Y-m-d'),
+                'albumExtraPriceCents' => $gallery->album_extra_price_cents,
+                'albumReminderAfterDays' => $gallery->album_reminder_after_days,
                 'followsPlan' => GalleryDownloadGate::followsPlan($gallery),
                 'invoices' => $gallery->case_id === null ? [] : Invoice::query()
                     ->where('case_id', $gallery->case_id)
@@ -248,6 +263,7 @@ class GalleryRecordController extends Controller
                         'id' => $invoice->public_id,
                         'number' => $invoice->number,
                         'status' => $invoice->status(),
+                        'openAmount' => (int) $invoice->installments->sum(fn ($row) => $row->remaining()),
                     ])
                     ->all(),
                 'offers' => [
@@ -285,14 +301,23 @@ class GalleryRecordController extends Controller
             // gallery that already exists (GalleryPresetController::
             // applyToGallery).
             'presets' => GalleryPresetData::collect(GalleryPreset::query()->orderBy('name')->get()),
-            'figures' => LiveUpdate::live([
-                'published' => $version?->version,
-                'assets' => $sets->sum('assets_count'),
-                'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
-                'marked' => $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->count(),
-                'downloaded' => $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->count(),
-                'viewed' => GalleryView::query()->where('gallery_id', $gallery->id)->count(),
-            ]),
+            'figures' => LiveUpdate::live((function () use ($gallery, $version, $sets): array {
+                $since = now()->subDay();
+
+                return [
+                    'published' => $version?->version,
+                    'assets' => $sets->sum('assets_count'),
+                    'expiresAt' => $gallery->expires_at?->format('Y-m-d'),
+                    'marked' => $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->count(),
+                    'downloaded' => $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->count(),
+                    'viewed' => GalleryView::query()->where('gallery_id', $gallery->id)->count(),
+                    'recent' => [
+                        'viewed' => GalleryView::query()->where('gallery_id', $gallery->id)->where('created_at', '>=', $since)->count(),
+                        'marked' => $version === null ? 0 : AssetFavorite::query()->where('gallery_version_id', $version->id)->where('created_at', '>=', $since)->count(),
+                        'downloaded' => $version === null ? 0 : DownloadEvent::query()->where('gallery_version_id', $version->id)->where('created_at', '>=', $since)->count(),
+                    ],
+                ];
+            })()),
             'sets' => LiveUpdate::live($sets->map(fn ($set) => [
                 'id' => $set->public_id,
                 'name' => $set->name,
@@ -365,6 +390,7 @@ class GalleryRecordController extends Controller
                     'acceptedAt' => $list->accepted_at?->toIso8601String(),
                     'acceptedBy' => $list->acceptedBy?->name,
                 ])->all()),
+            'albumSelection' => $this->inArea(['auswahl'], $bereich, fn () => $this->albumSelection($gallery, $version)),
             'activity' => $this->inArea(['aktivitaet'], $bereich, fn () => app(GalleryActivity::class)($gallery, $version)),
             // Aus der Aktivität verlinkt: nur die Bilder, die jemand markiert hat.
             'favoriteKeys' => $this->inArea(['bilder'], $bereich, fn () => match (true) {
@@ -395,6 +421,112 @@ class GalleryRecordController extends Controller
                 'modifiedAt' => $upload->file_modified_at->getTimestampMs(),
             ])->all()),
         ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function albumSelection(Gallery $gallery, ?GalleryVersion $version): array
+    {
+        $albumLists = GalleryList::query()
+            ->where('gallery_id', $gallery->id)
+            ->where('is_album', true)
+            ->orderBy('id')
+            ->with(['contact', 'items', 'sentBy', 'acceptedBy'])
+            ->get()
+            ->each->setRelation('gallery', $gallery);
+
+        $album = GalleryList::pickActive($albumLists);
+
+        $listData = null;
+
+        if ($album !== null) {
+            $keys = $album->knownKeys();
+            $assetsByKey = Asset::query()
+                ->where('gallery_id', $gallery->id)
+                ->whereIn('key', $keys)
+                ->get()
+                ->keyBy('key');
+
+            $commentsByKey = $version === null || $keys->isEmpty()
+                ? collect()
+                : AssetComment::query()
+                    ->where('gallery_version_id', $version->id)
+                    ->whereIn('asset_key', $keys)
+                    ->whereNotNull('contact_id')
+                    ->whereNull('user_id')
+                    ->with('contact')
+                    ->oldest()
+                    ->get()
+                    ->groupBy('asset_key');
+
+            $items = $keys->map(function (string $key) use ($gallery, $assetsByKey, $commentsByKey): array {
+                $asset = $assetsByKey->get($key);
+                $comments = $commentsByKey->get($key, collect())->map(fn (AssetComment $comment) => [
+                    'author' => $comment->contact?->name ?? $comment->author_name,
+                    'body' => $comment->body,
+                ])->values()->all();
+
+                return [
+                    'key' => $key,
+                    'filename' => $asset?->filename ?? basename($key),
+                    'src' => $asset === null ? null : "/galerien/{$gallery->public_id}/bilder/{$asset->public_id}/vorschau",
+                    'comments' => $comments,
+                ];
+            })->values()->all();
+
+            $count = count($items);
+            $commentCount = collect($items)->sum(fn (array $item) => count($item['comments']));
+
+            $build = $version === null ? null : ZipBuild::query()
+                ->where('gallery_version_id', $version->id)
+                ->where('gallery_list_id', $album->id)
+                ->where('scope', ZipBuildScope::ListSelection)
+                ->where('size', ZipBuildSize::Original)
+                ->where('guests', false)
+                ->with('parts')
+                ->latest('updated_at')
+                ->first();
+
+            $listData = [
+                'id' => $album->public_id,
+                'status' => $album->status(),
+                'locked' => $album->isLocked(),
+                'count' => $count,
+                'extraCount' => $gallery->albumExtraCount($count),
+                'surchargeCents' => $gallery->albumSurchargeCents($count),
+                'sentAt' => $album->sent_at?->toIso8601String(),
+                'sentBy' => $album->sentBy?->name,
+                'acceptedAt' => $album->accepted_at?->toIso8601String(),
+                'acceptedBy' => $album->acceptedBy?->name,
+                'submittedNote' => $album->submitted_note,
+                'commentCount' => $commentCount,
+                'filenamesUrl' => "/galerien/{$gallery->public_id}/listen/{$album->public_id}/dateinamen.txt",
+                'downloadUrl' => "/galerien/{$gallery->public_id}/listen/{$album->public_id}/download",
+                'acceptUrl' => "/galerien/{$gallery->public_id}/listen/{$album->public_id}/uebernehmen",
+                'reopenUrl' => "/galerien/{$gallery->public_id}/listen/{$album->public_id}/freigeben",
+                'zipBuild' => $build === null ? null : [
+                    'id' => $build->public_id,
+                    'status' => $build->status->value,
+                    'parts' => $build->status === ZipBuildStatus::Ready
+                        ? $build->parts->sortBy('part_number')->map(fn (ZipBuildPart $part) => [
+                            'number' => $part->part_number,
+                            'bytes' => (int) $part->byte_size,
+                            'url' => "/galerien/{$gallery->public_id}/listen/{$album->public_id}/download/{$part->public_id}",
+                        ])->values()->all()
+                        : [],
+                ],
+                'items' => $items,
+            ];
+        }
+
+        return [
+            'limit' => $gallery->album_limit,
+            'deadlineOn' => $gallery->album_deadline_on?->format('Y-m-d'),
+            'deadlinePassed' => $gallery->isAlbumDeadlinePassed(),
+            'extraPriceCents' => $gallery->album_extra_price_cents,
+            'reminderAfterDays' => $gallery->album_reminder_after_days,
+            'reminderSentAt' => $gallery->album_reminder_sent_at?->toIso8601String(),
+            'list' => $listData,
+        ];
     }
 
     /**
@@ -443,6 +575,9 @@ class GalleryRecordController extends Controller
             'download_sizes.*' => ['string', Rule::enum(ZipBuildSize::class)],
             'expiry_reminder' => ['sometimes', 'boolean'],
             'album_limit' => ['nullable', 'integer', 'min:1', 'max:9999'],
+            'album_deadline_on' => ['nullable', 'date'],
+            'album_extra_price_cents' => ['nullable', 'integer', 'min:0', 'max:10000000'],
+            'album_reminder_after_days' => ['nullable', 'integer', 'min:1', 'max:365'],
             'lists_enabled' => ['sometimes', 'boolean'],
             'comments_enabled' => ['sometimes', 'boolean'],
             ...GalleryPermissions::rules(),
@@ -473,7 +608,8 @@ class GalleryRecordController extends Controller
 
         $fields = array_intersect_key($validated, array_flip([
             'slug', 'expires_at', 'external_url', 'external_password', 'info', 'downloads_enabled', 'lists_enabled', 'comments_enabled', 'intro_enabled',
-            'view_mode', 'watermark_text', 'download_rule', 'expiry_reminder', 'listed_on_home', 'home_pinned', 'album_limit',
+            'view_mode', 'watermark_text', 'download_rule', 'expiry_reminder', 'listed_on_home', 'home_pinned',
+            'album_limit', 'album_deadline_on', 'album_extra_price_cents', 'album_reminder_after_days',
         ]));
 
         if ($request->has('project_type_id')) {
@@ -499,6 +635,25 @@ class GalleryRecordController extends Controller
         }
 
         $updateGallery($gallery, $fields);
+
+        return back();
+    }
+
+    public function extendExpiry(Request $request, Gallery $gallery, ExtendGalleryExpiry $extend): RedirectResponse
+    {
+        $this->authorize('manageMedia', $gallery);
+
+        $validated = $request->validate([
+            'days' => ['required_without:expires_at', 'prohibits:expires_at', 'integer', 'min:1', 'max:3650'],
+            'expires_at' => ['required_without:days', 'prohibits:days', 'date'],
+        ]);
+
+        $extend(
+            $gallery,
+            isset($validated['days']) ? (int) $validated['days'] : null,
+            $validated['expires_at'] ?? null,
+            auth('staff')->user(),
+        );
 
         return back();
     }

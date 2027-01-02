@@ -4,8 +4,10 @@ namespace App\Payments\Actions;
 
 use App\Documents\Actions\AttachOriginalFile;
 use App\Models\User;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
+use App\Payments\Models\PaymentInstallment;
 use App\Payments\Support\CreditNoteNumberTaken;
 use App\Payments\Support\ImportedInvoiceWriter;
 use App\Quotes\Support\ImportedTotals;
@@ -86,6 +88,48 @@ class ImportCreditNote
         if ($amount > $rest) {
             throw ValidationException::withMessages(['amount' => __('payments.importCreditNoteTooHigh', ['amount' => ImportedTotals::euros(max(0, $rest))])]);
         }
+    }
+
+    /**
+     * Deleting or shrinking an imported credit note can leave rows marked Paid
+     * solely on the strength of that credit. Reopen any Paid row whose unpaid
+     * gap is no longer covered by remaining credit notes so DB status, openAmount,
+     * forecasts and RecordInvoicePayment stay consistent.
+     */
+    public static function reconcilePaidInstallments(Invoice $invoice): void
+    {
+        $creditLeft = (int) $invoice->creditNotes()->sum('amount');
+
+        $paidRows = PaymentInstallment::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', PaymentInstallmentStatus::Paid)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->sortBy([['sort_order', 'asc'], ['id', 'asc']])
+            ->values();
+
+        foreach ($paidRows as $row) {
+            $unpaid = max(0, (int) $row->amount - $row->effectivePaidAmount());
+
+            if ($unpaid === 0) {
+                continue;
+            }
+
+            if ($creditLeft >= $unpaid) {
+                $creditLeft -= $unpaid;
+
+                continue;
+            }
+
+            $row->update([
+                'status' => (int) $row->paid_amount > 0
+                    ? PaymentInstallmentStatus::Partial
+                    : PaymentInstallmentStatus::Invoiced,
+            ]);
+        }
+
+        $invoice->unsetRelation('installments');
     }
 
     public static function refuseCancelled(Invoice $invoice): void

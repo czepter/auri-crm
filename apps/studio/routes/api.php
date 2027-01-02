@@ -184,6 +184,7 @@ Route::middleware('gallery.pass')->group(function () {
             ->name('api.gallery-versions.favorites.index');
         Route::post('/gallery-versions/{galleryVersion:public_id}/favorites/{key}', [AssetFavoriteController::class, 'toggle'])
             ->where('key', '.*')
+            ->middleware('throttle:gallery-favorite')
             ->name('api.gallery-versions.favorites.toggle');
     });
 
@@ -196,6 +197,7 @@ Route::middleware('gallery.pass')->group(function () {
         Route::get('/gallery-versions/{galleryVersion:public_id}/comments', [AssetCommentController::class, 'index'])
             ->name('api.gallery-versions.comments.index');
         Route::post('/gallery-versions/{galleryVersion:public_id}/comments', [AssetCommentController::class, 'store'])
+            ->middleware('throttle:gallery-comment')
             ->name('api.gallery-versions.comments.store');
     });
 });
@@ -308,6 +310,10 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageLeads->value, 'ide
     ->post('/cases/{case:public_id}/lead/lost', [LeadController::class, 'markLost'])
     ->name('api.cases.lead.lost');
 
+Route::middleware(['audience:api', 'scope:'.Capability::ManageMessages->value, 'scope:'.Capability::ManageLeads->value, 'idempotent'])
+    ->post('/cases/{case:public_id}/lead/reply', [LeadController::class, 'reply'])
+    ->name('api.cases.lead.reply');
+
 Route::middleware(['audience:api', 'scope:'.Capability::ManageLeads->value, 'idempotent'])
     ->post('/cases/{case:public_id}/lead/reopen', [LeadController::class, 'reopen'])
     ->name('api.cases.lead.reopen');
@@ -380,8 +386,12 @@ Route::middleware(['audience:api', 'scope:'.Capability::ManageQuotes->value, 'id
     Route::post('/quotes/{quote:public_id}/duplicate', [QuoteActionController::class, 'duplicate'])->name('api.quotes.duplicate');
     Route::delete('/quotes/{quote:public_id}', [QuoteActionController::class, 'destroy'])->name('api.quotes.destroy');
     Route::post('/quotes/{quote:public_id}/mark-sent', [QuoteActionController::class, 'markSent'])->name('api.quotes.mark-sent');
-    Route::post('/quotes/{quote:public_id}/adopt-recipient', [QuoteActionController::class, 'adoptRecipient'])->name('api.quotes.adopt-recipient');
-    Route::post('/quotes/{quote:public_id}/save-as-package', [QuoteActionController::class, 'saveAsPackage'])->name('api.quotes.save-as-package');
+    Route::post('/quotes/{quote:public_id}/adopt-recipient', [QuoteActionController::class, 'adoptRecipient'])
+        ->middleware('scope:'.Capability::ManageContacts->value)
+        ->name('api.quotes.adopt-recipient');
+    Route::post('/quotes/{quote:public_id}/save-as-package', [QuoteActionController::class, 'saveAsPackage'])
+        ->middleware('scope:'.Capability::ManagePackages->value)
+        ->name('api.quotes.save-as-package');
 });
 
 // A quote the previous system issued: recorded under a project, never sent.

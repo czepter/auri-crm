@@ -179,12 +179,12 @@ it('B2: accumulates manual partial payments, fires InstallmentPaid only on compl
         ->toThrow(ValidationException::class);
 });
 
-// B3: Manuelle Stripe-Buchung (UI/API/MCP, auch mit pi_-Referenz) bleibt korrigierbar & triggert keinen Stripe-Refund
-it('B3: keeps manual Stripe booking undoable and avoids automatic Stripe refund on credit note', function () {
+// B3: Manuelle Buchung (auch mit pi_-Referenz) bleibt korrigierbar & triggert keinen Stripe-Refund
+it('B3: keeps manual booking undoable and avoids automatic Stripe refund on credit note', function () {
     $admin = staffMember(StaffRole::Admin);
     [, , $plan, [$r1], [$inv1]] = matrixBSetup([50_000]);
 
-    app(MarkInstallmentPaid::class)($r1, SettledVia::Stripe, '2026-08-20', 'pi_manual_b3', actor: $admin);
+    app(MarkInstallmentPaid::class)($r1, SettledVia::Transfer, '2026-08-20', 'pi_manual_b3', actor: $admin);
 
     expect($r1->fresh()->isStripeCheckoutSettled())->toBeFalse()
         ->and(UndoInstallmentPayment::allowed($r1->fresh()))->toBeTrue()
@@ -195,7 +195,7 @@ it('B3: keeps manual Stripe booking undoable and avoids automatic Stripe refund 
     expect($r1->fresh()->status)->toBe(PaymentInstallmentStatus::Invoiced)
         ->and((int) $r1->fresh()->paid_amount)->toBe(0);
 
-    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-21', 'pi_manual_b3_fixed', actor: $admin);
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-21', 'pi_manual_b3_fixed', actor: $admin);
     // Credit note must NOT hit Stripe API (no FakeStripeHttpClient configured -> real call would fail).
     $note = app(IssueCreditNote::class)($inv1->fresh(), 20_000, 'Korrektur', actor: $admin);
     expect($note->stripe_refund_id)->toBeNull();
@@ -491,6 +491,7 @@ it('B13: records cancelled conflict with reference and studio notice when Stripe
     ApiRequestor::setHttpClient(new FakeStripeHttpClient([matrixBSession('cs_b13_old', amountTotal: 50_000)]));
     app(CreateInstallmentCheckoutSession::class)($r1->fresh(), 'https://p.test/ok', 'https://p.test/cancel');
 
+    matrixBExpire('cs_b13_old');
     app(CancelInvoice::class)($inv1->fresh(), CancellationKind::Correction, 'Betrag geändert', actor: $admin);
 
     if ($via === 'webhook') {
@@ -526,6 +527,7 @@ it('B14: handles async_payment_failed on earlier session cleanly across open, pa
 
     matrixBExpire('cs_fail_paid');
     app(MarkInstallmentPaid::class)($rPaid->fresh(), SettledVia::Transfer, '2026-08-20', 'UEB-B14', actor: $admin);
+    matrixBExpire('cs_fail_cancelled');
     app(CancelInvoice::class)($invCancelled->fresh(), CancellationKind::Void, 'Wegfall', actor: $admin);
 
     matrixBWebhook('checkout.session.async_payment_failed', 'cs_fail_open', 50_000, 'pi_f1', 'unpaid');
@@ -575,12 +577,12 @@ it('B16: blocks UndoInstallmentPayment after credit note or settled payment plan
 // B17: Gutschrift-Obergrenze & Teil-/Vollgutschriften
 it('B17: enforces paidAmount minus creditedAmount cap on credit notes', function () {
     $admin = staffMember(StaffRole::Admin);
-    [, , , [$r1], [$inv1]] = matrixBSetup([50_000]);
+    [, , , [$r1], [$inv1]] = matrixBSetup([30_000]);
 
     expect(fn () => app(IssueCreditNote::class)($inv1->fresh(), 10_000, 'Unbezahlt', actor: $admin))
         ->toThrow(ValidationException::class);
 
-    app(MarkInstallmentPaid::class)($r1, SettledVia::Transfer, '2026-08-20', 'UEB-B17', actor: $admin, amount: 30_000);
+    app(MarkInstallmentPaid::class)($r1, SettledVia::Transfer, '2026-08-20', 'UEB-B17', actor: $admin);
     app(IssueCreditNote::class)($inv1->fresh(), 20_000, 'Teil 1', actor: $admin);
 
     expect(fn () => app(IssueCreditNote::class)($inv1->fresh(), 15_000, 'Zu hoch', actor: $admin))
@@ -701,7 +703,7 @@ it('B22: records conflict when real Stripe Checkout arrives after a manual API/M
 
     // Manual API/MCP booking expires the open session first.
     matrixBExpire('cs_b22_real');
-    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Stripe, '2026-08-20', 'pi_manual_api_b22');
+    app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-20', 'pi_manual_api_b22');
     expect(UndoInstallmentPayment::allowed($r1->fresh()))->toBeTrue();
 
     // Later real Checkout payment arrives on cs_b22_real

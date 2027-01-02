@@ -37,7 +37,13 @@ it('fires the SAME InstallmentPaid event regardless of the settlement method —
 
     $installment = PaymentInstallment::factory()->create();
 
-    app(MarkInstallmentPaid::class)($installment, $method, '2026-09-01', null);
+    app(MarkInstallmentPaid::class)(
+        $installment,
+        $method,
+        '2026-09-01',
+        null,
+        checkoutSessionId: $method === SettledVia::Stripe ? 'cs_event_stripe_1' : null,
+    );
 
     Event::assertDispatched(InstallmentPaid::class);
 })->with([SettledVia::Transfer, SettledVia::Manual, SettledVia::Stripe]);

@@ -50,7 +50,7 @@ const meta = {
   parameters: { layout: 'fullscreen', url: '/rechnungen/neu', page: { letterEditor } },
   beforeEach: fetchRecent,
   args: {
-    rates: { 'p-fuhrmann': [{ id: 'ra-1', label: 'Restzahlung', amount: 29_500, dueOn: '2026-11-22' }] },
+    rates: { 'p-fuhrmann': [{ id: 'ra-1', label: 'Restzahlung', amount: 29_500, net: 29_500, dueOn: '2026-11-22' }] },
     quoteLines: {},
     quoteNotices: {},
     quoteGap: {},

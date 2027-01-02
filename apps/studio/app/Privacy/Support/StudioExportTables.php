@@ -14,6 +14,7 @@ final class StudioExportTables
         'case_contacts' => 'projekte.csv',
         'cases' => 'projekte.csv',
         'contacts' => 'kontakte.csv',
+        'credit_note_items' => 'gutschriften/',
         'credit_notes' => 'gutschriften/',
         'galleries' => 'Galerie-Archiv',
         'gallery_sets' => 'Galerie-Archiv',
@@ -40,15 +41,15 @@ final class StudioExportTables
             'staff_invitations', 'staff_passkeys', 'studio_integrations', 'user_email_changes', 'user_email_verifications', 'users',
         ],
         'Betriebsdaten' => [
-            'audit_logs', 'automation_runs', 'credit_note_drafts', 'document_views', 'download_events', 'erased_inbound_messages', 'gallery_former_addresses',
-            'gallery_grid_prefs', 'gallery_views', 'idempotency_keys', 'in_app_notifications', 'invoice_drafts', 'multipart_uploads',
+            'audit_logs', 'automation_runs', 'credit_note_drafts', 'credit_note_refund_attempts', 'document_views', 'download_events', 'erased_inbound_messages', 'gallery_former_addresses',
+            'gallery_grid_prefs', 'gallery_views', 'idempotency_keys', 'in_app_notifications', 'invoice_drafts', 'message_deliveries', 'multipart_uploads',
             'notification_preferences', 'quote_number_counters', 'recent_views', 'stripe_checkout_sessions', 'stripe_checkout_settlements', 'stripe_events', 'studio_exports', 'telegram_pending',
             'workflow_drafts', 'workflow_events', 'workflow_run_logs', 'workflow_runs', 'zip_build_parts', 'zip_build_waiters', 'zip_builds',
         ],
         'Einstellungen und Vorlagen' => [
             'automation_rules', 'catalog_items', 'document_templates', 'form_fields', 'form_templates',
             'gallery_presets', 'legacy_rule_migrations', 'number_ranges', 'package_items', 'package_payment_stages', 'packages',
-            'project_types', 'studio_closures', 'studio_settings', 'task_templates', 'workflow_definitions',
+            'project_types', 'studio_closures', 'studio_settings', 'task_templates', 'tax_rates', 'workflow_definitions',
             'workflow_versions',
         ],
         'Abgeleitet' => [

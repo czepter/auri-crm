@@ -4,6 +4,8 @@ namespace App\Settings\Data;
 
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Models\StudioSettings;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxRates;
 use Spatie\LaravelData\Data;
 use Spatie\TypeScriptTransformer\Attributes\TypeScript;
 
@@ -47,6 +49,9 @@ class StudioSettingsData extends Data
         public string $vatMode,
         public int $vatRate,
         public ?string $vatNote,
+        public ?string $taxedFrom,
+        public bool $pricesIncludeVat,
+        public ?string $zeroRateNote,
         public int $quoteValidityDays,
         public int $paymentTermDays,
         public int $depositPercentage,
@@ -98,8 +103,12 @@ class StudioSettingsData extends Data
             bankIban: $attrs['bank_iban'],
             bankBic: $attrs['bank_bic'],
             vatMode: StudioSettings::current()->vat_mode,
-            vatRate: StudioSettings::current()->vat_rate,
+            vatRate: TaxRates::at(TaxCategory::Standard, now()),
             vatNote: StudioSettings::current()->vat_note,
+            pricesIncludeVat: StudioSettings::current()->prices_include_vat,
+            // Only a switch that still lies ahead; one in force shows as the mode itself.
+            taxedFrom: StudioSettings::current()->taxedOn(now()) ? null : StudioSettings::current()->taxed_since?->toDateString(),
+            zeroRateNote: StudioSettings::current()->zero_rate_note,
             quoteValidityDays: StudioSettings::current()->quote_validity_days,
             paymentTermDays: StudioSettings::current()->payment_term_days,
             depositPercentage: StudioSettings::current()->deposit_percentage,

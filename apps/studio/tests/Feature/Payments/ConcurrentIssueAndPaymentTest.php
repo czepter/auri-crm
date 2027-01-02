@@ -367,7 +367,7 @@ it('does not fail with 500 when issuing overlaps with payment or undo', function
     }
 })->with(['pay', 'undo']);
 
-it('rejects manual method=stripe without session on concurrent partial payment, Storno or delete in Studio, API and MCP', function (string $channel, string $race) {
+it('rejects manual payment on concurrent partial payment, Storno or delete in Studio, API and MCP', function (string $channel, string $race) {
     [, $plan] = auric787Plan();
     $rate = $plan->installments->first();
 
@@ -400,8 +400,8 @@ it('rejects manual method=stripe without session on concurrent partial payment, 
             ->from('/')
             ->post("/raten/{$rate->public_id}/bezahlt", [
                 'paid_on' => '2026-08-19',
-                'method' => 'stripe',
-                'reference' => 'MAN-STRIPE',
+                'method' => 'transfer',
+                'reference' => 'MAN-TRANSFER',
             ])
             ->assertSessionHasErrors($expectedErrorKey);
     } elseif ($channel === 'api') {
@@ -409,11 +409,11 @@ it('rejects manual method=stripe without session on concurrent partial payment, 
         $bearer = 'Bearer '.bearerToken(ApiToken::factory()->withScopes(Capability::ManageContracts)->create());
 
         $this->withHeader('Authorization', $bearer)
-            ->withHeader('Idempotency-Key', "auric-787-stripe-{$race}")
+            ->withHeader('Idempotency-Key', "auric-787-transfer-{$race}")
             ->postJson("/api/payment-installments/{$rate->public_id}/paid", [
                 'paid_on' => '2026-08-19',
-                'method' => 'stripe',
-                'reference' => 'MAN-STRIPE',
+                'method' => 'transfer',
+                'reference' => 'MAN-TRANSFER',
             ])
             ->assertUnprocessable()
             ->assertJsonValidationErrors($expectedErrorKey);
@@ -426,8 +426,8 @@ it('rejects manual method=stripe without session on concurrent partial payment, 
         CrmServer::tool($tool, [
             'installment' => $rate->public_id,
             'paid_on' => '2026-08-19',
-            'method' => 'stripe',
-            'reference' => 'MAN-STRIPE',
+            'method' => 'transfer',
+            'reference' => 'MAN-TRANSFER',
         ])->assertHasErrors();
     }
 

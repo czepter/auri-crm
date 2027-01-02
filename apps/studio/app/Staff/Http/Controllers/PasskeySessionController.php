@@ -25,13 +25,10 @@ class PasskeySessionController extends Controller
 
     public function store(Request $request, WebAuthn $webauthn): RedirectResponse
     {
-        $data = $request->validate(['credential' => ['required', 'string']]);
-
-        $challenge = WebAuthn::pull('passkey.request');
-
         $key = 'staff-login|'.$request->ip();
 
-        if (RateLimiter::tooManyAttempts($key, SessionController::MAX_ATTEMPTS)) {
+        // Counted before the decoder runs, or parallel requests all reach it.
+        if (RateLimiter::hit($key, SessionController::DECAY_SECONDS) > SessionController::MAX_ATTEMPTS) {
             AuditLogger::record('staff.login.throttled', null, ['method' => 'passkey']);
 
             throw ValidationException::withMessages([
@@ -39,10 +36,13 @@ class PasskeySessionController extends Controller
             ]);
         }
 
+        $data = $request->validate(['credential' => ['required', 'string', 'max:'.WebAuthn::MAX_CREDENTIAL]]);
+
+        $challenge = WebAuthn::pull('passkey.request');
+
         $passkey = $challenge === null ? null : $webauthn->authenticate($challenge['options'], $data['credential']);
 
         if ($passkey === null) {
-            RateLimiter::hit($key, SessionController::DECAY_SECONDS);
             AuditLogger::record('staff.login.failed', null, ['method' => 'passkey']);
 
             throw ValidationException::withMessages(['credential' => __('auth.passkey_failed')]);
@@ -50,7 +50,7 @@ class PasskeySessionController extends Controller
 
         RateLimiter::clear($key);
 
-        $request->session()->forget(['mfa.pending_user_id', 'mfa.remember']);
+        $request->session()->forget(['mfa.pending_user_id', 'mfa.remember', 'mfa.stamp']);
 
         Auth::guard('staff')->login($passkey->user);
         $request->session()->regenerate();

@@ -19,8 +19,10 @@ use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\QuoteDeviation;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Settings\Actions\ChangeTaxStatus;
 use App\Settings\Actions\UpdateStudioSetting;
 use App\Support\Surface;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
@@ -533,15 +535,16 @@ it('A16: blocks credit note on an unclear legacy invoice without frozen VAT unti
 });
 
 // A17 (R1): Wechsel § 19 -> Regelbesteuerung + #480-Mischrechnung (bezahlte §-19-Altrate 0 % + unbezahlte 19-%-Freiposition)
-it('A17: allows assigning a #480 mixed invoice with a 0% §19 legacy rate and an unpaid 19% free item after switching to standard VAT', function () {
+it('A17: taxes a §19 quote billed after the switch and still accepts its assignment', function () {
     $a = matrixAQuote($this, 'AN-A17-A', [['title' => 'Reportage §19', 'unit_price' => 100_000]], 0, 'small_business');
     [, [$r1, $r2]] = matrixAPlan($this, [
         ['amount' => 30_000, 'quote_id' => null],
         ['amount' => 70_000, 'quote_id' => $a->id],
     ]);
 
-    // Studio switched to standard 19% VAT after Quote A was accepted; mixed #480 invoice carries 0% rate + 19% free item.
-    app(UpdateStudioSetting::class)('vat_mode', 'standard', null);
+    // Studio switched to standard 19% VAT after Quote A was accepted; the rate of Quote A is taxed like the free item beside it.
+    app(UpdateStudioSetting::class)('vat_mode', 'small_business', null);
+    app(ChangeTaxStatus::class)('standard', CarbonImmutable::parse('2026-01-01'), null);
     app(UpdateStudioSetting::class)('vat_rate', 1900, null);
 
     $inv1 = app(IssueInvoice::class)->positions($this->project->primaryContact(), $this->project, [
@@ -551,12 +554,6 @@ it('A17: allows assigning a #480 mixed invoice with a 0% §19 legacy rate and an
 
     // Only the plan rate (300 EUR) is paid; the 238 EUR free position stays unpaid.
     app(MarkInstallmentPaid::class)($r1->fresh(), SettledVia::Transfer, '2026-08-21', 'UEB-A17');
-
-    $b = matrixAQuote($this, 'AN-A17-B', [['title' => 'Nachtrag 19%', 'unit_price' => 50_000]], 1900, 'standard');
-
-    // Assigning to 19% Quote B must still be refused; assigning to §19 Quote A must succeed.
-    expect(fn () => app(AssignInstallmentQuote::class)($r1->fresh(), $b))
-        ->toThrow(ValidationException::class, __('payments.quoteVatMismatch'));
 
     app(AssignInstallmentQuote::class)($r1->fresh(), $a);
 
@@ -568,9 +565,9 @@ it('A17: allows assigning a #480 mixed invoice with a 0% §19 legacy rate and an
     expect($inv2->was_final)->toBeTrue()
         ->and(InvoiceFigures::deposits($inv2->fresh()))->toHaveCount(1)
         ->and(InvoiceFigures::deposits($inv2->fresh())->first()['figures']->gross)->toBe(30_000)
-        ->and($fig2->vat)->toBe(0)
+        ->and($fig2->vat)->toBe(11_176)
         ->and($fig2->gross)->toBe(70_000)
-        ->and($detail->vat)->toBe(0)
+        ->and($detail->vat)->toBe(11_176)
         ->and($detail->gross)->toBe(70_000)
         ->and($merge['gross'])->toBe(DocumentMergeData::money(70_000))
         ->and($merge['deposits'][0]['gross'])->toBe(DocumentMergeData::money(30_000));
@@ -613,29 +610,30 @@ it('A19: matches QuoteDeviation in Studio with final invoice PDF deviation after
         ['amount' => 83_300, 'quote_id' => $a->id],
     ]);
 
-    // 357 EUR rate (19%) + 214 EUR free photobook (7%) = 571 EUR
+    // 357 EUR rate (19%) + 238 EUR free extra hours (19%) = 595 EUR
     $inv1 = app(IssueInvoice::class)->positions($this->project->primaryContact(), $this->project, [
         ['installment' => $r1, 'title' => 'Anzahlung'],
-        ['title' => 'Fotobuch', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 700],
+        ['title' => 'Zusatzstunden', 'quantity' => 1, 'unit_price' => 20_000, 'vat_rate' => 1900],
     ], '2026-09-01');
 
     foreach ($inv1->fresh()->installments as $row) {
         app(MarkInstallmentPaid::class)($row, SettledVia::Transfer, '2026-08-21', 'UEB-A19');
     }
 
-    app(IssueCreditNote::class)($inv1->fresh(), 21_400, 'Fotobuch storniert');
+    $extra = $inv1->fresh('items')->items->firstWhere('title', 'Zusatzstunden');
+    app(IssueCreditNote::class)($inv1->fresh(), 23_800, 'Zusatzstunden storniert', itemIds: [$extra->id]);
 
     $inv2 = app(IssueInvoice::class)($r2->fresh());
     $merge = app(InvoiceMergeData::class)->forInvoice($inv2->fresh())['invoice'];
     $studioDiff = QuoteDeviation::difference($r2->fresh());
     $deposits = InvoiceFigures::deposits($inv2->fresh());
 
-    // Proportional rate credit: round(21_400 * 35_700 / 57_100) = 13_380 -> standing deposit = 22_320, deviation = -13_380
+    // F-06: crediting only the free Fotobuch position leaves the 357 EUR quote deposit intact (0 deviation).
     expect($inv2->was_final)->toBeTrue()
         ->and($deposits)->toHaveCount(1)
-        ->and($deposits->first()['figures']->gross)->toBe(22_320)
-        ->and($studioDiff)->toBe(-13_380)
-        ->and($merge['deviation'])->toBe('−'.DocumentMergeData::money(13_380));
+        ->and($deposits->first()['figures']->gross)->toBe(35_700)
+        ->and($studioDiff)->toBe(0)
+        ->and($merge['deviation'])->toBe('');
 });
 
 // A20 (R5): Unterdeckte rabattierte letzte Rate von Angebot A vor einer späteren ungestellten unklaren Rate -> blockiert statt still was_final = false

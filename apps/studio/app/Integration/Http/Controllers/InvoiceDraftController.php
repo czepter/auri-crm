@@ -5,6 +5,7 @@ namespace App\Integration\Http\Controllers;
 use App\Crm\Models\Contact;
 use App\Documents\Support\InlineHtmlSanitizer;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Models\User;
 use App\Payments\Http\Controllers\InvoiceController as AdminInvoiceController;
 use App\Payments\Models\InvoiceDraft;
@@ -19,9 +20,11 @@ class InvoiceDraftController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         $query = InvoiceDraft::query()
-            ->when($request->user('api') instanceof User, fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('case_id')
-                ->orWhereHas('case', fn (Builder $case) => $case->visibleTo($request->user('api')))))
+            ->when($user !== null, fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNull('case_id')
+                ->orWhereHas('case', fn (Builder $case) => $case->visibleTo($user))))
             ->with(['case', 'contact']);
 
         return CrmReadController::page($query, $request, self::class);

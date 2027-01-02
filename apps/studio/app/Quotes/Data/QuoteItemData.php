@@ -29,6 +29,7 @@ class QuoteItemData extends Data
         public int $netTotal,
         // #412: null heisst der Satz des Angebots, nicht null Prozent.
         public ?int $vatRate = null,
+        public ?string $taxCategory = null,
         // Q-09: die dritte Art Zeile — eine, die der Kunde selbst schaltet.
         // Beides false ist der heutige Zustand jeder bestehenden Zeile.
         public bool $selectable = false,
@@ -54,6 +55,7 @@ class QuoteItemData extends Data
             discountAmount: $item->discount_amount,
             netTotal: $item->discountedLineTotal(),
             vatRate: $item->vat_rate,
+            taxCategory: $item->taxCategory()->value,
             selectable: $item->selectable,
             selected: $item->selected,
             outcome: $item->outcome,

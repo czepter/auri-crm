@@ -31,6 +31,7 @@ use App\Crm\Http\Controllers\FormTemplateController;
 use App\Crm\Http\Controllers\InquiryCaptureController;
 use App\Crm\Http\Controllers\InternalNoteController;
 use App\Crm\Http\Controllers\LeadBoardController;
+use App\Crm\Http\Controllers\LeadBookingController;
 use App\Crm\Http\Controllers\LeadCaseController;
 use App\Crm\Http\Controllers\LeadContactController;
 use App\Crm\Http\Controllers\LeadStageController;
@@ -60,6 +61,8 @@ use App\Gallery\Http\Controllers\GalleryFavoritesTaskController;
 use App\Gallery\Http\Controllers\GalleryIndexController;
 use App\Gallery\Http\Controllers\GalleryLightroomExportController;
 use App\Gallery\Http\Controllers\GalleryListAcceptController;
+use App\Gallery\Http\Controllers\GalleryListExportController;
+use App\Gallery\Http\Controllers\GalleryListReopenController;
 use App\Gallery\Http\Controllers\GalleryPrereleaseController;
 use App\Gallery\Http\Controllers\GalleryPresetController;
 use App\Gallery\Http\Controllers\GalleryPreviewController;
@@ -86,6 +89,7 @@ use App\Payments\Http\Controllers\InvoiceImportController;
 use App\Payments\Http\Controllers\PaymentInstallmentController;
 use App\Payments\Http\Controllers\PaymentPlanController;
 use App\Privacy\Http\Controllers\ContactDsgvoController;
+use App\Quotes\Http\Controllers\QuoteCalculationController;
 use App\Quotes\Http\Controllers\QuoteController;
 use App\Quotes\Http\Controllers\QuoteImportController;
 use App\Releases\Http\Controllers\ReleaseController;
@@ -98,6 +102,7 @@ use App\Settings\Http\Controllers\NumberRangeController;
 use App\Settings\Http\Controllers\PaymentSettingsController;
 use App\Settings\Http\Controllers\PortalSettingsController;
 use App\Settings\Http\Controllers\RetentionController;
+use App\Settings\Http\Controllers\SettingsOverviewController;
 use App\Settings\Http\Controllers\StudioClosureController;
 use App\Settings\Http\Controllers\StudioDeletionController;
 use App\Settings\Http\Controllers\StudioExportController;
@@ -120,6 +125,7 @@ use App\Staff\Http\Controllers\PasswordResetController;
 use App\Staff\Http\Controllers\ProfileController;
 use App\Staff\Http\Controllers\SessionController;
 use App\Staff\Http\Controllers\SetupController;
+use App\Staff\Http\Controllers\StaffRoleController;
 use App\Templates\Http\Controllers\TemplateHubController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -422,6 +428,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/team/einladungen/{invitation}', [InvitationController::class, 'destroy'])
             ->name('staff.invitation.destroy');
         Route::post('/team/{user}/inhaber', [OwnershipController::class, 'update'])->name('staff.ownership');
+        Route::patch('/team/{user}/rolle', [StaffRoleController::class, 'update'])->name('staff.role.update');
 
         // Suche und Artikel-JSON vor dem Platzhalter registriert, sonst
         // schluckt /hilfe/{slug} beide.
@@ -497,7 +504,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::patch('/abwesenheiten/{absence}', [AbsenceController::class, 'update'])->name('absences.update');
         Route::delete('/abwesenheiten/{absence}', [AbsenceController::class, 'destroy'])->name('absences.destroy');
 
-        Route::redirect('/einstellungen', '/einstellungen/allgemein');
+        Route::get('/einstellungen', SettingsOverviewController::class)->name('settings.index');
         Route::redirect('/einstellungen/marke', '/einstellungen/allgemein');
         Route::redirect('/einstellungen/rechtliche-einheit', '/einstellungen/allgemein');
         Route::get('/einstellungen/allgemein', [StudioSettingsController::class, 'edit'])->defaults('pane', 'general')->name('settings.general');
@@ -711,15 +718,18 @@ Route::middleware('audience:staff')->group(function () {
         Route::patch('/einstellungen/impressum-agb', [PortalSettingsController::class, 'updateImprintTerms'])
             ->name('settings.imprint-terms.update');
 
-        // G-14: die Vorgaben werden auf /galerien bedient, wie Stufen auf
-        // /auftraege. Ein Lesezeichen auf den alten Screen landet dort, wo sie
-        // jetzt stehen.
-        Route::redirect('/einstellungen/galerien', '/galerien?einstellungen=standardwerte')
+        Route::get('/einstellungen/galerien', [GallerySettingsController::class, 'edit'])
             ->name('settings.galleries.edit');
         Route::patch('/einstellungen/galerien', [GallerySettingsController::class, 'update'])
             ->name('settings.galleries.update');
+        Route::post('/einstellungen/galerien/wasserzeichen-logo', [GallerySettingsController::class, 'storeWatermarkLogo'])
+            ->name('settings.galleries.watermark-logo.store');
+        Route::get('/einstellungen/galerien/wasserzeichen-logo', [GallerySettingsController::class, 'watermarkLogo'])
+            ->name('settings.galleries.watermark-logo');
+        Route::delete('/einstellungen/galerien/wasserzeichen-logo', [GallerySettingsController::class, 'destroyWatermarkLogo'])
+            ->name('settings.galleries.watermark-logo.destroy');
 
-        Route::redirect('/einstellungen/galerie-vorlagen', '/galerien?einstellungen=vorlagen')
+        Route::get('/einstellungen/galerie-vorlagen', [GallerySettingsController::class, 'edit'])
             ->name('gallery-presets.index');
         Route::post('/einstellungen/galerie-vorlagen', [GalleryPresetController::class, 'store'])
             ->name('gallery-presets.store');
@@ -771,6 +781,16 @@ Route::middleware('audience:staff')->group(function () {
             ->name('leads.contacts.store');
         Route::delete('/anfragen/{case}/kontakte/{contact}', [LeadContactController::class, 'destroy'])
             ->name('leads.contacts.destroy');
+        // AURIC-814: Direktantwort auf eine Anfrage.
+        Route::get('/anfragen/{case}/antwort-vorschau', [LeadCaseController::class, 'replyPreview'])
+            ->name('leads.reply-preview');
+        Route::post('/anfragen/{case}/antworten', [LeadCaseController::class, 'reply'])
+            ->name('leads.reply');
+        // AURIC-815: Angenommenes Angebot in einem Schritt buchen.
+        Route::get('/anfragen/{case}/buchung-vorschau', [LeadBookingController::class, 'preview'])
+            ->name('leads.booking-preview');
+        Route::post('/anfragen/{case}/buchen', [LeadBookingController::class, 'store'])
+            ->name('leads.book');
         Route::post('/anfragen/{case}/schliessen', [LeadStageController::class, 'close'])
             ->name('leads.close');
         Route::post('/anfragen/{case}/wieder-oeffnen', [LeadStageController::class, 'reopen'])
@@ -879,6 +899,10 @@ Route::middleware('audience:staff')->group(function () {
         Route::delete('/angebote/{quote}/schaufenster/{index}', [QuoteController::class, 'destroyShowcase'])
             ->whereNumber('index')->name('quotes.showcase.destroy');
         Route::patch('/angebote/{quote}', [QuoteController::class, 'update'])->name('quotes.update');
+        // AURIC-817
+        Route::patch('/angebote/{quote}/gueltigkeit', [QuoteController::class, 'extendValidity'])
+            ->name('quotes.extend-validity');
+        Route::post('/angebote/berechnen', QuoteCalculationController::class)->name('quotes.calculate');
         Route::post('/angebote/{quote}/vorschau', [QuoteController::class, 'preview'])->name('quotes.preview');
         Route::get('/angebote/{quote}/vorschau', [QuoteController::class, 'previewSheet'])->name('quotes.preview.sheet');
         Route::get('/angebote/{quote}/senden', [QuoteController::class, 'compose'])->name('quotes.compose');
@@ -1003,10 +1027,13 @@ Route::middleware('audience:staff')->group(function () {
         Route::get('/galerien/{gallery}/einstellungen/{abschnitt}', [GalleryRecordController::class, 'section'])
             ->name('galleries.show.section');
         Route::get('/galerien/{gallery}/{bereich?}', [GalleryRecordController::class, 'show'])
-            ->whereIn('bereich', ['bilder', 'gestaltung', 'einstellungen', 'aktivitaet'])
+            ->whereIn('bereich', ['bilder', 'auswahl', 'gestaltung', 'einstellungen', 'aktivitaet'])
             ->name('galleries.show');
         Route::patch('/galerien/{gallery}', [GalleryRecordController::class, 'update'])
             ->name('galleries.update');
+        // AURIC-819: Laufzeit direkt aus der Liste oder den Einstellungen verlängern.
+        Route::post('/galerien/{gallery}/verlaengern', [GalleryRecordController::class, 'extendExpiry'])
+            ->name('galleries.extend-expiry');
         Route::get('/galerien/{gallery}/ausgeblendet', [AssetHideController::class, 'index'])
             ->name('galleries.hidden.index');
         Route::delete('/galerien/{gallery}/ausgeblendet/{hide}', [AssetHideController::class, 'restore'])
@@ -1017,6 +1044,14 @@ Route::middleware('audience:staff')->group(function () {
             ->name('galleries.favorites-task');
         Route::post('/galerien/{gallery}/listen/{list}/uebernehmen', [GalleryListAcceptController::class, 'store'])
             ->name('galleries.lists.accept');
+        Route::post('/galerien/{gallery}/listen/{list}/freigeben', [GalleryListReopenController::class, 'store'])
+            ->name('galleries.lists.reopen');
+        Route::get('/galerien/{gallery}/listen/{list}/dateinamen.txt', [GalleryListExportController::class, 'filenames'])
+            ->name('galleries.lists.filenames');
+        Route::post('/galerien/{gallery}/listen/{list}/download', [GalleryListExportController::class, 'download'])
+            ->name('galleries.lists.download');
+        Route::get('/galerien/{gallery}/listen/{list}/download/{zipBuildPart}', [GalleryListExportController::class, 'part'])
+            ->name('galleries.lists.download.part');
         Route::post('/galerien/{gallery}/duplizieren', [GalleryRecordController::class, 'duplicate'])
             ->name('galleries.duplicate');
         Route::post('/galerien/{gallery}/kopie-fortsetzen', [GalleryRecordController::class, 'resumeCopy'])
@@ -1132,6 +1167,8 @@ Route::middleware('audience:staff')->group(function () {
             ->name('payment-installments.undo-paid');
         Route::patch('/raten/{installment}/eingang', [PaymentInstallmentController::class, 'dateTick'])
             ->name('payment-installments.date-tick');
+        Route::patch('/raten/{installment}/erinnerung-automatik', [PaymentInstallmentController::class, 'toggleReminderAutomation'])
+            ->name('payment-installments.reminder-automation');
 
         // M-06's "Fällig stellen" for one rate on its own invoice.
         Route::post('/raten/{installment}/rechnung', [PaymentInstallmentController::class, 'issueInvoice'])
@@ -1170,6 +1207,11 @@ Route::middleware('audience:staff')->group(function () {
         // first; nothing sends on its own.
         Route::get('/rechnungen/{invoice}/versenden', [InvoiceController::class, 'sendView'])->name('invoices.send-view');
         Route::post('/rechnungen/{invoice}/versenden', [InvoiceController::class, 'send'])->name('invoices.send');
+        Route::get('/rechnungen/{invoice}/erinnerung', [InvoiceController::class, 'reminderPreview'])->name('invoices.reminder.preview');
+        Route::post('/rechnungen/{invoice}/erinnern', [InvoiceController::class, 'sendReminder'])->name('invoices.reminder.send');
+        Route::post('/rechnungen/{invoice}/telefon-aufgabe', [InvoiceController::class, 'createCallTask'])->name('invoices.call-task');
+        Route::post('/rechnungen/{invoice}/zahlung', [InvoiceController::class, 'recordPayment'])->name('invoices.record-payment');
+        Route::delete('/rechnungen/{invoice}/zahlung', [InvoiceController::class, 'undoPayment'])->name('invoices.undo-payment');
 
         // #408: the only way back out of an issued invoice. #409: what money
         // already received gets instead.
@@ -1179,6 +1221,7 @@ Route::middleware('audience:staff')->group(function () {
         Route::put('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'saveCreditNoteDraft'])->name('invoices.credit-note-draft.save');
         Route::delete('/rechnungen/{invoice}/gutschrift/entwurf', [InvoiceController::class, 'destroyCreditNoteDraft'])->name('invoices.credit-note-draft.destroy');
         Route::post('/rechnungen/{invoice}/gutschrift/vorschau', [InvoiceController::class, 'creditNotePreview'])->name('invoices.credit-note.preview');
+        Route::post('/rechnungen/{invoice}/gutschrift/berechnen', [InvoiceController::class, 'creditNoteState'])->name('invoices.credit-note.state');
         Route::post('/rechnungen/{invoice}/gutschrift/hochladen', [CreditNoteImportController::class, 'store'])->name('invoices.credit-note.import.store');
         Route::put('/rechnungen/{invoice}/gutschrift/{creditNote}/hochgeladen', [CreditNoteImportController::class, 'update'])->name('invoices.credit-note.import.update');
         Route::delete('/rechnungen/{invoice}/gutschrift/{creditNote}/hochgeladen', [CreditNoteImportController::class, 'destroy'])->name('invoices.credit-note.import.destroy');

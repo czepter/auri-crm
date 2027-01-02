@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { shortDate as formatDate } from "@/admin/lib/dates";
-import { computed, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Link, router, useForm, usePage } from "@inertiajs/vue3";
-import { Clock } from "lucide-vue-next";
+import { useI18n } from "vue-i18n";
 import AdminLayout from "@/admin/layouts/AdminLayout.vue";
-import LeadQueue from "@/admin/components/crm/LeadQueue.vue";
 import Page from "@/ui/page/Page.vue";
-import PageHead from "@/ui/page/PageHead.vue";
 import Empty from "@/ui/page/Empty.vue";
+import Chip from "@/ui/page/Chip.vue";
 import ProjectSettings from "@/admin/components/crm/ProjectSettings.vue";
+import { SectionTabs, type SectionTab } from "@/ui/section-tabs";
 import {
     Table,
     TableCell,
-    TableGroupRow,
     TableHead,
     TableRow,
 } from "@/ui/table";
@@ -28,10 +27,20 @@ import {
 } from "@/ui/alert-dialog";
 import { formatEurosRounded } from "@/lib/money";
 import { daysAgo, TYPE_DOT } from "@/admin/lib/boardCard";
+import {
+    classifyDateConflicts,
+    deriveListNextStep,
+    waitingDaysLabel,
+    waitingTone,
+} from "@/admin/lib/inquiryReply";
 import { Button } from "@/ui/button";
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/ui/context-menu";
-import { QueueGroup, QueueItem } from "@/ui/queue";
-import { ChoiceGroup } from "@/ui/choice-group";
+import {
+    ContextMenu,
+    ContextMenuContent,
+    ContextMenuItem,
+    ContextMenuSeparator,
+    ContextMenuTrigger,
+} from "@/ui/context-menu";
 import { Field } from "@/ui/field";
 import { Input } from "@/ui/input";
 import {
@@ -45,25 +54,48 @@ import {
 type Card = App.Crm.Data.LeadCardData;
 type Column = { stage: string; label: string; cards: Card[]; total: number };
 type Group = { key: string; rows: Card[] };
+type TabKey = "du_bist_dran" | "kunde_ist_dran" | "gebucht" | "alle";
 
-const props = defineProps<{
-    columns: Column[];
-    groups: Group[];
-    queue: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[];
-    view: string;
-    stageSettings: Omit<
-        InstanceType<typeof ProjectSettings>["$props"],
-        "workflow" | "canManageTasks" | "selection" | "returnTo"
-    > | null;
-    workflow?: Record<string, unknown> | null;
-    settingsSelection: InstanceType<typeof ProjectSettings>["$props"]["selection"] | null;
-    returnTo: string | null;
-}>();
+const props = withDefaults(
+    defineProps<{
+        columns: Column[];
+        groups: Group[];
+        queue: { key: string; rows: App.Crm.Data.LeadQueueRowData[] }[];
+        tab?: string;
+        tabCounts?: Record<TabKey, number>;
+        waitingForReplyCount?: number;
+        rows?: Card[];
+        view: string;
+        stageSettings: Omit<
+            InstanceType<typeof ProjectSettings>["$props"],
+            "workflow" | "canManageTasks" | "selection" | "returnTo"
+        > | null;
+        workflow?: Record<string, unknown> | null;
+        settingsSelection: InstanceType<typeof ProjectSettings>["$props"]["selection"] | null;
+        returnTo: string | null;
+    }>(),
+    {
+        tab: "du_bist_dran",
+        tabCounts: () => ({ du_bist_dran: 0, kunde_ist_dran: 0, gebucht: 0, alle: 0 }),
+        rows: () => [],
+    },
+);
+
+const { t } = useI18n();
+const page = usePage();
+const can = computed(() => page.props.auth.can ?? []);
+const canManageLeads = computed(() => can.value.includes("manage_leads"));
+const canManageQuotes = computed(() => can.value.includes("manage_quotes"));
+const workflowAllowed = computed(() => can.value.includes("manage_tasks"));
 
 const view = ref(props.view);
+watch(
+    () => props.view,
+    (next) => {
+        view.value = next;
+    },
+);
 
-// The switch writes the URL without a navigation and stores the choice, so a
-// link stays shareable and the next visit opens on the same one.
 function choose(next: string) {
     view.value = next;
 
@@ -78,19 +110,12 @@ function choose(next: string) {
     );
 }
 
-// Grey rather than faded: opacity would have pushed the text under the
-// legibility floor, the same trap as a third grey.
 const DONE_STAGES = ["booked"];
 
 function shortDate(date: string | null) {
-    return date
-        ? formatDate(date)
-        : null;
+    return date ? formatDate(date) : null;
 }
 
-// Nothing travels with the pointer, so the row itself has to say it is under
-// way — otherwise one drags something that visibly stays put. The insertion
-// mark is the only thing that moves.
 const moving = ref<{ id: string; column: number } | null>(null);
 const target = ref<number | null>(null);
 const insertAt = ref<number | null>(null);
@@ -122,11 +147,6 @@ function reset() {
     insertAt.value = null;
 }
 
-// The move to "Gebucht" is the booking (AdvanceLeadStage): the booking is
-// written, the shoots go to booked and the card leaves this board for
-// /projekte. Every other move is a stage correction and asks nothing.
-// Kept apart from the open state: AlertDialogAction closes the dialog before
-// its @click runs, so an id cleared on close is already null in book().
 const booking = ref<string | null>(null);
 const confirmingBook = ref(false);
 
@@ -138,11 +158,7 @@ function move(id: string, stage: string) {
         return;
     }
 
-    router.post(
-        `/anfragen/${id}/stufe`,
-        { stage },
-        { preserveScroll: true },
-    );
+    router.post(`/anfragen/${id}/stufe`, { stage }, { preserveScroll: true });
 }
 
 function book() {
@@ -153,8 +169,6 @@ function book() {
     );
 }
 
-// T-20: schliessen mit dem Ausgang. Bis hierhin liess sich eine Anfrage
-// ueberhaupt nicht abschliessen — markLost() hatte keinen Aufrufer.
 const closing = ref<string | null>(null);
 const confirmingClose = ref(false);
 const closeForm = useForm({ outcome: "lost", reason: "" });
@@ -168,8 +182,6 @@ function closeLead() {
     });
 }
 
-// Without a mouse, and that is not optional: dragging a row across six
-// columns is unusable on an iPad, and the table knows no dragging at all.
 function onKey(event: KeyboardEvent, card: Card, column: number) {
     if (!event.metaKey && !event.ctrlKey) return;
 
@@ -187,82 +199,117 @@ function onKey(event: KeyboardEvent, card: Card, column: number) {
     }
 }
 
-const query = ref("");
-const stage = ref<string | null>(null);
-const onlyStale = ref(false);
-
-const staleCount = computed(
-    () => props.groups.flatMap((group) => group.rows).filter((card) => card.stale).length,
+const totalAll = computed(
+    () => props.tabCounts.alle || props.groups.flatMap((group) => group.rows).length,
 );
 
-const pills = computed(() =>
-    props.columns
-        .map((column) => ({
-            key: column.stage,
-            name: column.label,
-            count: props.groups
-                .flatMap((group) => group.rows)
-                .filter((card) => card.stage === column.stage).length,
-        }))
-        .filter((option) => option.count > 0),
+const waitingRows = computed(
+    () => props.groups.find((group) => group.key === "unbeantwortet")?.rows ?? [],
 );
 
-const total = computed(() => props.groups.flatMap((group) => group.rows).length);
-const stageOptions = computed(() =>
-    pills.value.map((option) => ({ value: option.key, label: `${option.name} ${option.count}` })),
+const waitingCount = computed(
+    () => props.waitingForReplyCount ?? waitingRows.value.length,
 );
 
-const pillRow = useTemplateRef<HTMLElement>("pillRow");
-const showActivePill = () => pillRow.value?.querySelector("label:has(:checked)")?.scrollIntoView({ inline: "center", block: "nearest" });
-onMounted(showActivePill);
-watch(stage, showActivePill, { flush: "post" });
-
-const collapsed = ref<string[]>([]);
-
-function toggleGroup(key: string) {
-    collapsed.value = collapsed.value.includes(key)
-        ? collapsed.value.filter((k) => k !== key)
-        : [...collapsed.value, key];
-}
-
-const groupRows = computed(() => {
-    const needle = query.value.trim().toLocaleLowerCase("de");
-
-    return props.groups
-        .map((group) => ({
-            ...group,
-            rows: group.rows.filter(
-                (card) =>
-                    (!stage.value || card.stage === stage.value) &&
-                    (!onlyStale.value || card.stale) &&
-                    (!needle ||
-                        `${card.names} ${card.venue ?? ""}`
-                            .toLocaleLowerCase("de")
-                            .includes(needle)),
-            ),
-        }))
-        .filter((group) => group.rows.length);
+const oldestWaitingDays = computed(() => {
+    if (!waitingRows.value.length) return null;
+    return Math.max(...waitingRows.value.map((row) => row.daysInStage));
 });
 
-function resetFilters() {
-    query.value = "";
-    stage.value = null;
-    onlyStale.value = false;
-}
-
-/* crm.css .stufe s.s2 … s.s5 — the stage dot darkens toward the decision and
-   goes warm at the one that still needs an answer. */
-const STAGE_DOT = [
-    "bg-foreground",
-    "bg-ink-2",
-    "bg-faint",
-    "bg-action",
-    "bg-mark",
-];
-const workflowAllowed = computed(() =>
-    (usePage().props.auth.can ?? []).includes("manage_tasks"),
+const headline = computed(() =>
+    waitingCount.value > 0
+        ? t("board.waitingHeading", waitingCount.value)
+        : t("board.title"),
 );
 
+const subline = computed(() => {
+    if (waitingCount.value <= 0 || oldestWaitingDays.value === null) return null;
+    return oldestWaitingDays.value < 1
+        ? t("board.oldestWaitingToday")
+        : t("board.oldestWaiting", oldestWaitingDays.value);
+});
+
+const statusTabs = computed<SectionTab[]>(() => [
+    {
+        key: "du_bist_dran",
+        label: t("board.tabAction"),
+        href: "/anfragen?stand=du_bist_dran&ansicht=liste",
+        count: props.tabCounts.du_bist_dran,
+    },
+    {
+        key: "kunde_ist_dran",
+        label: t("board.tabWaiting"),
+        href: "/anfragen?stand=kunde_ist_dran&ansicht=liste",
+        count: props.tabCounts.kunde_ist_dran,
+    },
+    {
+        key: "gebucht",
+        label: t("board.tabBooked"),
+        href: "/anfragen?stand=gebucht&ansicht=liste",
+        count: props.tabCounts.gebucht,
+    },
+    {
+        key: "alle",
+        label: t("board.tabAll"),
+        href: "/anfragen?stand=alle&ansicht=liste",
+        count: props.tabCounts.alle,
+    },
+]);
+
+const queueSteps = computed(() => {
+    const map = new Map<string, string>();
+    for (const group of props.queue) {
+        for (const row of group.rows) {
+            map.set(row.id, row.step);
+        }
+    }
+    return map;
+});
+
+const query = ref("");
+
+const filteredRows = computed(() => {
+    const needle = query.value.trim().toLocaleLowerCase("de");
+    if (!needle) return props.rows;
+
+    return props.rows.filter((card) =>
+        `${card.names} ${card.type} ${card.venue ?? ""}`
+            .toLocaleLowerCase("de")
+            .includes(needle),
+    );
+});
+
+function rowHref(card: Card): string {
+    return props.tab === "gebucht" || card.stage === "booked"
+        ? `/auftraege/${card.id}`
+        : `/anfragen/${card.id}`;
+}
+
+function occasionAndDate(card: Card): string {
+    const datePart = shortDate(card.date) ?? t("board.withoutDate");
+    return `${card.type}, ${datePart}`;
+}
+
+function availabilityChip(card: Card): { label: string; tone: "neutral" | "success" | "warn" | "danger" | null } {
+    const check = classifyDateConflicts(card.date, card.conflicts);
+    if (check.state === "open") {
+        return { label: t("board.availabilityOpen"), tone: null };
+    }
+    if (check.state === "booked") {
+        return { label: t("board.availabilityBooked"), tone: "danger" };
+    }
+    if (check.state === "inquiry") {
+        return { label: t("board.availabilityDoubled"), tone: "warn" };
+    }
+    return { label: t("board.availabilityFree"), tone: "success" };
+}
+
+function nextStepFor(card: Card) {
+    return deriveListNextStep(card, queueSteps.value.get(card.id), {
+        booked: props.tab === "gebucht" || card.stage === "booked",
+        canManageQuotes: canManageQuotes.value,
+    });
+}
 </script>
 
 <template>
@@ -278,362 +325,289 @@ const workflowAllowed = computed(() =>
         />
         <Page v-else wide>
             <div data-tokens class="min-w-0 flex-1">
-                <PageHead :title="$t('board.title')">
-                    <ChoiceGroup
-                        v-if="total"
-                        v-model="view"
-                        class="ml-4"
-                        :options="[
-                            { value: 'liste', label: $t('board.viewList') },
-                            { value: 'board', label: $t('board.viewBoard') },
-                        ]"
-                        @update:model-value="choose"
-                    />
-
-                    <Button
-                        v-if="stageSettings"
-                        :as="Link"
-                        class="ml-auto max-[640px]:hidden"
-                        variant="secondary"
-                        href="/anfragen/einstellungen/stufen"
-                    >
-                        {{ $t("stages.entry") }}
-                    </Button>
-
-                    <Button
-                        v-if="total"
-                        :as="Link"
-                        :class="[!stageSettings && 'ml-auto', 'max-[640px]:ml-auto']"
-                        variant="default"
-                        href="/anfragen/neu"
-                    >
-                        {{ $t("board.create") }}
-                    </Button>
-                </PageHead>
-
-                <Empty v-if="total === 0" :text="$t('board.empty')">
-                    <p class="m-0 w-full text-body text-ink-2">{{ $t("board.emptyHint") }}</p>
-                    <Button :as="Link" variant="default" href="/anfragen/neu">{{ $t("leads.createTitle") }}</Button>
-                </Empty>
-
-                <!-- Die Spalte traegt das Material, die Karte bleibt weiss
-             darauf. Weiss auf Weiss liess keine Spalte als Behaelter lesen —
-             sichtbar wurde sie erst an ihrer Trennlinie. -->
-                <div
-                    v-else-if="view === 'board'"
-                    class="flex snap-x snap-mandatory items-stretch gap-6 overflow-x-auto px-6 pt-4 pb-6 max-[640px]:scroll-px-4 max-[640px]:px-4 max-[640px]:pr-12"
-                >
-                    <section
-                        v-for="(column, index) in columns"
-                        :key="column.stage"
-                        class="flex min-w-0 shrink-0 grow basis-[200px] snap-start max-[640px]:basis-[85vw] flex-col gap-2 rounded-[var(--r)]"
-                        :class="target === index && 'bg-[var(--accent-bg)]'"
-                        @dragover="onDragOver($event, index, null)"
-                        @drop.prevent="onDrop(index)"
-                    >
-                        <header class="flex items-baseline gap-2 px-1 pt-1 pb-1">
-                            <b
-                                class="text-small  font-semibold text-foreground"
-                                >{{ column.label }}</b
-                            >
-                            <span
-                                class="ml-auto font-mono text-small whitespace-nowrap tabular-nums text-ink-2"
-                            >
-                                {{ column.cards.length
-                                }}<template v-if="column.total">
-                                    ·
-                                    {{
-                                        formatEurosRounded(column.total)
-                                    }}</template
-                                >
-                            </span>
-                        </header>
-
-                        <template
-                            v-for="(card, row) in column.cards"
-                            :key="card.id"
-                        >
-                            <div
-                                v-if="target === index && insertAt === row"
-                                class="-mx-2 h-0.5 rounded-[1px] bg-ring"
-                            />
-
-                            <ContextMenu>
-                            <ContextMenuTrigger as-child>
-                            <Link
-                                class="relative block cursor-grab surface-card p-4 text-inherit no-underline transition-[background,border-color] duration-[120ms] ease-out hover:border-line-hover hover:bg-accent"
-                                :class="
-                                    moving?.id === card.id && 'cursor-grabbing'
-                                "
-                                :href="`/anfragen/${card.id}`"
-                                draggable="true"
-                                @dragstart="onDragStart($event, card, index)"
-                                @dragend="reset"
-                                @dragover="onDragOver($event, index, row)"
-                                @keydown="onKey($event, card, index)"
-                            >
-                                <span
-                                    class="block text-body  "
-                                    :class="
-                                        DONE_STAGES.includes(column.stage) ||
-                                        moving?.id === card.id
-                                            ? 'font-semibold text-ink-2'
-                                            : 'font-semibold'
-                                    "
-                                >
-                                    {{ card.names }}
-                                </span>
-                                <span
-                                    class="mt-1 block text-small"
-                                    :class="
-                                        moving?.id === card.id
-                                            ? 'text-mark'
-                                            : 'text-ink-2'
-                                    "
-                                >
-                                    {{
-                                        shortDate(card.date) ??
-                                        $t("board.openDate")
-                                    }}
-                                    <template v-if="card.venue">
-                                        · {{ card.venue }}</template
-                                    >
-                                </span>
-                                <!-- Der Auftragstyp als Punkt und als Wort:
-                     die Farbe zum Ueberfliegen, das Wort zum Lesen.
-                     Die Warnung darunter trug bislang dieselbe
-                     Akzentfarbe wie der Punkt einer Hochzeit — sie
-                     steht deshalb jetzt auf --late.
-
-                     Auf beiden betroffenen Zeilen und ohne jemanden zu
-                     nennen: wer kollidiert, ist die andere markierte
-                     Zeile im selben Bild. -->
-                                <span class="mt-2 flex items-center gap-2">
-                                    <span
-                                        class="size-1.5 flex-none rounded-full"
-                                        :class="TYPE_DOT[card.typeKey] ?? 'bg-faint'"
-                                    />
-                                    <span class="text-small  text-muted-foreground">
-                                        {{ card.type }}
-                                    </span>
-                                    <span
-                                        v-if="card.conflicts.length"
-                                        class="ml-auto text-small  text-destructive"
-                                    >
-                                        {{ $t("board.dateDoubled") }}
-                                    </span>
-                                </span>
-
-                                <!-- Wert und Liegezeit teilen sich eine Zeile:
-                     was die Anfrage wert ist und wie lange sie schon
-                     liegt, sind die beiden Zahlen, nach denen die
-                     naechste Karte ausgesucht wird. -->
-                                <span
-                                    class="mt-2 flex items-center gap-2"
-                                >
-                                    <span
-                                        class="font-mono text-small  font-semibold tabular-nums"
-                                    >
-                                        {{
-                                            card.value === null
-                                                ? "—"
-                                                : formatEurosRounded(card.value)
-                                        }}
-                                    </span>
-                                    <span
-                                        v-if="!DONE_STAGES.includes(column.stage)"
-                                        class="ml-auto inline-flex items-center bg-no-repeat bg-[length:11px_11px] text-small  tabular-nums"
-                                        :class="
-                                            card.stale
-                                                ? 'h-[19px] rounded-md whitespace-nowrap bg-due-bg pr-2 pl-6 bg-[position:7px_center] bg-icon-clock-due font-semibold text-due'
-                                                : 'pl-4 bg-[position:left_center] bg-icon-clock text-ink-2'
-                                        "
-                                    >
-                                        {{ daysAgo(card.daysInStage) }}
-                                    </span>
-                                </span>
-                            </Link>
-                            </ContextMenuTrigger>
-                            <ContextMenuContent class="w-[208px]">
-                                <ContextMenuItem
-                                    v-for="option in columns"
-                                    :key="option.stage"
-                                    :disabled="option.stage === card.stage"
-                                    @select="move(card.id, option.stage)"
-                                >
-                                    {{ option.label }}
-                                </ContextMenuItem>
-                                <ContextMenuSeparator />
-                                <ContextMenuItem @select="closing = card.id; confirmingClose = true">
-                                    {{ $t("board.close") }}
-                                </ContextMenuItem>
-                            </ContextMenuContent>
-                            </ContextMenu>
-                        </template>
-
-                        <!-- An empty stage keeps its height, or there is no target there. -->
-                        <div :class="target === index && 'min-h-11'" />
-                    </section>
-                </div>
-
-                <!-- List — grouped by who owes the next move, not by stage. A board
-             shows where something stands, a table shows what is next. -->
-                <template v-else>
-                <div class="flex flex-wrap items-center gap-4 px-6 pt-4">
-                    <div ref="pillRow" class="flex flex-wrap gap-2 max-[640px]:w-full">
-                        <ChoiceGroup
-                            :model-value="stage ?? ''"
-                            :options="[{ value: '', label: `${$t('project.filterAll')} ${total}` }, ...stageOptions]"
-                            @update:model-value="(value) => (stage = value || null)"
-                        />
-
-                        <!-- Quer zu den Stufen, deshalb hinter dem Strich: der
-                 Filter schneidet dieselbe Menge nach einer anderen
-                 Frage. -->
-                        <template v-if="staleCount">
-                            <span class="mx-1 self-center h-[18px] w-px bg-rule" />
-
-                            <Button
-                                variant="secondary"
-                                class="shrink-0 max-[640px]:min-h-11"
-                                :class="onlyStale && 'bg-due-bg text-due'"
-                                type="button"
-                                :aria-pressed="onlyStale"
-                                @click="onlyStale = !onlyStale"
-                            >
-                                <Clock />{{ $t("board.stale")
-                                }}<span class="text-small tabular-nums opacity-60">{{ staleCount }}</span>
-                            </Button>
-                        </template>
+                <header class="flex flex-wrap items-start justify-between gap-4 px-6 pt-6 pb-4 max-[640px]:px-4 max-[640px]:pt-4">
+                    <div class="min-w-0">
+                        <h1 class="m-0 text-heading font-semibold text-foreground max-[640px]:text-title">
+                            {{ headline }}
+                        </h1>
+                        <p v-if="subline" class="mt-1 mb-0 text-small text-muted-foreground">
+                            {{ subline }}
+                        </p>
                     </div>
-                    <Input :aria-label="$t('board.searchPlaceholder')" v-model="query" class="ml-auto h-8 w-60 max-[640px]:ml-0 max-[640px]:h-11 max-[640px]:w-full" type="search" :placeholder="$t('board.searchPlaceholder')" />
-                </div>
 
-                <Empty v-if="!groupRows.length" :text="$t('board.noMatches')">
-                    <Button variant="secondary" type="button" @click="resetFilters">{{ $t("projects.reset") }}</Button>
+                    <div class="flex items-center gap-2">
+                        <Button
+                            v-if="stageSettings"
+                            :as="Link"
+                            class="max-[640px]:hidden"
+                            variant="secondary"
+                            href="/anfragen/einstellungen/stufen"
+                        >
+                            {{ $t("stages.entry") }}
+                        </Button>
+
+                        <Button
+                            v-if="canManageLeads && totalAll > 0"
+                            :as="Link"
+                            variant="default"
+                            href="/anfragen/neu"
+                        >
+                            {{ $t("leads.createTitle") }}
+                        </Button>
+                    </div>
+                </header>
+
+                <Empty v-if="totalAll === 0" :text="$t('board.empty')">
+                    <Button v-if="canManageLeads" :as="Link" variant="default" href="/anfragen/neu">
+                        {{ $t("leads.createTitle") }}
+                    </Button>
                 </Empty>
 
-                <div v-if="groupRows.length" class="hidden px-3 pt-2 max-[640px]:block">
-                    <template v-for="group in groupRows" :key="group.key">
-                        <QueueGroup :title="$t(`lead.group.${group.key}`)" :count="group.rows.length" />
-                        <QueueItem
-                            v-for="card in group.rows"
-                            :key="card.id"
-                            class="min-h-14"
-                            :href="`/anfragen/${card.id}`"
-                            :name="card.names"
-                            :meta="daysAgo(card.daysInStage)"
-                            :alert="card.stale"
-                            :title="[
-                                shortDate(card.date) ?? $t('board.openDate'),
-                                columns.find((c) => c.stage === card.stage)?.label,
-                                card.value === null ? null : formatEurosRounded(card.value),
-                            ].filter(Boolean).join(' · ')"
+                <template v-else>
+                    <div class="flex items-center justify-between gap-4 border-b border-border px-6 max-[640px]:px-4">
+                        <SectionTabs
+                            class="border-b-0"
+                            :tabs="statusTabs"
+                            :active="view === 'liste' ? tab : ''"
+                            :aria-label="$t('board.tabBarLabel')"
                         />
-                    </template>
-                </div>
 
-                <Table v-if="groupRows.length" class="max-[640px]:hidden">
-                    <thead>
-                        <tr>
-                            <TableHead>{{ $t("board.colInquiry") }}</TableHead>
-                            <TableHead>{{ $t("board.colDate") }}</TableHead>
-                            <TableHead>{{ $t("board.colVenue") }}</TableHead>
-                            <TableHead>{{ $t("board.colStage") }}</TableHead>
-                            <TableHead align="right">{{
-                                $t("board.colValue")
-                            }}</TableHead>
-                            <TableHead align="right">{{
-                                $t("board.colLast")
-                            }}</TableHead>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <template v-for="group in groupRows" :key="group.key">
-                            <TableGroupRow
-                                :colspan="6"
-                                :open="!collapsed.includes(group.key)"
-                                @toggle="toggleGroup(group.key)"
-                            >
-                                {{ $t(`lead.group.${group.key}`) }}
-                            </TableGroupRow>
-                            <TableRow
-                                v-for="card in collapsed.includes(group.key) ? [] : group.rows"
-                                :key="card.id"
-                            >
-                                <TableCell tone="name">
-                                    <Link :href="`/anfragen/${card.id}`">{{
-                                        card.names
-                                    }}</Link>
-                                </TableCell>
-                                <TableCell>
-                                    {{
-                                        shortDate(card.date) ??
-                                        $t("board.openDate")
-                                    }}
-                                    <span
-                                        v-if="card.conflicts.length"
-                                        class="text-due"
+                        <button
+                            type="button"
+                            :aria-pressed="view === 'board'"
+                            :class="[
+                                'relative inline-flex min-h-10 max-[640px]:min-h-11 shrink-0 cursor-pointer items-center border-0 bg-transparent px-0 text-body whitespace-nowrap transition-colors duration-[120ms] ease-out',
+                                view === 'board'
+                                    ? 'font-semibold text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-ring'
+                                    : 'font-normal text-muted-foreground hover:text-foreground',
+                            ]"
+                            @click="choose(view === 'board' ? 'liste' : 'board')"
+                        >
+                            {{ $t("board.viewBoard") }}
+                        </button>
+                    </div>
+
+                    <div
+                        v-if="view === 'board'"
+                        class="flex snap-x snap-mandatory items-stretch gap-6 overflow-x-auto px-6 pt-4 pb-6 max-[640px]:scroll-px-4 max-[640px]:px-4 max-[640px]:pr-12"
+                    >
+                        <section
+                            v-for="(column, index) in columns"
+                            :key="column.stage"
+                            class="flex min-w-0 shrink-0 grow basis-[200px] snap-start flex-col gap-2 rounded-[var(--r)] max-[640px]:basis-[85vw]"
+                            :class="target === index && 'bg-[var(--accent-bg)]'"
+                            @dragover="onDragOver($event, index, null)"
+                            @drop.prevent="onDrop(index)"
+                        >
+                            <header class="flex items-baseline gap-2 px-1 pt-1 pb-1">
+                                <b class="text-small font-semibold text-foreground">{{ column.label }}</b>
+                                <span class="ml-auto font-mono text-small whitespace-nowrap tabular-nums text-ink-2">
+                                    {{ column.cards.length }}<template v-if="column.total">, {{ formatEurosRounded(column.total) }}</template>
+                                </span>
+                            </header>
+
+                            <template v-for="(card, row) in column.cards" :key="card.id">
+                                <div
+                                    v-if="target === index && insertAt === row"
+                                    class="-mx-2 h-0.5 rounded-[1px] bg-ring"
+                                />
+
+                                <ContextMenu>
+                                    <ContextMenuTrigger as-child>
+                                        <Link
+                                            class="relative block cursor-grab surface-card p-4 text-inherit no-underline transition-[background,border-color] duration-[120ms] ease-out hover:border-line-hover hover:bg-accent"
+                                            :class="moving?.id === card.id && 'cursor-grabbing'"
+                                            :href="`/anfragen/${card.id}`"
+                                            draggable="true"
+                                            @dragstart="onDragStart($event, card, index)"
+                                            @dragend="reset"
+                                            @dragover="onDragOver($event, index, row)"
+                                            @keydown="onKey($event, card, index)"
+                                        >
+                                            <span
+                                                class="block text-body font-semibold"
+                                                :class="(DONE_STAGES.includes(column.stage) || moving?.id === card.id) && 'text-ink-2'"
+                                            >
+                                                {{ card.names }}
+                                            </span>
+                                            <span
+                                                class="mt-1 block text-small"
+                                                :class="moving?.id === card.id ? 'text-mark' : 'text-ink-2'"
+                                            >
+                                                {{ shortDate(card.date) ?? $t("board.openDate") }}<template v-if="card.venue">, {{ card.venue }}</template>
+                                            </span>
+                                            <span class="mt-2 flex items-center gap-2">
+                                                <span
+                                                    class="size-1.5 flex-none rounded-full"
+                                                    :class="TYPE_DOT[card.typeKey] ?? 'bg-faint'"
+                                                />
+                                                <span class="text-small text-muted-foreground">
+                                                    {{ card.type }}
+                                                </span>
+                                                <span
+                                                    v-if="card.conflicts.length"
+                                                    class="ml-auto text-small font-semibold text-destructive"
+                                                >
+                                                    {{ availabilityChip(card).label }}
+                                                </span>
+                                            </span>
+
+                                            <span class="mt-2 flex items-center gap-2">
+                                                <span class="font-mono text-small font-semibold tabular-nums">
+                                                    {{ card.value === null ? "—" : formatEurosRounded(card.value) }}
+                                                </span>
+                                                <span
+                                                    v-if="!DONE_STAGES.includes(column.stage)"
+                                                    class="ml-auto inline-flex items-center bg-no-repeat bg-[length:11px_11px] text-small tabular-nums"
+                                                    :class="
+                                                        card.stale
+                                                            ? 'h-[19px] rounded-md whitespace-nowrap bg-due-bg pr-2 pl-6 bg-[position:7px_center] bg-icon-clock-due font-semibold text-due'
+                                                            : 'pl-4 bg-[position:left_center] bg-icon-clock text-ink-2'
+                                                    "
+                                                >
+                                                    {{ daysAgo(card.daysInStage) }}
+                                                </span>
+                                            </span>
+                                        </Link>
+                                    </ContextMenuTrigger>
+                                    <ContextMenuContent class="w-[208px]">
+                                        <ContextMenuItem
+                                            v-for="option in columns"
+                                            :key="option.stage"
+                                            :disabled="option.stage === card.stage"
+                                            @select="move(card.id, option.stage)"
+                                        >
+                                            {{ option.label }}
+                                        </ContextMenuItem>
+                                        <ContextMenuSeparator />
+                                        <ContextMenuItem @select="closing = card.id; confirmingClose = true">
+                                            {{ $t("board.close") }}
+                                        </ContextMenuItem>
+                                    </ContextMenuContent>
+                                </ContextMenu>
+                            </template>
+
+                            <div :class="target === index && 'min-h-11'" />
+                        </section>
+                    </div>
+
+                    <template v-else>
+                        <div v-if="rows.length > 0" class="flex items-center justify-end px-6 pt-4 max-[640px]:px-4">
+                            <Input
+                                v-model="query"
+                                :aria-label="$t('board.searchPlaceholder')"
+                                class="h-8 w-60 max-[640px]:h-11 max-[640px]:w-full"
+                                type="search"
+                                :placeholder="$t('board.searchPlaceholder')"
+                            />
+                        </div>
+
+                        <Empty v-if="!rows.length" :text="$t('board.tabEmpty')">
+                            <Button v-if="canManageLeads" :as="Link" variant="secondary" href="/anfragen/neu">
+                                {{ $t("leads.createTitle") }}
+                            </Button>
+                        </Empty>
+
+                        <Empty v-else-if="!filteredRows.length" :text="$t('board.noMatches')">
+                            <Button variant="secondary" type="button" @click="query = ''">
+                                {{ $t("projects.reset") }}
+                            </Button>
+                        </Empty>
+
+                        <template v-else>
+                            <div class="hidden flex-col px-4 pt-2 pb-6 max-[640px]:flex">
+                                <article
+                                    v-for="card in filteredRows"
+                                    :key="card.id"
+                                    class="flex flex-col gap-2 border-t border-border py-4 first:border-t-0"
+                                >
+                                    <div class="flex items-start justify-between gap-2">
+                                        <Link
+                                            :href="rowHref(card)"
+                                            class="text-body font-semibold text-foreground no-underline hover:underline"
+                                        >
+                                            {{ card.names }}
+                                        </Link>
+                                        <Chip :tone="waitingTone(card.daysInStage, card.stale)">
+                                            {{ waitingDaysLabel(card.daysInStage) }}
+                                        </Chip>
+                                    </div>
+
+                                    <div class="flex flex-wrap items-center gap-2 text-small text-muted-foreground">
+                                        <span>{{ occasionAndDate(card) }}</span>
+                                        <Chip v-if="availabilityChip(card).tone" :tone="availabilityChip(card).tone!">
+                                            {{ availabilityChip(card).label }}
+                                        </Chip>
+                                        <span v-else>{{ availabilityChip(card).label }}</span>
+                                    </div>
+
+                                    <Button
+                                        :as="Link"
+                                        :variant="nextStepFor(card).primary ? 'default' : 'secondary'"
+                                        :href="nextStepFor(card).href"
+                                        class="mt-1 w-full"
                                     >
-                                        · {{ $t("board.dateDoubled") }}</span
-                                    >
-                                </TableCell>
-                                <TableCell tone="muted">{{
-                                    card.venue ?? "—"
-                                }}</TableCell>
-                                <TableCell>
-                                    <span
-                                        class="inline-flex items-baseline gap-2 text-small"
-                                    >
-                                        <s
-                                            class="size-1.5 self-center rounded-full no-underline"
-                                            :class="
-                                                STAGE_DOT[
-                                                    columns.findIndex(
-                                                        (c) =>
-                                                            c.stage ===
-                                                            card.stage,
-                                                    )
-                                                ] ?? 'bg-foreground'
-                                            "
-                                        />
-                                        {{
-                                            columns.find(
-                                                (c) => c.stage === card.stage,
-                                            )?.label
-                                        }}
-                                    </span>
-                                </TableCell>
-                                <TableCell align="right">
-                                    {{
-                                        card.value === null
-                                            ? "—"
-                                            : formatEurosRounded(card.value)
-                                    }}
-                                </TableCell>
-                                <TableCell tone="muted" align="right">
-                                    <span
-                                        v-if="card.stale"
-                                        class="inline-flex items-center h-[19px] rounded-md whitespace-nowrap bg-due-bg bg-no-repeat bg-[length:11px_11px] bg-[position:7px_center] bg-icon-clock-due pr-2 pl-6 text-small font-semibold tabular-nums text-due"
-                                    >
-                                        {{ daysAgo(card.daysInStage) }}
-                                    </span>
-                                    <template v-else>{{
-                                        daysAgo(card.daysInStage)
-                                    }}</template>
-                                </TableCell>
-                            </TableRow>
+                                        {{ nextStepFor(card).label }}
+                                    </Button>
+                                </article>
+                            </div>
+
+                            <div class="px-6 pt-2 pb-6 max-[640px]:hidden">
+                                <Table>
+                                    <thead>
+                                        <tr>
+                                            <TableHead>{{ $t("board.colClient") }}</TableHead>
+                                            <TableHead>{{ $t("board.colOccasionDate") }}</TableHead>
+                                            <TableHead>{{ $t("board.colWaitingSince") }}</TableHead>
+                                            <TableHead>{{ $t("board.colAvailability") }}</TableHead>
+                                            <TableHead align="right">{{ $t("board.colNextStep") }}</TableHead>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <TableRow v-for="card in filteredRows" :key="card.id">
+                                            <TableCell tone="name">
+                                                <Link :href="rowHref(card)">
+                                                    {{ card.names }}
+                                                </Link>
+                                            </TableCell>
+                                            <TableCell>
+                                                {{ occasionAndDate(card) }}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Chip :tone="waitingTone(card.daysInStage, card.stale)">
+                                                    {{ waitingDaysLabel(card.daysInStage) }}
+                                                </Chip>
+                                            </TableCell>
+                                            <TableCell>
+                                                <Chip v-if="availabilityChip(card).tone" :tone="availabilityChip(card).tone!">
+                                                    {{ availabilityChip(card).label }}
+                                                </Chip>
+                                                <span v-else class="text-small text-muted-foreground">
+                                                    {{ availabilityChip(card).label }}
+                                                </span>
+                                            </TableCell>
+                                            <TableCell align="right">
+                                                <Button
+                                                    :as="Link"
+                                                    size="sm"
+                                                    :variant="nextStepFor(card).primary ? 'default' : 'secondary'"
+                                                    :href="nextStepFor(card).href"
+                                                >
+                                                    {{ nextStepFor(card).label }}
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    </tbody>
+                                </Table>
+                            </div>
                         </template>
-                    </tbody>
-                </Table>
+                    </template>
                 </template>
 
                 <AlertDialog v-model:open="confirmingClose">
                     <AlertDialogContent>
                         <AlertDialogHeader>
-                            <AlertDialogTitle>{{
-                                $t("board.closeTitle")
-                            }}</AlertDialogTitle>
+                            <AlertDialogTitle>{{ $t("board.closeTitle") }}</AlertDialogTitle>
                         </AlertDialogHeader>
 
                         <AlertDialogBody>
@@ -661,10 +635,9 @@ const workflowAllowed = computed(() =>
                         </AlertDialogBody>
 
                         <AlertDialogFooter>
-                            <AlertDialogAction
-                                :disabled="closeForm.processing"
-                                @click="closeLead"
-                            >{{ $t("board.close") }}</AlertDialogAction>
+                            <AlertDialogAction :disabled="closeForm.processing" @click="closeLead">
+                                {{ $t("board.close") }}
+                            </AlertDialogAction>
                             <AlertDialogCancel>{{ $t("common.cancel") }}</AlertDialogCancel>
                         </AlertDialogFooter>
                     </AlertDialogContent>
@@ -673,20 +646,14 @@ const workflowAllowed = computed(() =>
                 <AlertDialog v-model:open="confirmingBook">
                     <AlertDialogContent>
                         <AlertDialogHeader>
-                            <AlertDialogTitle>{{
-                                $t("board.bookTitle")
-                            }}</AlertDialogTitle>
+                            <AlertDialogTitle>{{ $t("board.bookTitle") }}</AlertDialogTitle>
                         </AlertDialogHeader>
                         <AlertDialogBody>
                             <p class="m-0">{{ $t("board.bookConsequence") }}</p>
                         </AlertDialogBody>
                         <AlertDialogFooter>
-                            <AlertDialogAction @click="book">{{
-                                $t("board.book")
-                            }}</AlertDialogAction>
-                            <AlertDialogCancel>{{
-                                $t("common.cancel")
-                            }}</AlertDialogCancel>
+                            <AlertDialogAction @click="book">{{ $t("board.book") }}</AlertDialogAction>
+                            <AlertDialogCancel>{{ $t("common.cancel") }}</AlertDialogCancel>
                         </AlertDialogFooter>
                     </AlertDialogContent>
                 </AlertDialog>

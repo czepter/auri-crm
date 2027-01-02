@@ -53,12 +53,12 @@ export function srcSet(apiBase: string, base: string, key: string, format: Forma
 
 /** `imageUrl`/`srcSet`'s `base` for a published GalleryVersion. */
 export function versionImageBase(versionPublicId: string): string {
-  return `/api/gallery-versions/${versionPublicId}/images`
+  return `/api/gallery-versions/${encodeURIComponent(versionPublicId)}/images`
 }
 
 /** `imageUrl`/`srcSet`'s `base` for R31's draft preview. */
 export function draftImageBase(galleryPublicId: string): string {
-  return `/api/galleries/${galleryPublicId}/entwurf-bilder`
+  return `/api/galleries/${encodeURIComponent(galleryPublicId)}/entwurf-bilder`
 }
 
 /** `imageUrl`/`srcSet`'s `gate`, given whichever pass this page is actually holding. */

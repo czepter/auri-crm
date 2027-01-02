@@ -94,13 +94,13 @@ const link = "block truncate text-small  text-ring no-underline hover:underline 
     <RailSection v-if="header.paymentPlan" :title="$t('dashboard.payments')">
         <div v-for="instalment in header.paymentPlan.installments" :key="instalment.id" class="py-1 text-small ">
             <div class="flex gap-2">
-                <span :class="['min-w-0 flex-1 truncate', instalment.status === 'paid' ? 'text-ink-2' : '']">{{ instalment.label }}</span>
-                <span class="tabular-nums" :class="instalment.status === 'paid' ? 'text-ink-2' : ''">{{ formatEurosRounded(Number(instalment.amount)) }}</span>
+                <span :class="['min-w-0 flex-1 truncate', instalment.status === 'paid' || instalment.status === 'credited' ? 'text-ink-2' : '']">{{ instalment.label }}</span>
+                <span class="tabular-nums" :class="instalment.status === 'paid' || instalment.status === 'credited' ? 'text-ink-2' : ''">{{ formatEurosRounded(Number(instalment.amount)) }}</span>
             </div>
             <div class="flex gap-2 text-ink-2">
                 <span v-if="isUndatedTick(instalment)" class="text-destructive">{{ $t('payments.tickUndated') }}</span>
-                <span v-else>{{ instalment.status === 'paid' && instalment.paidOn ? day(instalment.paidOn) : day(instalment.dueOn) }}</span>
-                <span v-if="instalment.status === 'paid'">{{ instalment.statusLabel }}</span>
+                <span v-else>{{ (instalment.status === 'paid' || instalment.status === 'credited') && instalment.paidOn ? day(instalment.paidOn) : day(instalment.dueOn) }}</span>
+                <span v-if="instalment.status === 'paid' || instalment.status === 'credited'">{{ instalment.statusLabel }}</span>
                 <span v-else-if="instalment.isLate" class="text-destructive">{{ $t('dashboard.overdue') }}</span>
                 <Link v-if="instalment.invoiceId" :href="`/rechnungen/${instalment.invoiceId}`" class="ml-auto text-ring no-underline hover:underline">{{ instalment.invoiceNumber }}</Link>
                 <InstallmentInvoiceDialog v-else-if="header.canManagePaymentPlan && instalment.status !== 'cancelled'" :installment="instalment" :project-id="header.id" :people="header.people" :accepted-quotes="header.paymentPlan.acceptedQuotes">

@@ -79,12 +79,12 @@ function auric444hBody(Quote $quote, ?array $take = null, bool $link = true, boo
             'title' => $item->title,
             'quantity' => 1,
             'unit_price' => $item->unit_price,
-            'vat_rate' => $quote->vat_rate,
+            'tax_category' => $item->taxCategory()->value,
             ...$link ? ['quote_item_id' => $item->public_id] : [],
         ])->values()->all();
 
     if ($time) {
-        $items[] = ['title' => 'Stunden', 'quantity' => $quote->hours, 'unit_price' => $quote->hourly_rate, 'vat_rate' => $quote->vat_rate, 'time_quote_id' => $quote->public_id];
+        $items[] = ['title' => 'Stunden', 'quantity' => $quote->hours, 'unit_price' => $quote->hourly_rate, 'tax_category' => 'standard', 'time_quote_id' => $quote->public_id];
     }
 
     return [

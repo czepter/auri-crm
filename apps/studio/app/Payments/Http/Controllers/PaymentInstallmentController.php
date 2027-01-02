@@ -9,12 +9,17 @@ use App\Payments\Actions\DateTickedInstallment;
 use App\Payments\Actions\IssueInvoice;
 use App\Payments\Actions\MarkInstallmentPaid;
 use App\Payments\Actions\UndoInstallmentPayment;
+use App\Payments\Enums\PaymentInstallmentStatus;
 use App\Payments\Enums\SettledVia;
 use App\Payments\Models\PaymentInstallment;
 use App\Quotes\Models\Quote;
+use App\Support\AuditLogger;
+use App\Support\LiveUpdate;
 use DomainException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -33,11 +38,12 @@ class PaymentInstallmentController extends Controller
 
         $validated = $request->validate([
             'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
-            'method' => ['required', Rule::enum(SettledVia::class)],
+            'method' => ['required', Rule::in(SettledVia::manualValues())],
             'reference' => ['nullable', 'string', 'max:255'],
             'amount' => ['nullable', 'integer', 'min:1'],
             'expected_remaining' => ['nullable', 'integer', 'min:0'],
-        ]);
+            'send_thanks' => ['sometimes', 'boolean'],
+        ], $request->input('method') === SettledVia::Stripe->value ? ['method.in' => __('payments.stripeManualNotAllowed')] : []);
 
         $markPaid(
             $installment,
@@ -47,7 +53,70 @@ class PaymentInstallmentController extends Controller
             auth('staff')->user(),
             $validated['amount'] ?? null,
             expectedRemaining: $validated['expected_remaining'] ?? null,
+            sendThanks: $request->boolean('send_thanks'),
         );
+
+        return back();
+    }
+
+    public function toggleReminderAutomation(Request $request, PaymentInstallment $installment): JsonResponse|RedirectResponse
+    {
+        InvoiceController::authorizeProject($installment->case());
+
+        $validated = $request->validate([
+            'paused' => ['required', 'boolean'],
+        ]);
+
+        $paused = (bool) $validated['paused'];
+
+        $updated = DB::transaction(function () use ($installment, $paused): PaymentInstallment {
+            $locked = PaymentInstallment::query()
+                ->with(['invoice.items', 'invoice.creditNotes', 'invoice.installments', 'plan'])
+                ->lockForUpdate()
+                ->findOrFail($installment->id);
+
+            if ($locked->invoice === null
+                || $locked->invoice->isImported()
+                || $locked->invoice->isCancelled()
+                || $locked->isCancelled()
+                || ! in_array($locked->status, PaymentInstallmentStatus::open(), true)
+                || $locked->remaining() <= 0
+                || $locked->plan?->settled_at !== null
+                || $locked->first_reminder_sent_at === null
+                || $locked->reminder_escalated_at !== null) {
+                throw ValidationException::withMessages(['paused' => __('payments.reminderAutomationNotActive')]);
+            }
+
+            $locked->forceFill([
+                'reminder_automation_paused_at' => $paused ? now('UTC') : null,
+            ])->save();
+
+            return $locked;
+        }, 3);
+
+        AuditLogger::record(
+            event: 'payments.reminder.automation_toggled',
+            actor: $request->user('staff'),
+            context: [
+                'paused' => $paused,
+                'number' => $updated->invoice?->number,
+            ],
+            subject: $updated->public_id,
+            projectId: $updated->case()?->id,
+        );
+
+        LiveUpdate::publish();
+
+        if ($request->expectsJson()) {
+            $timezone = StudioSettings::current()->localTimezone();
+
+            return response()->json([
+                'installmentId' => $updated->public_id,
+                'reminderPausedAt' => $updated->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+                'nextReminderOn' => $updated->nextSecondReminderDate($timezone)?->toDateString(),
+                'escalateOn' => $updated->nextEscalationDate($timezone)?->toDateString(),
+            ]);
+        }
 
         return back();
     }
@@ -89,7 +158,7 @@ class PaymentInstallmentController extends Controller
      * M-06: one rate on its own invoice, straight into the compose screen.
      * Sending stays a second decision (#415).
      */
-    public function issueInvoice(PaymentInstallment $installment, IssueInvoice $issue): RedirectResponse
+    public function issueInvoice(Request $request, PaymentInstallment $installment, IssueInvoice $issue): RedirectResponse
     {
         abort_if($installment->plan === null, 404);
         $this->authorize('managePaymentPlan', $installment->plan->case);
@@ -98,7 +167,8 @@ class PaymentInstallmentController extends Controller
             throw ValidationException::withMessages(['installments' => __('payments.alreadyInvoiced')]);
         }
 
-        $invoice = $issue($installment, auth('staff')->user());
+        $validated = $request->validate(['service_on' => ['nullable', 'date']]);
+        $invoice = $issue($installment, auth('staff')->user(), $validated);
 
         return redirect("/rechnungen/{$invoice->public_id}/versenden");
     }

@@ -65,7 +65,9 @@ class WorkflowDraftController extends Controller
             'reviewed' => ['boolean'],
         ]);
 
-        if ($workflowDraft->stale_at !== null && ! ($validated['reviewed'] ?? false)) {
+        $reviewed = (bool) ($validated['reviewed'] ?? false);
+
+        if ($workflowDraft->stale_at !== null && ! $reviewed) {
             throw ValidationException::withMessages(['body' => __('automation.draft_stale')]);
         }
 
@@ -84,10 +86,11 @@ class WorkflowDraftController extends Controller
 
         $user = auth('staff')->user();
 
-        // Claimed before sending: a second click finds nothing left to send.
+        // Claimed before sending: a second click or a concurrent stale transition finds nothing left to send.
         $claimed = WorkflowDraft::query()
             ->whereKey($workflowDraft->getKey())
             ->where('status', 'open')
+            ->when(! $reviewed, fn (Builder $query) => $query->whereNull('stale_at'))
             ->update([
                 'status' => 'sent',
                 'subject' => $validated['subject'],
@@ -98,6 +101,12 @@ class WorkflowDraftController extends Controller
             ]);
 
         if ($claimed === 0) {
+            $workflowDraft->refresh();
+
+            if ($workflowDraft->status === 'open' && $workflowDraft->stale_at !== null && ! $reviewed) {
+                throw ValidationException::withMessages(['body' => __('automation.draft_stale')]);
+            }
+
             self::gone();
         }
 

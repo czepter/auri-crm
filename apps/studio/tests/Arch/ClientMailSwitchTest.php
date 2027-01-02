@@ -5,6 +5,7 @@ use App\Automation\Notifications\DraftWaiting;
 use App\Automation\Notifications\PaymentReminderMail;
 use App\Contracts\Notifications\ContractSent;
 use App\Contracts\Notifications\Studio\ContractSigned;
+use App\Crm\Notifications\BookingConfirmed;
 use App\Crm\Notifications\QuestionnaireShared;
 use App\Crm\Notifications\Studio\InquiryReceived;
 use App\Crm\Notifications\Studio\LeadStalled;
@@ -21,6 +22,7 @@ use App\Gallery\Notifications\GalleryPublished;
 use App\Notifications\Contracts\IgnoresClientMailSwitch;
 use App\Payments\Notifications\CreditNoteSent;
 use App\Payments\Notifications\InvoiceSent;
+use App\Payments\Notifications\PaymentThankYouMail;
 use App\Payments\Notifications\Studio\InstallmentDueSoon;
 use App\Payments\Notifications\Studio\InstallmentOverdue;
 use App\Payments\Notifications\Studio\InstallmentPaid;
@@ -37,6 +39,7 @@ use App\Quotes\Notifications\QuoteFollowUp;
 use App\Quotes\Notifications\QuoteSent;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
 use App\Staff\Notifications\MorningBriefing;
+use App\Staff\Notifications\StaffAdminGranted;
 use App\Staff\Notifications\StaffOwnershipTransferred;
 use App\Staff\Notifications\StudioDigest;
 use App\Staff\Notifications\StudioEmailVerification;
@@ -55,6 +58,7 @@ $mayWait = [
     PaymentReminderMail::class,
     ContractSent::class,
     ContractSigned::class,
+    BookingConfirmed::class,
     InquiryReceived::class,
     LeadStalled::class,
     TasksDue::class,
@@ -69,6 +73,7 @@ $mayWait = [
     GalleryPublished::class,
     CreditNoteSent::class,
     InvoiceSent::class,
+    PaymentThankYouMail::class,
     InstallmentDueSoon::class,
     InstallmentOverdue::class,
     InstallmentPaid::class,
@@ -86,6 +91,7 @@ $mayWait = [
     QuestionnaireShared::class,
     QuoteAccepted::class,
     MorningBriefing::class,
+    StaffAdminGranted::class,
     StaffOwnershipTransferred::class,
     StudioDigest::class,
     StudioEmailVerification::class,

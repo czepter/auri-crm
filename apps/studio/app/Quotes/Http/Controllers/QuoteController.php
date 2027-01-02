@@ -16,7 +16,6 @@ use App\Crm\Support\MailRecipient;
 use App\Documents\Data\DocumentViewData;
 use App\Documents\Data\MailTemplateData;
 use App\Documents\Models\DocumentTemplate;
-use App\Documents\Support\InlineHtmlSanitizer;
 use App\Documents\Support\MergeFieldVocabulary;
 use App\Documents\Support\OriginalDownload;
 use App\Enums\Capability;
@@ -32,6 +31,7 @@ use App\Quotes\Actions\CreatePackageFromQuote;
 use App\Quotes\Actions\CreateQuote;
 use App\Quotes\Actions\DeleteQuote;
 use App\Quotes\Actions\DuplicateQuote;
+use App\Quotes\Actions\ExtendQuoteValidity;
 use App\Quotes\Actions\FollowUpQuote;
 use App\Quotes\Actions\MarkQuoteSent;
 use App\Quotes\Actions\RenderQuotePdf;
@@ -40,20 +40,24 @@ use App\Quotes\Actions\UpdateQuote;
 use App\Quotes\Data\QuoteAcceptanceData;
 use App\Quotes\Data\QuoteData;
 use App\Quotes\Data\QuoteRowData;
-use App\Quotes\Enums\PricingMode;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
 use App\Quotes\Models\QuoteItem;
-use App\Quotes\Models\QuotePaymentStage;
 use App\Quotes\Notifications\QuoteFollowUp;
 use App\Quotes\Notifications\QuoteSent;
+use App\Quotes\Screens\ReadQuoteReminder;
 use App\Quotes\Screens\ReadQuoteWorkspace;
+use App\Quotes\Support\DraftQuote;
 use App\Quotes\Support\QuoteTimeline;
 use App\Settings\Data\PortalSettingsData;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\PriceMode;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterval;
 use DomainException;
 use Illuminate\Http\RedirectResponse;
@@ -101,6 +105,8 @@ class QuoteController extends Controller
         $quote->loadMissing(['items', 'predecessor', 'paymentStages', 'case', 'recipientContact']);
 
         if ($quote->isImported()) {
+            $plannedReminder = app(ReadQuoteReminder::class)($quote);
+
             return Inertia::render('Quotes/Show', [
                 'projectId' => $quote->case->public_id,
                 'projectName' => LiveUpdate::live($quote->case->name),
@@ -117,6 +123,7 @@ class QuoteController extends Controller
                 'recipientName' => LiveUpdate::live($quote->case->primaryContact()?->name),
                 'views' => [],
                 'timeline' => [],
+                'plannedReminder' => null,
                 'acceptances' => [],
                 'canManageImport' => LiveUpdate::live($viewer->can('manageContracts', $quote->case)),
             ]);
@@ -124,6 +131,8 @@ class QuoteController extends Controller
 
         $plan = $viewer->can('managePaymentPlan', $quote->case) ? $quote->case->paymentPlan : null;
         $rateOffer = $plan === null ? null : collect(QuotePayments::offers($plan))->firstWhere('id', $quote->public_id);
+
+        $plannedReminder = app(ReadQuoteReminder::class)($quote);
 
         return Inertia::render('Quotes/Show', [
             'projectId' => $quote->case->public_id,
@@ -148,7 +157,11 @@ class QuoteController extends Controller
             // name itself.
             'recipientName' => LiveUpdate::live($quote->recipientContact?->name),
             'views' => LiveUpdate::live($quote->views()->latest('viewed_at')->get()->map(DocumentViewData::fromModel(...))),
-            'timeline' => LiveUpdate::live((new QuoteTimeline)($quote)),
+            'plannedReminder' => LiveUpdate::live($plannedReminder),
+            'timeline' => LiveUpdate::live((new QuoteTimeline)(
+                $quote,
+                $plannedReminder === null ? null : CarbonImmutable::parse($plannedReminder['at']),
+            )),
             'acceptances' => LiveUpdate::live($quote->acceptances()->latest('accepted_at')->latest('id')->get()->map(QuoteAcceptanceData::fromModel(...))),
         ]);
     }
@@ -248,6 +261,27 @@ class QuoteController extends Controller
         return redirect("/anfragen/{$quote->case->public_id}")->with('status', __('quotes.followed_up'));
     }
 
+    public function extendValidity(Request $request, Quote $quote, ExtendQuoteValidity $extend): RedirectResponse
+    {
+        $this->authorize('manageQuotes', $quote->case);
+        abort_if($quote->isImported(), 404);
+
+        $validated = $request->validate([
+            'valid_until' => ['required', 'date_format:Y-m-d'],
+            'expected_valid_until' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $extend(
+            $quote,
+            $validated['valid_until'],
+            auth('staff')->user(),
+            array_key_exists('expected_valid_until', $validated),
+            $validated['expected_valid_until'] ?? null,
+        );
+
+        return back();
+    }
+
     /** The Übersicht's wizard: the project or inquiry first, then the workspace its Angebote tab shows. */
     public function create(Request $request, ReadQuoteWorkspace $workspace): InertiaResponse
     {
@@ -274,7 +308,7 @@ class QuoteController extends Controller
                 ? Arr::except($workspace($case, $viewer), 'paymentPlan')
                 : [
                     'quotes' => [], 'packages' => [], 'catalogItems' => [], 'contacts' => [], 'canManageCatalog' => false,
-                    'vatSettings' => ['mode' => StudioSettings::current()->vat_mode, 'rate' => StudioSettings::current()->effectiveVatRate(), 'note' => StudioSettings::current()->vat_note],
+                    'vatSettings' => ['mode' => StudioSettings::current()->vat_mode, 'rate' => TaxContext::for(now())->rate(TaxCategory::Standard), 'note' => StudioSettings::current()->vat_note],
                 ]),
         ]);
     }
@@ -328,7 +362,7 @@ class QuoteController extends Controller
 
         $save($quote, $validated);
 
-        $this->syncCatalog($validated['items'] ?? []);
+        $this->syncCatalog($validated['items'] ?? [], (bool) $quote->prices_include_vat);
 
         AuditLogger::recordThrottled(
             event: 'quote.updated',
@@ -582,6 +616,7 @@ class QuoteController extends Controller
         $this->authorize('manageQuotes', $quote->case);
 
         abort_if($quote->recipient_contact_id === null, 404);
+        $this->authorize('update', $quote->recipientContact);
 
         $adopt($quote);
 
@@ -595,7 +630,7 @@ class QuoteController extends Controller
      *
      * @param  list<array<string, mixed>>  $items
      */
-    private function syncCatalog(array $items): void
+    private function syncCatalog(array $items, bool $included): void
     {
         foreach ($items as $item) {
             if (! array_key_exists('remember', $item)) {
@@ -605,7 +640,7 @@ class QuoteController extends Controller
             if ($item['remember']) {
                 CatalogItem::updateOrCreate(
                     ['title' => $item['title']],
-                    ['description' => $item['description'] ?? null, 'unit_price' => $item['unit_price'] ?? null],
+                    ['description' => $item['description'] ?? null, 'unit_price' => PriceMode::shelved($item['unit_price'] ?? null, $included, TaxCategory::tryFrom($item['tax_category'] ?? '') ?? TaxCategory::Standard), 'tax_category' => $item['tax_category'] ?? TaxCategory::Standard],
                 );
 
                 continue;
@@ -666,93 +701,8 @@ class QuoteController extends Controller
         $this->authorize('manageQuotes', $quote->case);
         abort_if($quote->isImported(), 404);
 
-        $validated = $request->validate([
-            'pricing_mode' => ['nullable', Rule::enum(PricingMode::class)],
-            'recipient_street' => ['nullable', 'string', 'max:255'],
-            'recipient_postcode' => ['nullable', 'string', 'max:32'],
-            'recipient_city' => ['nullable', 'string', 'max:255'],
-            'intro' => ['nullable', 'string', 'max:20000'],
-            'outro' => ['nullable', 'string', 'max:20000'],
-            'discount_type' => ['nullable', 'in:percentage,amount'],
-            'discount_value' => ['nullable', 'integer', 'min:1'],
-            'discount_hidden' => ['sometimes', 'boolean'],
-            'items' => ['array'],
-            'items.*.title' => ['nullable', 'string', 'max:255'],
-            'items.*.description' => ['nullable', 'string', 'max:2000'],
-            'items.*.quantity' => ['nullable', 'integer', 'min:1'],
-            'items.*.unit_price' => ['nullable', 'integer'],
-            'items.*.discount_type' => ['nullable', 'in:percentage,amount'],
-            'items.*.discount_value' => ['nullable', 'integer', 'min:1'],
-            'items.*.vat_rate' => ['nullable', 'integer', 'min:1', 'max:10000'],
-            'items.*.selectable' => ['sometimes', 'boolean'],
-            'items.*.selected' => ['sometimes', 'boolean'],
-            'items.*.outcome' => ['nullable', 'string', 'max:255'],
-            'hourly_rate' => ['nullable', 'integer', 'min:1'],
-            'min_hours' => ['nullable', 'integer', 'min:1', 'max:2000'],
-            'max_hours' => ['nullable', 'integer', 'min:1', 'max:2000'],
-            'images_per_hour' => ['nullable', 'integer', 'min:1', 'max:2000'],
-            'hours' => ['nullable', 'integer', 'min:1', 'max:2000'],
-            'time_title' => ['nullable', 'string', 'max:255'],
-            'time_description' => ['nullable', 'string', 'max:255'],
-            'time_sort_order' => ['nullable', 'integer', 'min:0', 'max:2000'],
-            'stages' => ['array'],
-            'stages.*.percent' => ['nullable', 'integer', 'min:0', 'max:100'],
-            'stages.*.label' => ['nullable', 'string', 'max:255'],
-            'stages.*.minimum' => ['nullable', 'integer', 'min:0'],
-        ]);
-
-        $preview = new Quote(['case_id' => $quote->case_id]);
-        $preview->setRelation('case', $quote->case);
-        // Der Name steht am Kontakt, nicht am Formular; die Anschrift kommt
-        // aus dem Entwurf, damit das Blatt dem Feld folgt.
-        $preview->setRelation('recipientContact', $quote->recipientContact);
-        $preview->fill([
-            'pricing_mode' => $validated['pricing_mode'] ?? PricingMode::Classic->value,
-            'recipient_street' => $validated['recipient_street'] ?? null,
-            'recipient_postcode' => $validated['recipient_postcode'] ?? null,
-            'recipient_city' => $validated['recipient_city'] ?? null,
-            'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
-            'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
-            'discount_type' => $validated['discount_type'] ?? null,
-            'discount_value' => $validated['discount_value'] ?? null,
-            'discount_hidden' => $validated['discount_hidden'] ?? false,
-            'hourly_rate' => $validated['hourly_rate'] ?? null,
-            'min_hours' => $validated['min_hours'] ?? null,
-            'max_hours' => $validated['max_hours'] ?? null,
-            'images_per_hour' => $validated['images_per_hour'] ?? null,
-            'hours' => $validated['hours'] ?? null,
-            'time_title' => $validated['time_title'] ?? null,
-            'time_description' => $validated['time_description'] ?? null,
-            'time_sort_order' => $validated['time_sort_order'] ?? 0,
-        ]);
-
-        $items = collect($validated['items'] ?? [])->map(function (array $item) {
-            $quoteItem = new QuoteItem([
-                'title' => $item['title'] ?? '',
-                'description' => $item['description'] ?? null,
-                'quantity' => $item['quantity'] ?? 1,
-                'unit_price' => $item['unit_price'] ?? null,
-                'discount_type' => $item['discount_type'] ?? null,
-                'discount_value' => $item['discount_value'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? null,
-                'selectable' => $item['selectable'] ?? false,
-                'selected' => $item['selected'] ?? false,
-                'outcome' => $item['outcome'] ?? null,
-            ]);
-            $quoteItem->discount_amount = $quoteItem->resolveDiscountAmount();
-
-            return $quoteItem;
-        });
-        $preview->setRelation('items', $items);
-
-        $preview->setRelation('paymentStages', collect($validated['stages'] ?? [])->map(fn (array $stage) => new QuotePaymentStage([
-            'percent' => $stage['percent'] ?? 0,
-            'label' => $stage['label'] ?? '',
-            'minimum' => $stage['minimum'] ?? 0,
-        ])));
-
-        $preview->fill(Quote::computeTotals($items, $preview->discount_type, $preview->discount_value));
-        $preview->fill(Quote::computeVat($preview->net, $items));
+        $preview = DraftQuote::from($request->validate(DraftQuote::rules()), $quote);
+        $preview->fillLiveVat();
 
         return response($render->html($preview), 200, ['Content-Type' => 'text/html']);
     }

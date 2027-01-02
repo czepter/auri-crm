@@ -32,6 +32,38 @@ final class PaymentSettings
         return self::key(StudioSettings::current()->payments_stripe_mode, 'secret');
     }
 
+    public static function liveStripeSecretKey(): ?string
+    {
+        return self::key('live', 'secret');
+    }
+
+    public static function testStripeSecretKey(): ?string
+    {
+        return self::key('test', 'secret');
+    }
+
+    /** Picks the key matching a Checkout Session prefix so mode switches still talk to the right Stripe mode. */
+    public static function stripeSecretKeyForSession(?string $sessionId): ?string
+    {
+        if ($sessionId !== null && str_starts_with($sessionId, 'cs_live_')) {
+            $live = self::liveStripeSecretKey();
+
+            return $live !== null && (str_starts_with($live, 'sk_live_') || str_starts_with($live, 'rk_live_'))
+                ? $live
+                : null;
+        }
+
+        if ($sessionId !== null && str_starts_with($sessionId, 'cs_test_')) {
+            $test = self::testStripeSecretKey();
+
+            return $test !== null && (str_starts_with($test, 'sk_test_') || str_starts_with($test, 'rk_test_'))
+                ? $test
+                : null;
+        }
+
+        return self::activeStripeSecretKey();
+    }
+
     public static function activeStripePublishableKey(): ?string
     {
         return self::key(StudioSettings::current()->payments_stripe_mode, 'publishable');

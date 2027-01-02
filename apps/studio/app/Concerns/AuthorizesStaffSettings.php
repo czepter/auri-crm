@@ -3,6 +3,7 @@
 namespace App\Concerns;
 
 use App\Enums\Capability;
+use App\Support\SettingsAccessDeniedException;
 
 /**
  * The 404-not-403 gate StudioSettingsController (T-01) established for every
@@ -16,9 +17,8 @@ trait AuthorizesStaffSettings
 {
     private function authorizeSettings(): void
     {
-        abort_unless(
-            auth('staff')->user()?->can(Capability::ManageSettings->value) ?? false,
-            404,
-        );
+        if (! (auth('staff')->user()?->can(Capability::ManageSettings->value) ?? false)) {
+            throw new SettingsAccessDeniedException;
+        }
     }
 }

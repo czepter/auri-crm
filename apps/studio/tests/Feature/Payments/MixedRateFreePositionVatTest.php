@@ -44,9 +44,9 @@ function auric449SevenPercentRate(string $vatMode = 'standard'): array
     $project = bookedContactProject();
     $quote = Quote::factory()->create(['case_id' => $project->id, 'status' => QuoteStatus::Draft]);
     $quote->items()->createMany([
-        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'vat_rate' => 700, 'sort_order' => 0],
-        ['title' => 'Bonus-Abzug', 'quantity' => 1, 'unit_price' => null, 'vat_rate' => null, 'sort_order' => 1],
-        ['title' => 'Optionale Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'vat_rate' => 1900, 'selectable' => true, 'selected' => false, 'sort_order' => 2],
+        ['title' => 'Album', 'quantity' => 1, 'unit_price' => 50_000, 'tax_category' => 'reduced', 'sort_order' => 0],
+        ['title' => 'Bonus-Abzug', 'quantity' => 1, 'unit_price' => null, 'tax_category' => 'standard', 'sort_order' => 1],
+        ['title' => 'Optionale Reportage', 'quantity' => 1, 'unit_price' => 100_000, 'tax_category' => 'standard', 'selectable' => true, 'selected' => false, 'sort_order' => 2],
     ]);
     $quote->recalculateTotal();
     $quote->refresh()->snapshotVat();
@@ -89,8 +89,8 @@ it('taxes a 7 % quote rate combined with a 7 % free position at 7 % instead of 1
         ->and($merge['vatRate'])->toBe('7 %')
         ->and($merge['lines'][0]['unitPrice'])->toBe(DocumentMergeData::money(15_000))
         ->and($merge['lines'][0]['vatRate'])->toBe('7 %')
-        ->and($html)->toContain('Umsatzsteuer 7 %')
-        ->and($html)->not->toContain('19 %');
+        ->and($html)->toContain("Umsatzsteuer 7\u{00A0}%")
+        ->and($html)->not->toContain("19\u{00A0}%");
 });
 
 it('does not add a phantom 19 % row when a 7 % quote rate is combined with a 0 € free position', function () {
@@ -125,7 +125,7 @@ it('taxes a 7 % quote rate combined with a 7 % free position at 7 % via api', fu
             'due_on' => '2026-09-01',
             'items' => [
                 ['title' => '1. Rate', 'installment_id' => $apiRate->public_id],
-                ['title' => 'Zusatzbuch', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+                ['title' => 'Zusatzbuch', 'quantity' => 1, 'unit_price' => 10_000, 'tax_category' => 'reduced'],
             ],
         ])
         ->assertCreated()
@@ -148,7 +148,7 @@ it('taxes a 7 % quote rate combined with a 7 % free position at 7 % via mcp', fu
         'due_on' => '2026-09-01',
         'items' => [
             ['title' => '1. Rate', 'installment_id' => $mcpRate->public_id],
-            ['title' => 'Zusatzbuch', 'quantity' => 1, 'unit_price' => 10_000, 'vat_rate' => 700],
+            ['title' => 'Zusatzbuch', 'quantity' => 1, 'unit_price' => 10_000, 'tax_category' => 'reduced'],
         ],
     ])->assertOk();
 

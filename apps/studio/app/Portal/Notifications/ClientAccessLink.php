@@ -40,8 +40,8 @@ class ClientAccessLink extends Notification implements IgnoresClientMailSwitch, 
             ->subject($formal ? 'Ihr Zugang zum Kundenbereich' : 'Euer Zugang zum Kundenbereich')
             ->greeting("Hallo {$this->contact->name},")
             ->line($formal
-                ? "Mit diesem Link melden Sie sich im Kundenbereich von {$studio} an."
-                : "Mit diesem Link meldet ihr euch im Kundenbereich von {$studio} an.")
+                ? "mit diesem Link melden Sie sich im Kundenbereich von {$studio} an."
+                : "mit diesem Link meldet ihr euch im Kundenbereich von {$studio} an.")
             ->action('Kundenbereich öffnen', $this->url)
             // Said plainly, because a link that stops working without warning
             // reads as a broken system rather than as a deliberate one.

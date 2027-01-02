@@ -5,6 +5,8 @@ namespace App\Catalog\Actions;
 use App\Catalog\Enums\PortalPriceMode;
 use App\Catalog\Models\Package;
 use App\Catalog\Models\PackageItem;
+use App\Models\StudioSettings;
+use App\Tax\Enums\TaxCategory;
 use Illuminate\Validation\Rule;
 
 /**
@@ -34,6 +36,8 @@ class SavePackage
             ],
             'gallery_preset_id' => ['nullable', 'string', Rule::exists('gallery_presets', 'public_id')],
             'album_limit' => ['nullable', 'integer', 'min:1', 'max:9999'],
+            'album_extra_price_cents' => ['nullable', 'integer', 'min:0', 'max:10000000'],
+            'prices_include_vat' => ['sometimes', 'boolean', StudioSettings::priceModeRule()],
             'items' => ['array'],
             'items.*.title' => ['required', 'string', 'max:255'],
             'items.*.description' => ['nullable', 'string', 'max:2000'],
@@ -42,7 +46,8 @@ class SavePackage
             // #412: Basispunkte, leer = der Satz des Angebots, auf dem die
             // Zeile landet. Das Paket bringt den Satz mit, statt ihn bei
             // jedem Angebot neu zu verlangen.
-            'items.*.vat_rate' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'items.*.vat_rate' => ['prohibited'],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class)],
             // Q-09/Q-10: the block half of a line. `id` is how a picture
             // survives a save — never the path itself:
             // a stored path accepted from a form is a read of any file on
@@ -71,6 +76,7 @@ class SavePackage
                 'portal_requires_date' => true,
                 'project_type_key' => true,
                 'album_limit' => true,
+                'album_extra_price_cents' => true,
             ]),
         ])->save();
 
@@ -86,7 +92,7 @@ class SavePackage
                 'description' => $item['description'] ?? null,
                 'quantity' => $item['quantity'],
                 'unit_price' => $item['unit_price'] ?? null,
-                'vat_rate' => array_key_exists('vat_rate', $item) ? $item['vat_rate'] : $line->vat_rate,
+                'tax_category' => array_key_exists('tax_category', $item) ? ($item['tax_category'] ?? TaxCategory::Standard) : $line->tax_category,
                 'sort_order' => $index,
                 'selectable' => $item['selectable'] ?? false,
                 'selected' => $item['selected'] ?? false,

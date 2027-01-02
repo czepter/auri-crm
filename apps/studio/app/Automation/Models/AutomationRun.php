@@ -73,9 +73,32 @@ class AutomationRun extends Model
             ->get()
             ->filter(fn (AutomationRun $run) => $run->anchorable === null
                 ? $user->can(Capability::ViewAllCases->value)
-                : ($project = self::projectOf($run->anchorable)) === null
-                    || ($user->can('view', $project) && $run->paymentDraftOpenFor($user, $project)))
+                : (($project = self::projectOf($run->anchorable)) === null
+                    ? $run->paymentDraftOpenFor($user, null)
+                    : ($user->can('view', $project) && $run->draftOpenFor($user, $project))))
             ->values();
+    }
+
+    public function draftOpenFor(User $user, ClientCase $project): bool
+    {
+        return $this->paymentDraftOpenFor($user, $project)
+            && $this->albumReminderOpenFor($project);
+    }
+
+    public function albumReminderOpenFor(ClientCase $project): bool
+    {
+        if (! $this->anchorable instanceof Gallery || $this->automation_rule_id !== null) {
+            return true;
+        }
+
+        $gallery = $this->anchorable;
+
+        return ! $gallery->isWithdrawn()
+            && ! $gallery->isExpired()
+            && $gallery->view_mode !== 'locked'
+            && $project->portal_visible
+            && $gallery->allows('favorites', true)
+            && ! $gallery->hasLockedAlbum();
     }
 
     /**
@@ -84,17 +107,29 @@ class AutomationRun extends Model
      * draft written before AURIC-326 for a rate without an invoice waits
      * until the invoice is issued.
      */
-    public function paymentDraftOpenFor(User $user, ClientCase $project): bool
+    public function paymentDraftOpenFor(User $user, ?ClientCase $project): bool
     {
         return ! $this->anchorable instanceof PaymentInstallment
             || (in_array($this->anchorable->status, PaymentInstallmentStatus::open(), true)
+                && ! $this->anchorable->isCancelled()
                 && $this->anchorable->isInvoiced()
-                && $user->can('managePaymentPlan', $project));
+                && $this->anchorable->remaining() > 0
+                && ($project === null
+                    ? $user->can(Capability::ManageContracts->value)
+                    : $user->can('managePaymentPlan', $project)));
     }
 
     public function label(): string
     {
-        return $this->automation_rule_id === null ? __('automation.reminder') : __('automation.rule');
+        if ($this->automation_rule_id !== null) {
+            return __('automation.rule');
+        }
+
+        return match (true) {
+            $this->anchorable instanceof Gallery => __('automation.album_selection_reminder'),
+            $this->anchorable instanceof ClientCase => __('automation.booking_decline_draft'),
+            default => __('automation.reminder'),
+        };
     }
 
     public function anchorable(): MorphTo

@@ -4,6 +4,8 @@ use App\Enums\StaffRole;
 use App\Models\UserEmailChange;
 use App\Staff\Notifications\StaffEmailChangeConfirmation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 
@@ -85,4 +87,47 @@ it('restricts carddav access by role and never serialises its secret', function 
     $user = staffMember();
     $user->carddavSecret();
     expect($user->fresh()->toArray())->not->toHaveKey('carddav_secret');
+});
+
+it('B-7: invalidates other staff web sessions and rotates remember_token on profile password change', function () {
+    $user = staffMember();
+    $user->forceFill([
+        'password' => Hash::make('correct-horse'),
+        'remember_token' => 'old-remember-token',
+    ])->save();
+
+    $guardKey = Auth::guard('staff')->getName();
+    $otherStaffSessionId = 'other-staff-session-123';
+    $portalCollisionSessionId = 'portal-contact-session-456';
+
+    DB::table(config('session.table'))->insert([
+        [
+            'id' => $otherStaffSessionId,
+            'user_id' => $user->id,
+            'ip_address' => '198.51.100.10',
+            'user_agent' => 'OtherBrowser/1.0',
+            'payload' => base64_encode(serialize([$guardKey => $user->id])),
+            'last_activity' => now()->timestamp,
+        ],
+        [
+            'id' => $portalCollisionSessionId,
+            'user_id' => $user->id,
+            'ip_address' => '198.51.100.11',
+            'user_agent' => 'PortalBrowser/1.0',
+            'payload' => base64_encode(serialize(['login_portal_12345' => $user->id])),
+            'last_activity' => now()->timestamp,
+        ],
+    ]);
+
+    $this->actingAs($user, 'staff')
+        ->put('/profil/passwort', [
+            'current_password' => 'correct-horse',
+            'password' => 'battery-staple-42',
+            'password_confirmation' => 'battery-staple-42',
+        ])
+        ->assertRedirect();
+
+    expect($user->fresh()->remember_token)->not->toBe('old-remember-token')
+        ->and(DB::table(config('session.table'))->where('id', $otherStaffSessionId)->exists())->toBeFalse()
+        ->and(DB::table(config('session.table'))->where('id', $portalCollisionSessionId)->exists())->toBeTrue();
 });

@@ -13,6 +13,7 @@ use App\Gallery\Models\AssetFavorite;
 use App\Gallery\Models\Gallery;
 use App\Gallery\Support\GalleryPreviewPass;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Integration\Data\GalleryDetailData;
 use App\Integration\Data\GalleryReadData;
 use App\Models\User;
@@ -37,11 +38,13 @@ class GalleryController extends Controller
     {
         $since = $request->validate(['since' => ['sometimes', 'date']])['since'] ?? null;
 
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         /** @var CursorPaginator $paginator */
         $paginator = Gallery::query()
-            ->when($request->user('api') instanceof User, fn ($query) => $query->where(
+            ->when($user !== null, fn ($query) => $query->where(
                 fn ($visible) => $visible->whereDoesntHave('case')
-                    ->orWhereHas('case', fn ($case) => $case->visibleTo($request->user('api')))
+                    ->orWhereHas('case', fn ($case) => $case->visibleTo($user))
             ))
             ->with(['case:id,public_id', 'currentVersion'])
             ->withCount(['assets as asset_count' => fn ($query) => $query->inDraft()])
@@ -86,7 +89,9 @@ class GalleryController extends Controller
             ? null
             : ClientCase::query()->where('public_id', $validated['case_id'])->firstOrFail();
 
-        abort_if($project && $request->user('api') instanceof User && ! $request->user('api')->can('view', $project), 403);
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
+        abort_if($project && $user !== null && ! $user->can('view', $project), 403);
 
         $gallery = $createGallery([
             'title' => $validated['title'],

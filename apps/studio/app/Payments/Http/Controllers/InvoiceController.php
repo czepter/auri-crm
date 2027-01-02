@@ -2,18 +2,27 @@
 
 namespace App\Payments\Http\Controllers;
 
+use App\Automation\Actions\SendFirstPaymentReminder;
+use App\Automation\Enums\AutomationRunStatus;
+use App\Automation\Models\AutomationRun;
+use App\Automation\Notifications\PaymentReminderMail;
 use App\Catalog\Data\CatalogItemData;
 use App\Catalog\Data\PackageData;
 use App\Catalog\Models\CatalogItem;
 use App\Catalog\Models\Package;
 use App\Crm\Actions\CreateContact;
+use App\Crm\Actions\CreateTask;
 use App\Crm\Actions\IssueClientDeepLink;
 use App\Crm\Data\CaseSuggestionData;
 use App\Crm\Data\ContactSuggestionData;
+use App\Crm\Data\IssuedDeepLink;
 use App\Crm\Enums\DeepLinkTarget;
+use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
+use App\Crm\Models\ClientDeepLink;
 use App\Crm\Models\Contact;
 use App\Crm\Models\Shoot;
+use App\Crm\Models\Task;
 use App\Crm\Support\MailRecipient;
 use App\Documents\Actions\SeedStarterTemplates;
 use App\Documents\Data\MailTemplateData;
@@ -30,14 +39,18 @@ use App\Notifications\Support\MailPreview;
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\IssueCreditNote;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Actions\RecordInvoicePayment;
 use App\Payments\Actions\RenderInvoicePdf;
+use App\Payments\Actions\UndoInvoicePayment;
 use App\Payments\Data\InvoiceDetailData;
 use App\Payments\Data\InvoiceRowData;
 use App\Payments\Data\PaymentPlanData;
 use App\Payments\Enums\CancellationKind;
 use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Enums\SettledVia;
 use App\Payments\Models\CreditNote;
 use App\Payments\Models\CreditNoteDraft;
+use App\Payments\Models\CreditNoteRefundAttempt;
 use App\Payments\Models\Invoice;
 use App\Payments\Models\InvoiceDraft;
 use App\Payments\Models\InvoiceItem;
@@ -45,22 +58,34 @@ use App\Payments\Models\PaymentInstallment;
 use App\Payments\Models\PaymentPlan;
 use App\Payments\Notifications\CreditNoteSent;
 use App\Payments\Notifications\InvoiceSent;
+use App\Payments\Notifications\PaymentReminder;
 use App\Payments\Screens\ReadInvoiceReminders;
 use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
+use App\Payments\Support\InvoiceMailRecipient;
 use App\Payments\Support\InvoiceMergeData;
+use App\Payments\Support\InvoicePaymentRule;
 use App\Payments\Support\MergeDataSnapshot;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\QuoteDeviation;
 use App\Payments\Support\QuoteLines;
+use App\Payments\Support\ServiceDate;
 use App\Payments\Support\StoredPdf;
+use App\Portal\Support\PortalSettings;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
+use App\Quotes\Models\QuoteItem;
 use App\Settings\Data\StudioSettingsData;
 use App\Settings\Support\StudioReadiness;
 use App\Support\AuditLogger;
 use App\Support\LiveUpdate;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
+use App\Tax\Support\TaxCalculator;
+use App\Tax\Support\TaxRates;
 use Carbon\Carbon;
+use Carbon\CarbonImmutable;
+use DomainException;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -72,6 +97,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -91,7 +117,7 @@ class InvoiceController extends Controller
 
         $invoices = Invoice::query()
             ->where(fn ($query) => $query->whereNull('case_id')->orWhereHas('case', fn ($project) => $project->visibleTo($viewer)))
-            ->with(['installments', 'creditNotes', 'contact', 'case', 'views'])
+            ->with(['items', 'installments.stripeCheckoutSessions', 'installments.stripeCheckoutSettlements', 'creditNotes.stripeRefundSkippedBy', 'contact', 'case', 'views'])
             ->orderByDesc('issued_at')
             ->orderByDesc('id')
             ->get();
@@ -107,24 +133,24 @@ class InvoiceController extends Controller
                 'projectName' => $draft->case?->name,
                 'updatedOn' => $draft->updated_at->toDateString(),
                 'dueOn' => $draft->payload['due_on'] ?? null,
-                'amount' => $this->draft($draft->payload)->amount(),
+                'amount' => $this->draft($draft->payload, checkPriceMode: false)->amount(),
             ]);
 
         $creditNoteDrafts = CreditNoteDraft::query()
             ->whereIn('invoice_id', $invoices->modelKeys())
-            ->with(['invoice.items.installment'])
+            ->with(['invoice.items.installment', 'invoice.installments.plan', 'invoice.creditNotes', 'invoice.case.primaryShoot'])
             ->latest('updated_at')
             ->get()
-            ->map(fn (CreditNoteDraft $draft) => [
+            ->map(fn (CreditNoteDraft $draft): array => [
                 'invoiceId' => $draft->invoice->public_id,
                 'updatedOn' => $draft->updated_at->toDateString(),
-                'amount' => $draft->invoice->items->map(fn (InvoiceItem $item, int $index) => ($draft->payload['taken'][$index] ?? true)
-                    ? ($item->installment !== null ? (int) $item->installment->amount : InvoiceFigures::forPositions(collect([$item]), null, null, $draft->invoice->isImported(), $draft->invoice)->gross)
-                    : 0)->sum(),
+                'amount' => $draft->resolvedAmount(),
             ]);
 
+        $legacySent = ReadInvoiceReminders::legacySentMap($invoices);
+
         return Inertia::render('Invoices/Index', [
-            'invoices' => LiveUpdate::live(InvoiceRowData::collect($invoices->map(InvoiceRowData::fromModel(...)))),
+            'invoices' => LiveUpdate::live(InvoiceRowData::collect($invoices->map(fn (Invoice $invoice) => InvoiceRowData::fromModel($invoice, $legacySent)))),
             'drafts' => LiveUpdate::live($drafts),
             'creditNoteDrafts' => LiveUpdate::live($creditNoteDrafts),
             // The export route is gated by ManageSettings, so the years appear only for roles it lets in.
@@ -137,9 +163,10 @@ class InvoiceController extends Controller
     public function show(Invoice $invoice, ReadInvoiceReminders $reminders): Response
     {
         self::authorizeProject($invoice->case);
+        $invoice->loadMissing('installments');
 
         return Inertia::render('Invoices/Show', [
-            'invoice' => LiveUpdate::live(InvoiceDetailData::fromModel($invoice, $reminders($invoice))),
+            'invoice' => LiveUpdate::live(InvoiceDetailData::fromModel($invoice, $reminders($invoice), ReadInvoiceReminders::legacySentMap(collect([$invoice])))),
             'hasCreditNoteDraft' => $invoice->creditNoteDraft()->exists(),
         ]);
     }
@@ -183,6 +210,7 @@ class InvoiceController extends Controller
                         'id' => $row->id,
                         'label' => $row->label,
                         'amount' => $row->amount,
+                        'net' => $row->amount - (new TaxCalculator)->vatFromGross($row->amount, TaxContext::for(now())->rate(TaxCategory::Standard)),
                         'dueOn' => $row->dueOn,
                         'unclear' => $row->unclear,
                         'quoteId' => $model?->assignedQuote()?->public_id,
@@ -211,9 +239,12 @@ class InvoiceController extends Controller
             'project' => $project === null ? null : CaseSuggestionData::fromModel($project),
             'packages' => PackageData::collect(Package::active()->with('items')->orderBy('name')->get()),
             'catalogItems' => CatalogItemData::collect(CatalogItem::query()->orderBy('title')->get()),
+            'serviceDates' => $billable->pluck('id')->when($project, fn ($ids) => $ids->push($project->public_id))
+                ->mapWithKeys(fn (string $id) => [$id => app(ServiceDate::class)->known(ClientCase::query()->where('public_id', $id)->first())?->toDateString()])
+                ->filter(),
             'vatSettings' => [
                 'mode' => StudioSettings::current()->vat_mode,
-                'rate' => StudioSettings::current()->effectiveVatRate(),
+                'rate' => TaxContext::for(now())->rate(TaxCategory::Standard),
                 'note' => StudioSettings::current()->vat_note,
             ],
             // The invoice template's prose: the starting point for this
@@ -405,10 +436,12 @@ class InvoiceController extends Controller
             $validated['due_on'] ?? null,
             [
                 'issued_on' => $validated['issued_on'] ?? null,
+                'service_on' => $validated['service_on'] ?? null,
                 'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
                 'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
                 'discount_type' => $validated['discount_type'] ?? null,
                 'discount_value' => $validated['discount_value'] ?? null,
+                'prices_include_vat' => isset($validated['prices_include_vat']) ? (bool) $validated['prices_include_vat'] : null,
             ],
             $request->user('staff'),
         );
@@ -445,7 +478,13 @@ class InvoiceController extends Controller
     ): HttpResponse|JsonResponse {
         self::authorizeProject(null);
 
-        $validated = $request->validate([...$this->rules(), 'format' => ['nullable', 'in:pdf,portal,mail']]);
+        $validated = $request->validate([...$this->rules(), 'format' => ['nullable', 'in:pdf,portal,mail,figures']]);
+
+        // The form keeps its figures while it says what is wrong with the price mode.
+        if (($validated['format'] ?? null) === 'figures') {
+            return response()->json($mergeData->editorFigures($this->draft($validated, checkPriceMode: false)));
+        }
+
         $invoice = $this->draft($validated);
 
         return match ($validated['format'] ?? 'pdf') {
@@ -471,7 +510,9 @@ class InvoiceController extends Controller
             'contact.postcode' => ['nullable', 'string', 'max:20'],
             'contact.city' => ['nullable', 'string', 'max:255'],
             'case_id' => ['nullable', 'string'],
+            'prices_include_vat' => ['sometimes', 'boolean'],
             'issued_on' => ['nullable', 'date', 'before_or_equal:today'],
+            'service_on' => ['nullable', 'date'],
             'due_on' => ['nullable', 'date'],
             'intro' => ['nullable', 'string', 'max:20000'],
             'outro' => ['nullable', 'string', 'max:20000'],
@@ -484,7 +525,8 @@ class InvoiceController extends Controller
             'items.*.unit_price' => ['nullable', 'integer', 'min:0'],
             'items.*.discount_type' => ['nullable', 'in:percentage,amount'],
             'items.*.discount_value' => ['nullable', 'integer', 'min:1'],
-            'items.*.vat_rate' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'items.*.vat_rate' => ['prohibited'],
+            'items.*.tax_category' => ['nullable', Rule::enum(TaxCategory::class), 'prohibits:items.*.installment_id'],
             'items.*.installment_id' => ['nullable', 'string'],
             'items.*.quote_item_id' => ['nullable', 'string', 'prohibits:items.*.installment_id'],
             'items.*.time_quote_id' => ['nullable', 'string', 'prohibits:items.*.installment_id,items.*.quote_item_id'],
@@ -535,13 +577,34 @@ class InvoiceController extends Controller
                 'unit_price' => $item['unit_price'] ?? 0,
                 'discount_type' => $item['discount_type'] ?? null,
                 'discount_value' => $item['discount_value'] ?? null,
-                'vat_rate' => $item['vat_rate'] ?? null,
+                'vat_rate' => self::rateOf(
+                    $item,
+                    isset($item['quote_item_id']) ? $lines->get($item['quote_item_id']) : null,
+                    isset($item['time_quote_id']) ? $times->get($item['time_quote_id']) : null,
+                    app(ServiceDate::class)->for(
+                        isset($validated['case_id']) ? ClientCase::query()->where('public_id', $validated['case_id'])->first() : null,
+                        $validated['service_on'] ?? null,
+                    ) ?? IssueInvoice::issuedAt($validated['issued_on'] ?? null),
+                ),
                 'installment' => isset($item['installment_id']) ? $rows[$item['installment_id']] : null,
-                'quote_item_id' => isset($item['quote_item_id']) ? $lines[$item['quote_item_id']]?->id : null,
+                'quote_item_id' => isset($item['quote_item_id']) ? $lines->get($item['quote_item_id'])?->id : null,
                 'time_quote_id' => isset($item['time_quote_id']) ? $times->get($item['time_quote_id'])?->id : null,
             ])
             ->values()
             ->all();
+    }
+
+    /** A position billing a quote line keeps that quote's rate until it names another category. */
+    private static function rateOf(array $item, ?QuoteItem $line, ?Quote $time, CarbonImmutable $issuedAt): ?int
+    {
+        $category = TaxCategory::tryFrom($item['tax_category'] ?? '');
+        $quote = $time ?? $line?->quote;
+
+        if ($quote?->vat_mode === 'standard' && ($category === null || $category === ($line?->taxCategory() ?? TaxCategory::Standard))) {
+            return TaxRates::scheduled($category ?? $line?->taxCategory() ?? TaxCategory::Standard, $issuedAt) ?? $line?->vat_rate ?? $quote->vat_rate;
+        }
+
+        return TaxRates::column($category, $issuedAt);
     }
 
     /**
@@ -550,7 +613,7 @@ class InvoiceController extends Controller
      *
      * @param  array<string, mixed>  $validated
      */
-    private function draft(array $validated): Invoice
+    private function draft(array $validated, bool $checkPriceMode = true): Invoice
     {
         $project = $this->case($validated);
 
@@ -564,8 +627,23 @@ class InvoiceController extends Controller
             'discount_value' => $validated['discount_value'] ?? null,
         ]);
         $invoice->case_id = $project?->id;
+        $positions = collect($this->positions($validated, strict: false));
+        $written = isset($validated['prices_include_vat']) ? (bool) $validated['prices_include_vat'] : null;
+        // The list shows a saved draft in the unit it was typed in; editing and issuing refuse a conflict.
+        $mode = $checkPriceMode
+            ? IssueInvoice::linePriceMode($positions, $written)
+            : rescue(fn () => IssueInvoice::linePriceMode($positions, $written), $written, report: false);
+        $invoice->prices_include_vat = $mode ?? StudioSettings::current()->prices_include_vat;
+        $invoice->service_on = app(ServiceDate::class)->for($project, $validated['service_on'] ?? null);
 
-        $items = collect($this->positions($validated, strict: false))->map(function (array $position) {
+        if (StudioSettings::current()->taxed_since !== null) {
+            $context = TaxContext::for($issuedAt, $invoice->service_on);
+            $invoice->vat_mode = $context->taxed ? 'standard' : 'small_business';
+            $invoice->vat_rate = $context->rate(TaxCategory::Standard);
+            $invoice->vat_note = $context->taxed ? null : StudioSettings::current()->vat_note;
+        }
+
+        $items = $positions->map(function (array $position) {
             $item = new InvoiceItem(collect($position)->except('installment')->all());
             $item->payment_installment_id = $position['installment']?->id;
 
@@ -578,7 +656,7 @@ class InvoiceController extends Controller
 
         if ($free->isNotEmpty()) {
             $installments->push(new PaymentInstallment([
-                'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value)->gross,
+                'amount' => InvoiceFigures::forPositions($free, $invoice->discount_type, $invoice->discount_value, invoice: $invoice)->gross,
                 'due_on' => $validated['due_on'] ?? null,
                 'status' => PaymentInstallmentStatus::Invoiced,
             ]));
@@ -643,7 +721,9 @@ class InvoiceController extends Controller
 
         $recipient = self::mailRecipient($invoice);
         $contact = $recipient->contact;
-        $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE))->toMail($contact ?? (object) []);
+        // A stand-in for the link send() issues, so the preview has the button the mail will have.
+        $link = $invoice->case === null ? null : new IssuedDeepLink(config('portal.url').'/link', ClientDeepLink::expiryFor(DeepLinkTarget::Invoice, $invoice->case));
+        $mail = (new InvoiceSent($invoice, '', MailPreview::MESSAGE, $link))->toMail($contact ?? (object) []);
 
         return Inertia::render('Invoices/Send', [
             'invoiceId' => $invoice->public_id,
@@ -781,29 +861,166 @@ class InvoiceController extends Controller
     {
         self::authorizeProject($invoice->case);
 
-        $creditable = $invoice->paidAmount() - $invoice->creditedAmount();
+        $invoice->loadMissing(['case.primaryShoot', 'installments.plan', 'items.installment', 'creditNotes']);
+        $isOrderCancelled = $invoice->isOrderCancelled();
+        $unpaidPartialAmount = $isOrderCancelled ? $invoice->openPartialPlanUnpaidAmount() : 0;
+        $unpaidFreeAmount = $isOrderCancelled ? $invoice->openFreeUnpaidAmount() : 0;
+        $creditable = $invoice->refundableAmount();
 
-        abort_if($invoice->isCancelled() || $creditable <= 0, 404);
+        abort_unless($invoice->canIssueCreditNote(), 404);
+
+        $pendingAttempt = CreditNoteRefundAttempt::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->whereNull('refund_installment_id')
+            ->where('request_token', 'not like', 'api:%')
+            ->where('request_token', 'not like', 'settle:%')
+            ->latest('id')
+            ->first();
+        $oldToken = request()->old('refund_token');
+        $reusableOldToken = is_string($oldToken) && $oldToken !== ''
+            && ! CreditNoteRefundAttempt::query()
+                ->where('request_token', $oldToken)
+                ->where('status', 'completed')
+                ->exists()
+            ? $oldToken
+            : null;
+
+        $detail = InvoiceDetailData::fromModel($invoice);
+
+        $otherPendingAttempts = CreditNoteRefundAttempt::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->when($pendingAttempt !== null, fn ($q) => $q->whereKeyNot($pendingAttempt->id))
+            ->get();
+
+        $stripeRefundable = IssueCreditNote::stripeRefundableAmount($invoice, $otherPendingAttempts);
+
+        $otherPendingItemIds = $otherPendingAttempts
+            ->flatMap(fn (CreditNoteRefundAttempt $attempt) => is_array($attempt->credited_item_ids) ? $attempt->credited_item_ids : []);
+
+        $creditedItemIds = $invoice->creditNotes
+            ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
+            ->merge($otherPendingItemIds)
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $creditedPositions = IssueCreditNote::itemIdsToPositions($invoice, $creditedItemIds);
+        $pendingPositions = is_array($pendingAttempt?->credited_item_ids)
+            ? IssueCreditNote::itemIdsToPositions($invoice, array_values(array_map('intval', $pendingAttempt->credited_item_ids)))
+            : null;
+
+        $unallocatedCreditAmount = (int) $invoice->creditNotes
+            ->filter(fn (CreditNote $note) => $note->credited_item_ids === null)
+            ->sum('amount');
+
+        $creditGrosses = InvoiceFigures::creditGrosses($invoice);
+        $uncreditedGross = collect($creditGrosses)
+            ->reject(fn (int $gross, int $index) => in_array($index + 1, $creditedPositions, true))
+            ->sum();
+
+        $hasMixedVat = count($detail->taxLines) > 1;
+        $hasImportedCreditNote = $invoice->creditNotes->contains(fn (CreditNote $note) => $note->isImported());
+        $hasSettledRetention = ! $isOrderCancelled && $hasMixedVat && IssueCreditNote::hasSettledPlanRetention($invoice, $invoice->creditNotes);
+
+        $canCreditFullRemainder = $isOrderCancelled
+            ? ($creditable > 0 || $unpaidPartialAmount > 0 || $unpaidFreeAmount > 0)
+            : ($invoice->creditNotes->isNotEmpty()
+                && $creditable > 0
+                && $invoice->paidAmount() === $detail->gross
+                && ! $hasSettledRetention
+                && ($unallocatedCreditAmount > 0 || $uncreditedGross !== $creditable));
+
+        $unpaidFreeItemIds = $unpaidFreeAmount > 0
+            ? IssueCreditNote::filterItemsWithRemainingGross(
+                $invoice,
+                $invoice->items
+                    ->whereNull('payment_installment_id')
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->sort()
+                    ->values()
+                    ->all(),
+                $invoice->creditNotes,
+                $otherPendingAttempts,
+            )
+            : [];
+        $unpaidFreePositions = $unpaidFreeItemIds !== []
+            ? IssueCreditNote::itemIdsToPositions($invoice, $unpaidFreeItemIds)
+            : null;
+
+        $ownCreditBlockedMessage = null;
+
+        if ($hasImportedCreditNote) {
+            $ownCreditBlockedMessage = IssueCreditNote::importedPaperBlocksOwnMessage($invoice);
+        } elseif (! $isOrderCancelled && IssueCreditNote::hasOpenPartialPlanRate($invoice, $invoice->installments)) {
+            $ownCreditBlockedMessage = __('payments.creditNotePartialPlanRateBlocked');
+        } elseif ($isOrderCancelled && IssueCreditNote::combiRequiresPlanSettlement($invoice, $invoice->installments)) {
+            $ownCreditBlockedMessage = __('payments.creditNoteCombiUseSettlePlan');
+        } elseif ($hasMixedVat && $invoice->creditNotes->isNotEmpty()
+            && ! InvoiceFigures::taxBucketsAllowCredit($invoice, $invoice->creditNotes)) {
+            $ownCreditBlockedMessage = IssueCreditNote::remainderTaxUnclearMessage($invoice);
+        } elseif (! $isOrderCancelled && $hasMixedVat && ($invoice->paidAmount() < $detail->gross || $hasSettledRetention)) {
+            $ownCreditBlockedMessage = IssueCreditNote::mixedVatBlockedMessage($invoice, $invoice->creditNotes);
+        }
+
+        $sanitizedDraft = InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload);
+        $draftState = CreditNoteDraft::resolveState(
+            $invoice,
+            $sanitizedDraft,
+            $creditedItemIds,
+            $pendingAttempt,
+            min($creditable, $stripeRefundable),
+        );
 
         return Inertia::render('Invoices/CreditNote', [
-            'invoice' => InvoiceDetailData::fromModel($invoice),
+            'invoice' => $detail,
             'creditable' => $creditable,
-            'draft' => InlineHtmlSanitizer::letterPayload($invoice->creditNoteDraft?->payload),
+            'creditGrosses' => $creditGrosses,
+            'isOrderCancelled' => $isOrderCancelled,
+            'unpaidPartialAmount' => $unpaidPartialAmount,
+            'unpaidFreeAmount' => $unpaidFreeAmount,
+            'unpaidFreePositions' => $unpaidFreePositions,
+            'stripeRefundable' => min($creditable, $stripeRefundable),
+            'creditedPositions' => $creditedPositions,
+            'pendingPositions' => $pendingPositions,
+            'unallocatedCreditAmount' => $unallocatedCreditAmount,
+            'canCreditFullRemainder' => $canCreditFullRemainder,
+            'ownCreditBlockedMessage' => $ownCreditBlockedMessage,
+            'draft' => $sanitizedDraft,
+            'draftState' => $draftState,
             'studioName' => StudioSettings::current()->display_name,
+            'refundToken' => $pendingAttempt?->request_token
+                ?? $reusableOldToken
+                ?? (string) Str::uuid(),
         ]);
+    }
+
+    /** @return array<string, list<mixed>> */
+    public static function creditNoteDraftRules(): array
+    {
+        return [
+            ...self::creditNoteRules(),
+            'taken' => ['array'],
+            'taken.*' => ['boolean'],
+            'positions' => ['nullable', 'array'],
+            'positions.*' => ['integer', 'min:1'],
+            'credit_full_remainder' => ['sometimes', 'boolean'],
+            'credit_free_only' => ['sometimes', 'boolean'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
+            'reason' => ['nullable', 'string', 'max:1000'],
+            'send' => ['boolean'],
+        ];
     }
 
     public function saveCreditNoteDraft(Request $request, Invoice $invoice): RedirectResponse
     {
         self::authorizeProject($invoice->case);
 
-        $validated = InlineHtmlSanitizer::letterPayload($request->validate([
-            ...$this->creditNoteRules(),
-            'taken' => ['array'],
-            'taken.*' => ['boolean'],
-            'reason' => ['nullable', 'string', 'max:1000'],
-            'send' => ['boolean'],
-        ]));
+        $validated = InlineHtmlSanitizer::letterPayload($request->validate(self::creditNoteDraftRules()));
 
         CreditNoteDraft::updateOrCreate(
             ['invoice_id' => $invoice->id],
@@ -829,30 +1046,43 @@ class InvoiceController extends Controller
         $validated = $request->validate([
             ...$this->creditNoteRules(),
             'issued_on' => [...$this->creditNoteRules()['issued_on'], fn (string $attribute, mixed $value, \Closure $fail) => $this->notBeforeLatestCreditNote($invoice, $attribute, $value, $fail)],
-            'amount' => ['required', 'integer', 'min:1'],
+            'positions' => ['nullable', 'array', 'min:1'],
+            'positions.*' => ['integer', 'min:1'],
+            'amount' => ['required_without_all:positions,refund_amount', 'nullable', 'integer', 'min:1'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['required', 'string', 'max:1000'],
             'send' => ['sometimes', 'boolean'],
+            'refund_token' => ['nullable', 'string', 'max:128'],
+            'without_stripe_refund' => ['sometimes', 'boolean'],
         ]);
+
+        $itemIds = isset($validated['positions'])
+            ? IssueCreditNote::resolvePositionsToItemIds($invoice, $validated['positions'])
+            : null;
 
         $note = $issue(
             $invoice,
-            $validated['amount'],
+            $validated['amount'] ?? null,
             $validated['reason'],
             auth('staff')->user(),
             $validated['issued_on'] ?? null,
             InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             InlineHtmlSanitizer::letter($validated['outro'] ?? null),
+            idempotencyKey: $validated['refund_token'] ?? null,
+            skipStripeRefund: $request->boolean('without_stripe_refund'),
+            itemIds: $itemIds,
+            refundAmount: isset($validated['refund_amount']) ? (int) $validated['refund_amount'] : null,
         );
 
         $invoice->creditNoteDraft()->delete();
 
         $recipient = self::mailRecipient($invoice, CreditNoteSent::class);
 
-        if ($request->boolean('send') && $recipient->blocker === null) {
+        if ($note->wasRecentlyCreated && $request->boolean('send') && $recipient->blocker === null) {
             app(NotificationService::class)->send($recipient->contact, new CreditNoteSent($note));
         }
 
-        return back();
+        return redirect("/rechnungen/{$invoice->public_id}");
     }
 
     /** Gutschriften laufen in eigener Reihe, ihre Daten also auch; keine liegt vor der Rechnung. */
@@ -875,27 +1105,113 @@ class InvoiceController extends Controller
         ];
     }
 
+    /** Live server-side state/amount calculation for CreditNote.vue on user interaction. */
+    public function creditNoteState(Request $request, Invoice $invoice): JsonResponse
+    {
+        self::authorizeProject($invoice->case);
+
+        $invoice->loadMissing(['case.primaryShoot', 'installments.plan', 'items.installment', 'creditNotes']);
+        abort_unless($invoice->canIssueCreditNote(), 404);
+
+        $validated = $request->validate([
+            'positions' => ['nullable', 'array'],
+            'positions.*' => ['integer', 'min:1'],
+            'credit_full_remainder' => ['sometimes', 'boolean'],
+            'credit_free_only' => ['sometimes', 'boolean'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
+            'without_stripe_refund' => ['sometimes', 'boolean'],
+            'refund_token' => ['nullable', 'string', 'max:128'],
+        ]);
+
+        $refundToken = isset($validated['refund_token']) && trim((string) $validated['refund_token']) !== ''
+            ? trim((string) $validated['refund_token'])
+            : null;
+
+        $otherPendingAttempts = CreditNoteRefundAttempt::query()
+            ->where('invoice_id', $invoice->id)
+            ->where('status', 'pending')
+            ->when($refundToken !== null, fn ($q) => $q->where('request_token', '!=', $refundToken))
+            ->get();
+
+        $creditable = $invoice->refundableAmount();
+        $stripeRefundable = IssueCreditNote::stripeRefundableAmount($invoice, $otherPendingAttempts);
+        $creditedItemIds = $invoice->creditNotes
+            ->flatMap(fn (CreditNote $note) => is_array($note->credited_item_ids) ? $note->credited_item_ids : [])
+            ->merge($otherPendingAttempts->flatMap(fn (CreditNoteRefundAttempt $attempt) => is_array($attempt->credited_item_ids) ? $attempt->credited_item_ids : []))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $state = CreditNoteDraft::resolveState(
+            $invoice,
+            $validated,
+            $creditedItemIds,
+            stripeRefundable: min($creditable, $stripeRefundable),
+            withoutStripeRefund: $request->boolean('without_stripe_refund'),
+        );
+
+        return response()->json($state);
+    }
+
     /** Die Vorschau der Gutschrift aus einem ungespeicherten Entwurf: keine Nummer gezogen, nichts geschrieben. */
     public function creditNotePreview(
         Request $request,
         Invoice $invoice,
         RenderInvoicePdf $render,
+        IssueCreditNote $issue,
     ): HttpResponse {
         self::authorizeProject($invoice->case);
 
         $validated = $request->validate([
             ...$this->creditNoteRules(),
+            'issued_on' => [...$this->creditNoteRules()['issued_on'], fn (string $attribute, mixed $value, \Closure $fail) => $this->notBeforeLatestCreditNote($invoice, $attribute, $value, $fail)],
+            'positions' => ['nullable', 'array', 'min:1'],
+            'positions.*' => ['integer', 'min:1'],
             'amount' => ['nullable', 'integer', 'min:0'],
+            'refund_amount' => ['nullable', 'integer', 'min:0'],
             'reason' => ['nullable', 'string', 'max:1000'],
+            'refund_token' => ['nullable', 'string', 'max:128'],
             'format' => ['nullable', 'in:pdf,mail'],
         ]);
 
-        $invoice->load(['case', 'contact', 'installments.plan.case', 'items']);
+        $invoice->load(['case.primaryShoot', 'contact', 'installments.plan.case', 'items.installment', 'creditNotes']);
+
+        $creditedItemIds = null;
+        $refundAmount = isset($validated['refund_amount']) ? (int) $validated['refund_amount'] : null;
+        $amount = (int) ($validated['amount'] ?? 0);
+
+        if (isset($validated['positions'])) {
+            $creditedItemIds = IssueCreditNote::resolvePositionsToItemIds($invoice, $validated['positions']);
+            $amount = IssueCreditNote::resolveItemSelectionAmount(
+                $invoice,
+                $creditedItemIds,
+                isset($validated['amount']) ? (int) $validated['amount'] : null,
+                refundAmount: $refundAmount,
+                requestToken: $validated['refund_token'] ?? null,
+            );
+        } elseif ($amount === 0 && $refundAmount !== null) {
+            $openUnpaid = $invoice->isOrderCancelled() ? $invoice->openPartialPlanUnpaidAmount() : 0;
+            $amount = $openUnpaid + $refundAmount;
+        }
+
+        $proposedFigures = $issue->preflight(
+            $invoice,
+            $amount,
+            itemIds: $creditedItemIds,
+            checkStripe: false,
+            requestToken: $validated['refund_token'] ?? null,
+            refundAmount: $refundAmount,
+        );
 
         $note = (new CreditNote([
             'number' => __('payments.previewNumber'),
             'issued_at' => isset($validated['issued_on']) ? now()->setDateFrom($validated['issued_on']) : now(),
-            'amount' => $validated['amount'] ?? 0,
+            'amount' => $amount,
+            'refund_amount' => $refundAmount ?? $amount,
+            'credited_item_ids' => $creditedItemIds,
+            'tax_lines' => $proposedFigures?->rates,
             'reason' => $validated['reason'] ?? '',
             'intro' => InlineHtmlSanitizer::letter($validated['intro'] ?? null),
             'outro' => InlineHtmlSanitizer::letter($validated['outro'] ?? null),
@@ -935,11 +1251,277 @@ class InvoiceController extends Controller
         );
     }
 
+    public function reminderPreview(Request $request, Invoice $invoice): JsonResponse
+    {
+        self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
+
+        $invoice->loadMissing([
+            'items',
+            'creditNotes',
+            'installments.plan.case',
+            'installments.stripeCheckoutSessions',
+            'installments.stripeCheckoutSettlements',
+            'contact',
+            'case',
+            'views',
+        ]);
+
+        $timezone = StudioSettings::current()->localTimezone();
+        $legacySent = ReadInvoiceReminders::legacySentMap(collect([$invoice]));
+        $openRates = $invoice->isCancelled()
+            ? collect()
+            : $invoice->installments
+                ->filter(fn (PaymentInstallment $row) => in_array($row->status, PaymentInstallmentStatus::open(), true) && ! $row->isCancelled() && $row->remaining() > 0)
+                ->sortBy(fn (PaymentInstallment $row) => [$row->payableOn()->format('Y-m-d'), $row->sort_order, $row->id])
+                ->values();
+
+        $isReminded = fn (PaymentInstallment $row): bool => $row->first_reminder_sent_at !== null
+            || $row->last_reminded_at !== null
+            || isset($legacySent[$row->id]);
+
+        $requestedInstallmentId = $request->query('installment_id');
+        $target = is_string($requestedInstallmentId) && $requestedInstallmentId !== ''
+            ? ($openRates->firstWhere('public_id', $requestedInstallmentId) ?? $invoice->installments->firstWhere('public_id', $requestedInstallmentId))
+            : null;
+
+        $target ??= $openRates->first(fn (PaymentInstallment $row) => $row->isLate() && ! $isReminded($row))
+            ?? $openRates->first($isReminded)
+            ?? $openRates->first()
+            ?? $invoice->installments->first($isReminded);
+
+        $recipient = self::mailRecipient($invoice, PaymentReminderMail::class);
+        $hasPendingStripe = $target !== null && InvoicePaymentRule::hasPendingStripePayment($target);
+        $existingDraft = $target === null ? null : AutomationRun::query()
+            ->whereMorphedTo('anchorable', $target)
+            ->where('status', AutomationRunStatus::AwaitingApproval)
+            ->latest('id')
+            ->first();
+
+        $draft = $target !== null && $recipient->contact !== null
+            ? ($existingDraft !== null
+                ? (new PaymentReminder($target))->refreshStoredDraft(
+                    $existingDraft->subject,
+                    $existingDraft->body,
+                    $recipient->contact,
+                    $existingDraft->idempotency_key === PaymentInstallment::secondReminderDraftKey($target->id),
+                )
+                : (new PaymentReminder($target))->draft($recipient->contact))
+            : ['subject' => '', 'body' => ''];
+
+        $dueOn = $target?->payableOn();
+        $legacyAt = $target !== null ? ($legacySent[$target->id] ?? null) : null;
+        $lastReminded = $target?->last_reminded_at ?? $legacyAt;
+        $legacyReminded = $target !== null
+            && $target->first_reminder_sent_at === null
+            && ($target->last_reminded_at !== null || $legacyAt !== null);
+
+        return response()->json([
+            'installmentId' => $target?->public_id,
+            'installmentLabel' => $target === null ? null : PaymentPlanData::labelForInstallment($target),
+            'installmentRemaining' => $target?->remaining() ?? 0,
+            'amount' => $invoice->amount(),
+            'openAmount' => $invoice->openAmount(),
+            'dueOn' => $dueOn?->format('Y-m-d'),
+            'overdueDays' => $target !== null && $target->isLate() ? (int) abs($dueOn->diffInDays(PaymentInstallment::studioToday())) : null,
+            'sentOn' => $invoice->sent_at?->setTimezone($timezone)->format('Y-m-d'),
+            'viewedOn' => $invoice->views->where('counts', true)->min('viewed_at')?->setTimezone($timezone)->format('Y-m-d'),
+            'recipientName' => $recipient->contact?->name ?? $invoice->contact?->name,
+            'recipientEmail' => $recipient->blocker === null ? $recipient->contact?->email : null,
+            'blocker' => $hasPendingStripe ? __('payments.reminderBlockedByActiveStripe') : $recipient->blocker,
+            'hasPendingStripePayment' => $hasPendingStripe,
+            'subject' => $draft['subject'],
+            'message' => $draft['body'],
+            'sendToken' => (string) Str::uuid(),
+            'firstReminderSentAt' => $target?->first_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+            'secondReminderSentAt' => $target?->second_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+            'secondReminderDraftStatus' => $target?->hasPendingSecondReminderDraft()
+                ? 'pending'
+                : ($target?->hasDiscardedSecondReminderDraft() ? 'discarded' : null),
+            'lastRemindedAt' => $lastReminded?->setTimezone($timezone)->toIso8601String(),
+            'legacyReminded' => $legacyReminded,
+            'reminderPausedAt' => $target?->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+            'reminderEscalatedAt' => $target?->reminder_escalated_at?->setTimezone($timezone)->toIso8601String(),
+            'nextReminderOn' => $target?->nextSecondReminderDate($timezone)?->toDateString(),
+            'escalateOn' => $target?->nextEscalationDate($timezone)?->toDateString(),
+            'portalVisible' => (bool) $invoice->case?->portal_visible
+                && ! (bool) StudioSettings::current()->portal_maintenance_enabled
+                && app(PortalSettings::class)->paymentStatusEnabled($recipient->contact),
+            'installments' => $openRates->map(fn (PaymentInstallment $row) => [
+                'id' => $row->public_id,
+                'label' => PaymentPlanData::labelForInstallment($row),
+                'remaining' => $row->remaining(),
+                'dueOn' => $row->payableOn()->format('Y-m-d'),
+                'reminded' => $isReminded($row),
+            ])->values()->all(),
+        ]);
+    }
+
+    public function sendReminder(
+        Request $request,
+        Invoice $invoice,
+        SendFirstPaymentReminder $sendReminder,
+    ): JsonResponse|RedirectResponse {
+        self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
+
+        $validated = $request->validate([
+            'subject' => ['required', 'string', 'max:255'],
+            'message' => ['required', 'string', 'max:20000'],
+            'installment_id' => ['nullable', 'string'],
+            'send_token' => ['nullable', 'string', 'max:64'],
+        ]);
+
+        $outcome = $sendReminder(
+            $invoice,
+            $request->user('staff'),
+            $validated['subject'],
+            $validated['message'],
+            $validated['installment_id'] ?? null,
+            $validated['send_token'] ?? null,
+        );
+
+        if ($request->expectsJson()) {
+            $timezone = StudioSettings::current()->localTimezone();
+            $rate = $outcome['installment'];
+            $recipient = self::mailRecipient($invoice->fresh(['contact', 'case']), PaymentReminderMail::class);
+
+            return response()->json([
+                'sent' => $outcome['sent'],
+                'installmentId' => $rate->public_id,
+                'recipientEmail' => $recipient->contact?->email,
+                'firstReminderSentAt' => $rate->first_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+                'secondReminderSentAt' => $rate->second_reminder_sent_at?->setTimezone($timezone)->toIso8601String(),
+                'reminderPausedAt' => $rate->reminder_automation_paused_at?->setTimezone($timezone)->toIso8601String(),
+                'reminderEscalatedAt' => $rate->reminder_escalated_at?->setTimezone($timezone)->toIso8601String(),
+                'nextReminderOn' => $rate->nextSecondReminderDate($timezone)?->toDateString(),
+                'escalateOn' => $rate->nextEscalationDate($timezone)?->toDateString(),
+            ]);
+        }
+
+        return back();
+    }
+
+    public function recordPayment(
+        Request $request,
+        Invoice $invoice,
+        RecordInvoicePayment $recordPayment,
+    ): RedirectResponse {
+        self::authorizeProject($invoice->case);
+
+        $validated = $request->validate([
+            'paid_on' => ['required', 'date', 'before_or_equal:'.now(StudioSettings::current()->localTimezone())->toDateString()],
+            'method' => ['required', Rule::in(SettledVia::manualValues())],
+            'reference' => ['nullable', 'string', 'max:255'],
+            'amount' => ['nullable', 'integer', 'min:1'],
+            'expected_remaining' => ['required', 'integer', 'min:0'],
+            'send_thanks' => ['sometimes', 'boolean'],
+        ], $request->input('method') === SettledVia::Stripe->value ? ['method.in' => __('payments.stripeManualNotAllowed')] : []);
+
+        $recordPayment(
+            $invoice,
+            SettledVia::from($validated['method']),
+            $validated['paid_on'],
+            $validated['reference'] ?? null,
+            auth('staff')->user(),
+            $validated['amount'] ?? null,
+            (int) $validated['expected_remaining'],
+            $request->boolean('send_thanks'),
+        );
+
+        return back();
+    }
+
+    public function undoPayment(Invoice $invoice, UndoInvoicePayment $undo): RedirectResponse
+    {
+        self::authorizeProject($invoice->case);
+
+        try {
+            $undo($invoice, auth('staff')->user());
+        } catch (DomainException) {
+            throw ValidationException::withMessages(['installment' => __('payments.undoRefused')]);
+        }
+
+        return back();
+    }
+
+    public function createCallTask(Request $request, Invoice $invoice, CreateTask $createTask): JsonResponse|RedirectResponse
+    {
+        self::authorizeProject($invoice->case);
+        abort_if($invoice->isImported(), 404);
+
+        if ($invoice->case !== null) {
+            $this->authorize('manageTasks', $invoice->case);
+        } else {
+            $this->authorize('create', Task::class);
+        }
+
+        $actor = $request->user('staff');
+        $prefix = "overdue-call:{$invoice->public_id}";
+
+        $result = DB::transaction(function () use ($invoice, $actor, $prefix, $createTask): array {
+            $locked = Invoice::query()
+                ->with(['case', 'contact', 'installments'])
+                ->lockForUpdate()
+                ->findOrFail($invoice->id);
+
+            abort_if($locked->isCancelled() || $locked->openAmount() === 0, 422);
+
+            $existing = Task::query()
+                ->open()
+                ->whereNotNull('workflow_effect_key')
+                ->where(fn ($q) => $q
+                    ->where('workflow_effect_key', $prefix)
+                    ->orWhere('workflow_effect_key', 'like', "{$prefix}:%"))
+                ->first();
+
+            if ($existing !== null) {
+                return [
+                    'taskId' => $existing->public_id,
+                    'created' => false,
+                    'title' => $existing->title,
+                    'href' => $locked->case !== null ? "/auftraege/{$locked->case->public_id}/aufgaben" : '/aufgaben',
+                ];
+            }
+
+            $effectKey = "{$prefix}:".Str::lower((string) Str::ulid());
+            $contact = $locked->contact !== null && ! $locked->contact->isDsgvoErased() ? $locked->contact : null;
+            $title = __('dashboard.callTaskTitle', ['number' => $locked->number]);
+            $description = $contact !== null && filled($contact->phone)
+                ? "{$contact->name}, {$contact->phone}"
+                : $contact?->name;
+
+            $task = $createTask([
+                'case_id' => $locked->case_id,
+                'contact_id' => $locked->case_id === null ? $contact?->id : null,
+                'title' => $title,
+                'description' => $description,
+                'audience' => TaskAudience::Internal,
+                'due_on' => PaymentInstallment::studioToday()->toDateString(),
+                'assignee_id' => $actor->id,
+                'workflow_effect_key' => $effectKey,
+            ]);
+
+            return [
+                'taskId' => $task->public_id,
+                'created' => true,
+                'title' => $task->title,
+                'href' => $locked->case !== null ? "/auftraege/{$locked->case->public_id}/aufgaben" : '/aufgaben',
+            ];
+        }, 3);
+
+        LiveUpdate::publish();
+
+        if ($request->expectsJson()) {
+            return response()->json($result);
+        }
+
+        return back();
+    }
+
     /** Only an erased or missing invoice contact hands the mail to the project's primary; the document keeps its own. */
     public static function mailRecipient(Invoice $invoice, string $notification = InvoiceSent::class): MailRecipient
     {
-        return $invoice->contact !== null && $invoice->contact->dsgvo_erased_at === null
-            ? MailRecipient::of($invoice->contact, $notification)
-            : MailRecipient::primaryOf($invoice->case, $notification);
+        return InvoiceMailRecipient::for($invoice, $notification);
     }
 }

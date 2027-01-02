@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\StudioSettings;
 use App\Numbering\Models\NumberCounter;
 use App\Payments\Actions\CancelInvoice;
 use App\Payments\Actions\CreatePaymentPlan;
@@ -15,8 +14,9 @@ use App\Payments\Models\Invoice;
 use App\Payments\Support\InvoiceFigures;
 use App\Quotes\Enums\QuoteStatus;
 use App\Quotes\Models\Quote;
-use App\Quotes\Support\VatLines;
 use App\Settings\Actions\UpdateStudioSetting;
+use App\Tax\Data\TaxContext;
+use App\Tax\Enums\TaxCategory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Notification;
@@ -101,7 +101,7 @@ it('bills the amount the rate has now', function (string $entry) {
 
     $lines = $invoice->items->map->asQuoteItem();
     $net = Quote::computeTotals($lines, null, null)['net'];
-    $vat = array_sum(array_column(VatLines::fromItems($lines, StudioSettings::current()->effectiveVatRate(), $net), 'vat'));
+    $vat = array_sum(array_column(Quote::rateLines($lines, TaxContext::for(now())->rate(TaxCategory::Standard), $net), 'vat'));
     $printed = InvoiceFigures::forInvoice($invoice);
 
     expect([$net, $vat, $net + $vat])->toBe([60_000, 11_400, 71_400])

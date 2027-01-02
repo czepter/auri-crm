@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUpdate, onMounted, ref, useSlots, useTemplateRef, watch } from 'vue'
-import { useResizeObserver, useScroll } from '@vueuse/core'
-import { Link, router, useForm } from '@inertiajs/vue3'
+import { computed, onBeforeUpdate, ref, useSlots, useTemplateRef, watch } from 'vue'
+import { Link, router, useForm, usePage } from '@inertiajs/vue3'
+import { ChevronLeft, Ellipsis } from 'lucide-vue-next'
 import Page from '@/ui/page/Page.vue'
 import ProjectQueue from '@/admin/components/crm/ProjectQueue.vue'
 import BookDialog from '@/admin/components/crm/BookDialog.vue'
@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n'
 import StageTrack from '@/admin/components/crm/StageTrack.vue'
 import SettlePlanDialog from '@/admin/components/payments/SettlePlanDialog.vue'
 import InstallmentInvoiceDialog from '@/admin/components/payments/InstallmentInvoiceDialog.vue'
-import { Ellipsis } from 'lucide-vue-next'
+import { dayWithWeekday, daysUntil } from '@/admin/lib/dates'
 import { Button } from '@/ui/button'
 import { Field } from '@/ui/field'
 import { Input } from '@/ui/input'
@@ -19,37 +19,51 @@ import { Switch } from '@/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { toast } from 'vue-sonner'
-import { SlidingIndicator, useSlidingIndicator } from '@/ui/sliding-indicator'
+import { SectionTabs } from '@/ui/section-tabs'
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/ui/alert-dialog'
 
-/*
- * The frame around every project screen: the other projects on the left, the
- * project's own name, its way from inquiry to delivery and its tools over the
- * work, and the one transition that moves it forward.
- *
- * The head belongs to the project, never to the tool — the name and the track
- * stand still while the tabs change. Which tool is open is the tab that is
- * lit, so the heading never has to say it twice.
- */
-const props = defineProps<{ header: App.Crm.Screens.CaseHeaderData; active: string }>()
+const props = defineProps<{ header: App.Crm.Screens.CaseHeaderData; active: string; hideBook?: boolean }>()
 
-const tabNav = useTemplateRef<HTMLElement>('tabNav')
-// Fonts change the tab widths; centering before they load clips the last tab.
-onMounted(() => document.fonts.ready.then(() => tabNav.value?.querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'instant' })))
+const { t } = useI18n()
+const page = usePage()
+
+const csrf = typeof document !== 'undefined'
+  ? (document.querySelector<HTMLMetaElement>('meta[name="csrf-token"]')?.content ?? '')
+  : ''
+
+const primaryContact = computed(() =>
+  props.header.people.find((person) => person.role === 'primary' && !person.erased)
+  ?? props.header.people.find((person) => !person.erased)
+  ?? null,
+)
+const canPreviewPortal = computed(() =>
+  Boolean(primaryContact.value && props.header.portalVisible && (page.props.auth?.can ?? []).includes('manage_settings')),
+)
+
+const subtitle = computed(() => {
+  if (!props.header.primaryDate) return props.header.type
+
+  const date = dayWithWeekday(props.header.primaryDate, null)
+  if (!date) return props.header.type
+
+  const diff = daysUntil(props.header.primaryDate)
+  if (Number.isNaN(diff)) return t('project.dateOnly', { type: props.header.type, date })
+
+  const distance = diff >= 0 ? t('project.daysUntil', diff) : t('project.daysAgo', -diff)
+
+  return t('project.dateWithDistance', { type: props.header.type, date, distance })
+})
 
 // An inquiry has no tab of its own for shoots, tasks or notes; they sit under Übersicht.
 const lit = computed(() => (props.header.tabs.some((tab) => tab.key === props.active) ? props.active : 'overview'))
-
-// A tab cut off at either edge fades out there, so the row reads as scrollable.
-const { arrivedState: tabEdge, measure: measureTabs } = useScroll(tabNav)
-useResizeObserver(tabNav, () => measureTabs())
-const tabMask = computed(() => {
-  const edge = (arrived: boolean) => (arrived ? '#000' : 'transparent')
-
-  return `linear-gradient(to right, ${edge(tabEdge.left)}, #000 24px, #000 calc(100% - 24px), ${edge(tabEdge.right)})`
-})
-
-const { rect: tabRect, animate: tabAnimate } = useSlidingIndicator(tabNav, () => lit.value, { selector: '[aria-current]', key: 'project-tabs' })
+const sectionTabs = computed(() =>
+  props.header.tabs.map((tab) => ({
+    key: tab.key,
+    label: t(tab.label),
+    href: tab.href,
+    count: tab.count,
+  })),
+)
 
 const booking = ref(false)
 const bookButton = useTemplateRef<{ $el: HTMLElement }>('bookButton')
@@ -101,7 +115,6 @@ function destroy() {
   router.delete(`/auftraege/${props.header.id}`, { onError: (errors) => toast.error(errors.project), onFinish: ignoreLive })
 }
 
-const { t } = useI18n()
 const slots = useSlots()
 const staged = ref(!!slots.stage)
 onBeforeUpdate(() => (staged.value = !!slots.stage))
@@ -138,20 +151,28 @@ usePageCommands(() => {
     </template>
 
     <div class="min-w-0 flex-1 px-6 pt-4 pb-6 max-[640px]:px-4">
-      <div class="text-small font-semibold text-ink-2">
-        <Link v-if="header.isBooked" href="/projekte">{{ $t('projects.title') }}</Link>
-        <Link v-else href="/anfragen">{{ $t('board.title') }}</Link>
-      </div>
-
-      <div class="sticky top-0 z-[5] -mx-6 mt-1 bg-background px-6 pb-4 max-[640px]:contents">
-        <div class="flex flex-wrap items-center gap-2">
-          <slot name="title">
-            <h1 class="m-0 text-title  font-semibold ">
-              {{ header.name }}
-            </h1>
-          </slot>
+      <div class="sticky top-0 z-[5] -mx-6 bg-background px-6 pb-4 max-[640px]:contents">
+        <div class="flex flex-wrap items-start gap-4">
+          <div class="min-w-0">
+            <Link
+              :href="header.isBooked ? '/projekte' : '/anfragen'"
+              class="inline-flex items-center gap-1 text-small text-ink-2 no-underline hover:text-foreground max-[640px]:min-h-11"
+            >
+              <ChevronLeft class="size-3.5" aria-hidden="true" />
+              <span>{{ header.isBooked ? $t('projects.title') : $t('board.title') }}</span>
+            </Link>
+            <slot name="title">
+              <h1 class="m-0 mt-1 text-title font-semibold text-foreground">
+                {{ header.name }}
+              </h1>
+            </slot>
+            <p v-if="subtitle" class="m-0 mt-1 text-small text-ink-2">
+              {{ subtitle }}
+            </p>
+          </div>
 
           <div class="ml-auto flex flex-wrap items-center justify-end gap-2 max-[640px]:w-full max-[640px]:justify-between">
+            <slot name="actions" />
             <slot name="stage" />
 
             <template v-if="!$slots.stage && header.nextAction">
@@ -169,8 +190,8 @@ usePageCommands(() => {
             </template>
 
             <!-- A page with a stage menu books through it. -->
-            <Button v-if="!header.isBooked && header.canBook && !$slots.stage && header.openQuotes.length" ref="bookButton" :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button" @click="booking = true">{{ $t('project.book') }}</Button>
-            <AlertDialog v-else-if="!header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
+            <Button v-if="!hideBook && !header.isBooked && header.canBook && !$slots.stage && header.openQuotes.length" ref="bookButton" :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button" @click="booking = true">{{ $t('project.book') }}</Button>
+            <AlertDialog v-else-if="!hideBook && !header.isBooked && header.canBook && !$slots.stage" v-model:open="booking">
               <AlertDialogTrigger as-child>
                 <Button :variant="header.nextAction || active !== 'overview' ? 'outline' : 'default'" type="button">{{ $t('project.book') }}</Button>
               </AlertDialogTrigger>
@@ -185,6 +206,17 @@ usePageCommands(() => {
               </AlertDialogContent>
             </AlertDialog>
 
+            <form
+              v-if="canPreviewPortal"
+              :action="`/kontakte/${primaryContact!.id}/portal-vorschau`"
+              method="post"
+              target="_blank"
+              class="max-[640px]:hidden"
+            >
+              <input type="hidden" name="_token" :value="csrf">
+              <Button type="submit" variant="secondary">{{ $t('project.portalOpen') }}</Button>
+            </form>
+
             <div v-if="header.canManagePortalVisibility" class="flex items-center gap-2 max-[640px]:hidden">
               <Label for="portal-visible" variant="inline">{{ $t('project.portal') }}</Label>
               <Switch id="portal-visible" :model-value="header.portalVisible" @update:model-value="togglePortal" />
@@ -193,7 +225,7 @@ usePageCommands(() => {
             <DropdownMenu v-if="$slots.menu || header.canGenerateContract || (header.canComplete && !header.isCompleted) || (header.canClose && !header.outcomeLabel) || header.canDelete || header.canManagePortalVisibility || (header.isBooked && header.canManageMessages)">
               <DropdownMenuTrigger as-child>
                 <Button ref="menuButton" variant="secondary" size="icon" type="button" class="max-[640px]:min-h-11 max-[640px]:min-w-11" :aria-label="$t('project.more')">
-                  <Ellipsis class="size-4" />
+                  <Ellipsis class="size-4" aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" class="w-[208px]">
@@ -226,38 +258,20 @@ usePageCommands(() => {
 
         <StageTrack class="mt-4" :steps="header.track" />
 
-        <!-- The track scrolls once the tabs outgrow the column; a local
-             background paints its whole scroll width, not only what shows. -->
+        <div v-if="$slots.banner" class="mt-4">
+          <slot name="banner" />
+        </div>
+
         <div class="mt-4 max-[640px]:sticky max-[640px]:top-0 max-[640px]:z-[5] max-[640px]:-mx-4 max-[640px]:mt-2 max-[640px]:bg-background max-[640px]:px-4 max-[640px]:py-2">
-        <nav ref="tabNav" :style="{ maskImage: tabMask }" class="relative flex max-w-full overflow-x-auto text-small font-semibold border-b border-rule [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[640px]:after:w-6 max-[640px]:after:flex-none max-[640px]:after:content-['']">
-          <SlidingIndicator
-            :rect="tabRect"
-            :animate="tabAnimate"
-            class="[background:linear-gradient(var(--ink),var(--ink))_bottom/100%_2px_no-repeat]"
-          />
-          <Link
-            v-for="tab in header.tabs"
-            :key="tab.key"
-            :href="tab.href"
-            class="relative inline-flex min-h-10 flex-none items-center px-3 whitespace-nowrap no-underline"
-            :class="[
-              tab.key === lit
-                ? ['font-semibold text-foreground', !tabRect && '[background:linear-gradient(var(--ink),var(--ink))_bottom/100%_2px_no-repeat]']
-                : 'text-ink-2 hover:text-foreground',
-            ]"
-            :aria-current="tab.key === lit ? 'page' : undefined"
-          >
-            {{ $t(tab.label) }}<span v-if="tab.count" class="ml-1 text-small">{{ tab.count }}</span>
-          </Link>
-        </nav>
+          <SectionTabs :tabs="sectionTabs" :active="lit" />
         </div>
       </div>
 
       <div
         v-if="header.outcomeLabel"
-        class="mt-2 flex items-center gap-2 rounded-[7px] bg-late-bg py-2 pr-2 pl-3 text-small  font-semibold text-destructive"
+        class="mt-2 flex items-center gap-2 rounded-[var(--r)] bg-late-bg py-2 pr-2 pl-3 text-small font-semibold text-destructive"
       >
-        {{ header.outcomeLabel }} — {{ header.lostReason }}
+        {{ header.outcomeLabel }}, {{ header.lostReason }}
         <Button v-if="header.canClose" class="ml-auto" variant="outline" type="button" @click="reopen">
           {{ $t('lead.reopen') }}
         </Button>
@@ -265,7 +279,7 @@ usePageCommands(() => {
 
       <div
         v-if="header.isCompleted"
-        class="mt-2 flex items-center gap-2 rounded-[7px] bg-sunk-2 py-2 pr-2 pl-3 text-small  font-semibold"
+        class="mt-2 flex items-center gap-2 rounded-[var(--r)] bg-sunk-2 py-2 pr-2 pl-3 text-small font-semibold"
       >
         {{ $t('project.completed') }}
         <Button v-if="header.canComplete" class="ml-auto" variant="outline" type="button" @click="reopenProject">

@@ -12,6 +12,7 @@ use App\Crm\Enums\TaskAudience;
 use App\Crm\Models\ClientCase;
 use App\Crm\Models\Task;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureApiTokenScope;
 use App\Integration\Data\TaskReadData;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -50,8 +51,11 @@ class TaskController extends Controller
             'contact' => ['sometimes', 'string', Rule::exists('contacts', 'public_id')],
         ]);
 
+        $user = EnsureApiTokenScope::userOf($request->user('api'));
+
         $tasks = Task::query()
             ->whereNull('case_id')
+            ->when($user !== null, fn ($query) => $query->visibleTo($user))
             ->with(['case:id,public_id', 'contact', 'shoot', 'dependsOn', 'assignee'])
             ->when($request->has('done'), fn ($query) => $request->boolean('done')
                 ? $query->whereNotNull('completed_at')

@@ -67,6 +67,7 @@ function removeStage(index: number) {
           type="number"
           min="0"
           max="100"
+          :aria-label="$t('quotes.stageShare')"
           :model-value="stage.percent"
           @update:model-value="(value) => (stage.percent = Number(value) || 0)"
           @blur="emit('change')"
@@ -81,7 +82,7 @@ function removeStage(index: number) {
       <template v-if="!stage.fixed">
         <span class="text-small text-ink-2">{{ $t('quotes.stageAtLeast') }}</span>
         <InputGroup class="w-28">
-          <InputGroupInput v-model="stage.minimum" class="text-right tabular-nums" type="text" inputmode="decimal" :aria-invalid="!!minimumError(index, stage) || undefined" @blur="emit('change')" />
+          <InputGroupInput v-model="stage.minimum" class="text-right tabular-nums" type="text" inputmode="decimal" :aria-label="$t('quotes.stageMinimum')" :aria-invalid="!!minimumError(index, stage) || undefined" @blur="emit('change')" />
           <InputGroupAddon align="inline-end">€</InputGroupAddon>
         </InputGroup>
       </template>

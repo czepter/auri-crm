@@ -79,6 +79,7 @@ Route::middleware('portal.maintenance')->group(function () {
         ->name('portal.quotes.share.image');
     Route::get('/angebot/{quote:share_token}/teilen/schaufenster/{index}', [QuoteShareController::class, 'showcase'])
         ->whereNumber('index')->name('portal.quotes.share.showcase');
+    Route::get('/angebot/{quote:share_token}/teilen/berechnen', [QuoteShareController::class, 'calculate'])->middleware('throttle:120,1')->name('portal.quote.share.calculate');
     Route::post('/angebot/{quote:share_token}/teilen/annehmen', [QuoteShareController::class, 'accept'])
         ->name('portal.quotes.share.accept');
     Route::post('/angebot/{quote:share_token}/teilen/gesehen', [QuoteShareController::class, 'viewed'])
@@ -158,6 +159,7 @@ Route::middleware('portal.maintenance')->group(function () {
             ->name('portal.linked.quote.image');
         Route::get('/link/{link}/angebot/schaufenster/{index}', [QuoteController::class, 'showcaseLinked'])
             ->whereNumber('index')->name('portal.linked.quote.showcase');
+        Route::get('/link/{link}/angebot/berechnen', [QuoteController::class, 'calculateLinked'])->middleware('throttle:120,1')->name('portal.link.quote.calculate');
         Route::post('/link/{link}/angebot/annehmen', [QuoteController::class, 'acceptLinked'])
             ->middleware('portal.capability:accept_quotes')
             ->name('portal.linked.quote.accept');
@@ -171,6 +173,14 @@ Route::middleware('portal.maintenance')->group(function () {
             ->name('portal.linked.questionnaire.file.download');
         Route::delete('/link/{link}/fragebogen/datei/{file}', [QuestionnaireController::class, 'destroyLinkedFile'])
             ->name('portal.linked.questionnaire.file.destroy');
+
+        // The invoice behind a mail link, whatever the project and payment_status switches say. No checkout here.
+        Route::get('/link/{link}/rechnung', [PaymentController::class, 'showLinked'])
+            ->name('portal.linked.invoice.show');
+        Route::get('/link/{link}/rechnung/pdf', [PaymentController::class, 'invoiceLinked'])
+            ->name('portal.linked.invoice.pdf');
+        Route::get('/link/{link}/rechnung/gutschrift/{creditNote}', [PaymentController::class, 'creditNoteLinked'])
+            ->name('portal.linked.invoice.credit-note');
 
         // Mockup 07. Reads only the artifact M-01's queued job already
         // stored — see App\Portal\Http\Controllers\ContractController.
@@ -206,6 +216,7 @@ Route::middleware('portal.maintenance')->group(function () {
         // (default off), same 404 rule as the signing route above — Q-07
         // being fully functional is not itself the studio's consent to
         // offer it in the portal.
+        Route::get('/projekte/{case}/angebot/berechnen', [QuoteController::class, 'calculate'])->middleware('throttle:120,1')->name('portal.quote.calculate');
         Route::post('/projekte/{case}/angebot/annehmen', [QuoteController::class, 'accept'])
             ->middleware('portal.capability:accept_quotes')
             ->name('portal.quotes.accept');
@@ -370,11 +381,15 @@ Route::prefix('galerien/{gallery}')->group(function () {
         Route::get('/beteiligung', [GalleryEngagementController::class, 'index'])
             ->name('gallery.engagement.index');
         Route::post('/favorit', [GalleryEngagementController::class, 'toggleFavorite'])
-            ->middleware('gallery.feature:lists')
+            ->middleware(['gallery.feature:lists', 'throttle:gallery-favorite'])
             ->name('gallery.favorite.toggle');
         Route::post('/kommentar', [GalleryEngagementController::class, 'storeComment'])
-            ->middleware('gallery.feature:comments')
+            ->middleware(['gallery.feature:comments', 'throttle:gallery-comment'])
             ->name('gallery.comment.store');
+        Route::post('/gast/email', [GalleryEngagementController::class, 'requestEmail'])
+            ->name('gallery.guest.email.request');
+        Route::get('/gast/email/{token}', [GalleryEngagementController::class, 'verifyEmail'])
+            ->name('gallery.guest.email.verify');
         Route::post('/ausblenden', [AssetHideController::class, 'toggle'])
             ->middleware('gallery.feature:hide')
             ->name('gallery.hide.toggle');

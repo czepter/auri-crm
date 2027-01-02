@@ -12,7 +12,7 @@ import { Input } from '@/ui/input'
 import { Field } from '@/ui/field'
 import { Label } from '@/ui/label'
 
-defineProps<{ catalogItems: App.Catalog.Data.CatalogItemData[] }>()
+const props = defineProps<{ catalogItems: App.Catalog.Data.CatalogItemData[]; pricesIncludeVat?: boolean }>()
 const { t } = useI18n()
 
 const form = useForm({
@@ -38,7 +38,7 @@ function submit() {
       description: item.description || null,
       quantity: item.quantity,
       unit_price: unitPrice,
-      vat_rate: item.vatRate,
+      tax_category: item.taxCategory,
       selectable: item.selectable,
       selected: item.selected,
     }
@@ -48,6 +48,7 @@ function submit() {
 
   form
     .transform((data) => ({
+      prices_include_vat: props.pricesIncludeVat,
       ...data,
       items,
     }))
@@ -60,7 +61,7 @@ function submit() {
     <FormShell
       :title="$t('packages.createTitle')" wide
     >
-      <form class="flex items-start gap-8" @submit.prevent="submit">
+      <form class="flex items-start gap-8 max-[900px]:flex-col max-[900px]:items-stretch" @submit.prevent="submit">
         <div class="max-w-[640px] min-w-0 flex-1">
           <Field id="name" class="mb-6" :label="$t('packages.name')" :error="form.errors.name">
             <Input id="name" v-model="form.name" type="text" required />
@@ -71,7 +72,7 @@ function submit() {
 
           <div class="mt-8 first-of-type:mt-6">
             <div class="mb-2 text-small  font-semibold text-faint">{{ $t('packages.items') }}</div>
-            <PackageItemsEditor v-model="form.items" :catalog-items="catalogItems" :errors="form.errors" />
+            <PackageItemsEditor v-model="form.items" :prices-include-vat="pricesIncludeVat" :catalog-items="catalogItems" :errors="form.errors" />
           </div>
 
           <div class="mt-6 flex items-center gap-4">
@@ -80,7 +81,7 @@ function submit() {
           </div>
         </div>
 
-        <div class="sticky top-7 w-[380px] flex-none">
+        <div class="sticky top-7 w-[380px] flex-none max-[900px]:static max-[900px]:w-auto">
           <PackagePriceSummary :items="form.items" />
         </div>
       </form>

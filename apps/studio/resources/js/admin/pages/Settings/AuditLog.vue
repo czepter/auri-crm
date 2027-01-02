@@ -108,7 +108,7 @@ function at(iso: string) {
         <div
           v-for="entry in rows"
           :key="entry.id"
-          class="flex items-start gap-4 py-2 border-b border-rule"
+          class="flex items-start gap-4 py-2 border-b border-rule max-[640px]:flex-col max-[640px]:gap-1"
         >
           <span class="w-36 flex-none text-small tabular-nums text-ink-2">{{ at(entry.at) }}</span>
           <span class="w-36 flex-none truncate text-small">{{ entry.actor ?? '—' }}</span>

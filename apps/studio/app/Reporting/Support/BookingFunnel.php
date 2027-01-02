@@ -87,35 +87,56 @@ class BookingFunnel
      */
     public static function bySource(CarbonInterface $from, CarbonInterface $to, ?ProjectType $type = null): array
     {
+        $wonKey = self::wonKey();
+
         $query = Lead::query()
-            ->selectRaw('leads.source')
-            ->selectRaw('leads.source_other')
-            ->selectRaw('count(*) as captured')
-            ->selectRaw('count(*) filter (where leads.stage = ?) as booked', [self::wonKey()])
-            ->selectRaw('coalesce(sum(payment_plans.total), 0) as revenue')
+            ->select(['leads.case_id', 'leads.source', 'leads.source_other', 'leads.stage'])
+            ->selectRaw('coalesce(payment_plans.total, 0) as plan_total')
             ->leftJoin('payment_plans', 'payment_plans.case_id', '=', 'leads.case_id')
-            ->whereBetween('leads.captured_at', [$from, $to])
-            ->groupBy('leads.source', 'leads.source_other')
-            ->orderByDesc('captured');
+            ->whereBetween('leads.captured_at', [$from, $to]);
 
         ProjectFilter::apply($query, $type, 'leads.case_id');
 
-        return $query->get()
-            // `source` arrives as a LeadSource, not a string: Lead casts the
-            // column, and a raw select does not opt out of that.
-            ->map(fn ($row) => [
-                // The detail rides in the key too: "Sonstige" split three ways
-                // is three rows, and a row needs a key of its own.
-                'source' => ($row->source?->value ?? 'unknown').($row->source_other === null ? '' : ':'.$row->source_other),
-                'label' => match (true) {
-                    $row->source === null => 'Unbekannt',
-                    $row->source_other === null => $row->source->label(),
-                    default => $row->source->label().' — '.$row->source_other,
-                },
-                'captured' => (int) $row->captured,
-                'booked' => (int) $row->booked,
-                'revenue' => (int) $row->revenue,
-            ])
+        $leads = $query->get();
+        $caseIds = $leads->pluck('case_id')->filter()->map(fn ($id) => (int) $id)->unique()->values()->all();
+        $adjustments = RevenueReport::netAdjustmentsByCase($caseIds);
+
+        return $leads
+            ->groupBy(fn (Lead $lead) => ($lead->source?->value ?? 'unknown').($lead->source_other === null ? '' : ':'.$lead->source_other))
+            ->map(function ($group, string $key) use ($wonKey, $adjustments): array {
+                /** @var Lead $first */
+                $first = $group->first();
+                $seenCases = [];
+                $revenue = 0;
+
+                foreach ($group as $lead) {
+                    $caseId = $lead->case_id === null ? null : (int) $lead->case_id;
+
+                    if ($caseId !== null && isset($seenCases[$caseId])) {
+                        continue;
+                    }
+
+                    if ($caseId !== null) {
+                        $seenCases[$caseId] = true;
+                    }
+
+                    $revenue += (int) $lead->plan_total + ($caseId !== null ? ($adjustments[$caseId] ?? 0) : 0);
+                }
+
+                return [
+                    'source' => $key,
+                    'label' => match (true) {
+                        $first->source === null => 'Unbekannt',
+                        $first->source_other === null => $first->source->label(),
+                        default => $first->source->label().' — '.$first->source_other,
+                    },
+                    'captured' => $group->count(),
+                    'booked' => $wonKey === null ? 0 : $group->where('stage', $wonKey)->count(),
+                    'revenue' => $revenue,
+                ];
+            })
+            ->sortByDesc('captured')
+            ->values()
             ->all();
     }
 

@@ -13,6 +13,10 @@ describe('summaryRows', () => {
     vatAmount: 32300,
     vatLines: [{ rate: 1900, net: 170000, vat: 32300 }],
     ...overrides,
+    figures: {
+      subtotal: (overrides.net ?? 170000) + (overrides.discountAmount ?? 0),
+      gross: (overrides.net ?? 170000) + (overrides.vatAmount ?? 32300),
+    },
   }) as App.Quotes.Data.QuoteData
   const values = (overrides: Partial<App.Quotes.Data.QuoteData>) =>
     summaryRows(quote(overrides)).map((row) => [row.label, row.value])

@@ -17,7 +17,6 @@ use App\Quotes\Models\QuoteItem;
 use App\Quotes\Notifications\QuoteAcceptanceConfirmation;
 use App\Quotes\Notifications\Studio\QuoteAccepted;
 use App\Quotes\Support\QuoteRange;
-use App\Quotes\Support\VatLines;
 use App\Support\AuditLogger;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +46,7 @@ use Illuminate\Validation\ValidationException;
 class AcceptQuote
 {
     /** The columns a configurable quote's acceptance may overwrite. */
-    public const CONFIGURED = ['hours', 'total', 'discount_amount', 'net', 'vat_amount'];
+    public const CONFIGURED = ['hours', 'total', 'discount_amount', 'net', 'vat_amount', 'tax_lines'];
 
     public function __construct(
         private readonly NotifyStudio $notifyStudio,
@@ -222,22 +221,28 @@ class AcceptQuote
         $total = QuoteRange::subtotalFor($quote, $hours ?? 0, $chosen->pluck('id'));
         $net = QuoteRange::totalFor($quote, $hours ?? 0, $chosen->pluck('id'));
 
-        // VatLines weighs only charged lines, so it has to see the client's choice, not the preselection.
+        // rateLines() weighs only charged lines, so it has to see the client's choice, not the preselection.
         // A block, not an arrow function: each() stops at the first callback that returns false.
         $selectable->each(function (QuoteItem $item) use ($chosen): void {
             $item->selected = $chosen->contains('id', $item->id);
         });
 
+        $included = (bool) $quote->prices_include_vat;
+        $price = $net;
+        $lines = Quote::taxLinesFor((string) $quote->vat_mode, (int) $quote->vat_rate, $price, $quote->items, $quote->vatTime($hours), $included);
+        if ($included && $quote->vat_mode === 'standard') {
+            $net = $price - array_sum(array_column($lines, 'vat'));
+        }
+
         return [
             'quote' => [
                 'hours' => $hours,
                 'total' => $total,
-                'discount_amount' => $total - $net,
+                'discount_amount' => $total - $price,
                 'net' => $net,
                 // At the rate frozen at send, never today's setting.
-                'vat_amount' => $quote->vat_mode === 'small_business'
-                    ? 0
-                    : collect(VatLines::fromItems($quote->items, (int) $quote->vat_rate, $net, $quote->vatTime($hours)))->sum('vat'),
+                'vat_amount' => array_sum(array_column($lines, 'vat')),
+                'tax_lines' => $lines,
             ],
             'selected' => $selectable
                 ->mapWithKeys(fn (QuoteItem $item) => [$item->id => $item->selected])

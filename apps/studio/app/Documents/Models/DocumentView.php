@@ -4,6 +4,8 @@ namespace App\Documents\Models;
 
 use App\Concerns\BelongsToTenant;
 use App\Concerns\HasPublicId;
+use App\Contracts\Models\Contract;
+use App\Crm\Models\FormInstance;
 use App\Payments\Models\Invoice;
 use App\Quotes\Models\Quote;
 use Illuminate\Database\Eloquent\Model;
@@ -16,7 +18,7 @@ class DocumentView extends Model
 
     public $timestamps = false;
 
-    protected $fillable = ['quote_id', 'invoice_id', 'via', 'ip_hash', 'user_agent', 'counts', 'viewed_at'];
+    protected $fillable = ['quote_id', 'invoice_id', 'contract_id', 'form_instance_id', 'via', 'ip_hash', 'user_agent', 'counts', 'viewed_at'];
 
     protected function casts(): array
     {
@@ -31,5 +33,15 @@ class DocumentView extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(Invoice::class);
+    }
+
+    public function contract(): BelongsTo
+    {
+        return $this->belongsTo(Contract::class);
+    }
+
+    public function formInstance(): BelongsTo
+    {
+        return $this->belongsTo(FormInstance::class);
     }
 }

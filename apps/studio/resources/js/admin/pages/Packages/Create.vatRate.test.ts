@@ -18,9 +18,9 @@ vi.mock('@/admin/components/quote/PackageItemsEditor.vue', () => ({
     setup(_props, { emit }) {
       const seed = () =>
         emit('update:modelValue', [
-          { title: 'Album', description: '', quantity: 1, unitPrice: '400,00', vatRate: 700, selectable: false, selected: false, hasImage: false },
-          { title: 'Reportage', description: '', quantity: 1, unitPrice: '1000,00', vatRate: 1900, selectable: false, selected: false, hasImage: false },
-          { title: 'Standard', description: '', quantity: 1, unitPrice: '200,00', vatRate: null, selectable: false, selected: false, hasImage: false },
+          { title: 'Album', description: '', quantity: 1, unitPrice: '400,00', taxCategory: 'reduced', selectable: false, selected: false, hasImage: false },
+          { title: 'Reportage', description: '', quantity: 1, unitPrice: '1000,00', taxCategory: 'standard', selectable: false, selected: false, hasImage: false },
+          { title: 'Standard', description: '', quantity: 1, unitPrice: '200,00', taxCategory: 'standard', selectable: false, selected: false, hasImage: false },
         ] satisfies PackageItemRow[])
 
       return () => h('button', { type: 'button', 'data-seed': '', onClick: seed }, 'seed')
@@ -40,7 +40,7 @@ afterEach(() => {
 })
 
 describe('Packages/Create.vue', () => {
-  it('sends item vat_rate values when creating a package', async () => {
+  it('sends item tax categories when creating a package', async () => {
     const sent: Record<string, unknown>[] = []
 
     vi.spyOn(router, 'visit').mockImplementation(((_url: string, options: any) => {
@@ -64,6 +64,6 @@ describe('Packages/Create.vue', () => {
     await flush()
 
     expect(sent).toHaveLength(1)
-    expect((sent[0].items as Array<{ vat_rate?: number | null }>).map((item) => item.vat_rate)).toEqual([700, 1900, null])
+    expect((sent[0].items as Array<{ tax_category?: string }>).map((item) => item.tax_category)).toEqual(['reduced', 'standard', 'standard'])
   })
 })
