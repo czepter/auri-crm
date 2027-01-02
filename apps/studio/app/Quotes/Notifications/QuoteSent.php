@@ -11,6 +11,7 @@ use App\Documents\Support\DocumentMergeData;
 use App\Documents\Support\MailDefaults;
 use App\Models\StudioSettings;
 use App\Notifications\Contracts\Transactional;
+use App\Notifications\Support\ComposedParagraph;
 use App\Portal\Support\LegalTexts;
 use App\Portal\Support\PortalSettings;
 use App\Quotes\Models\Quote;
@@ -132,7 +133,7 @@ class QuoteSent extends Notification implements Transactional
         // Blank-line separated paragraphs that carry their own greeting, so
         // MailMessage's ->greeting() would double it.
         foreach (preg_split('/\n{2,}/', $custom !== '' ? $custom : trim($defaults['message'])) as $paragraph) {
-            $message->line($paragraph);
+            $message->line(ComposedParagraph::line($paragraph));
         }
 
         // The same figure QuoteWorkspace's own summaryRows shows: Rabatt only

@@ -36,7 +36,10 @@ async function sentMessage(page: Page, addition: string, { resend = false } = {}
 
   await page.locator('.codex-editor [contenteditable="true"]').last().click()
   await page.keyboard.press('Control+End')
-  await page.keyboard.type(addition)
+  for (const [index, line] of addition.split('\n').entries()) {
+    if (index) await page.keyboard.press('Shift+Enter')
+    await page.keyboard.type(line)
+  }
   await page.getByRole('button', { name: 'Senden', exact: true }).click()
   if (resend) await page.getByRole('button', { name: 'Erneut senden' }).click()
   await expect.poll(() => body).not.toBe('')
@@ -53,7 +56,7 @@ test('sends what was typed last with a quote', async ({ page }) => {
   await page.getByRole('button', { name: 'Per E-Mail senden' }).click()
   await expect(page).toHaveURL(/\/angebote\/[^/]+\/senden/)
 
-  expect(await sentMessage(page, ' Zusatz zum Angebot')).toContain('Zusatz zum Angebot')
+  expect(await sentMessage(page, ' Zusatz zum Angebot\nHallo\nWelt')).toContain('Zusatz zum Angebot\nHallo\nWelt')
 })
 
 test('sends what was typed last with an invoice', async ({ page }) => {

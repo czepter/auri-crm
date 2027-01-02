@@ -90,7 +90,7 @@ const previewHtml = computed(() =>
   props.mailHtml.replace(new RegExp(`(<p[^>]*>)${MESSAGE}</p>`), (_, open: string) =>
     toPlainText(message.value)
       .split('\n\n')
-      .map((paragraph) => `${open}${escapeHtml(paragraph)}</p>`)
+      .map((paragraph) => `${open}${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`)
       .join(''),
   ),
 )

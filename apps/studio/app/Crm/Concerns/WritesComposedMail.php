@@ -3,6 +3,7 @@
 namespace App\Crm\Concerns;
 
 use App\Crm\Models\Contact;
+use App\Notifications\Support\ComposedParagraph;
 use Illuminate\Notifications\Messages\MailMessage;
 
 /**
@@ -19,7 +20,7 @@ trait WritesComposedMail
 
         foreach (preg_split('/\n{2,}/', trim((string) $body)) as $paragraph) {
             if ($paragraph !== '') {
-                $message->line($paragraph);
+                $message->line(ComposedParagraph::line($paragraph));
             }
         }
 

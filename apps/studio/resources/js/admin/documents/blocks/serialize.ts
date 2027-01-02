@@ -270,7 +270,7 @@ const ENTITIES: Record<string, string> = {
 
 export function fromPlainText(text: string): EditorDocument {
   return {
-    blocks: text.split('\n\n').map((paragraph) => ({ type: 'paragraph', data: { text: escapeText(paragraph) } })),
+    blocks: text.split(/\n{2,}/).map((paragraph) => ({ type: 'paragraph', data: { text: escapeText(paragraph).replace(/\n/g, '<br>') } })),
   }
 }
 
@@ -280,8 +280,11 @@ export function toPlainText(doc: EditorDocument): string {
   return doc.blocks
     .map((block) =>
       String(block.data.text ?? '')
+        .replace(/<br\s*\/?>/gi, '\n')
         .replace(/<[^>]+>/g, '')
-        .replace(/&(?:amp|lt|gt|quot|#0?39|apos|nbsp);/g, (entity) => ENTITIES[entity] ?? entity),
+        .replace(/&(?:amp|lt|gt|quot|#0?39|apos|nbsp);/g, (entity) => ENTITIES[entity] ?? entity)
+        // The editor keeps a filler break at the end of a line.
+        .replace(/\n+$/, ''),
     )
     .filter((line) => line !== '')
     .join('\n\n')

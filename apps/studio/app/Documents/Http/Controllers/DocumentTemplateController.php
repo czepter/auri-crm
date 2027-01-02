@@ -134,8 +134,8 @@ class DocumentTemplateController extends Controller
             'name' => $validated['name'],
             'subject' => isset($validated['subject']) ? MergeFieldResolver::unresolve($validated['subject'], $data) : null,
             'shoot_kind' => $validated['shoot_kind'] ?? null,
-            'body' => collect($paragraphs)->map(fn (string $text) => '<p>'.e($text).'</p>')->implode(''),
-            'blocks' => ['blocks' => collect($paragraphs)->map(fn (string $text) => ['type' => 'paragraph', 'data' => ['text' => e($text)]])->all()],
+            'body' => collect($paragraphs)->map(fn (string $text) => '<p>'.str_replace("\n", '<br>', e($text)).'</p>')->implode(''),
+            'blocks' => ['blocks' => collect($paragraphs)->map(fn (string $text) => ['type' => 'paragraph', 'data' => ['text' => str_replace("\n", '<br>', e($text))]])->all()],
         ]);
 
         if (filled($validated['occasion'] ?? null)) {
