@@ -46,6 +46,10 @@ class MarkQuoteSent
             throw ValidationException::withMessages(['quote' => __('quotes.widerrufMissing')]);
         }
 
+        if (($sum = $quote->wrongStageSum()) !== null) {
+            throw ValidationException::withMessages(['quote' => __('quotes.stagePercentSum', ['percent' => $sum])]);
+        }
+
         DB::transaction(function () use ($quote, $channel, $actor, $at) {
             // snapshotVat() first, while the row still reads draft in the
             // database: Quote::booted()'s guard only starts refusing writes

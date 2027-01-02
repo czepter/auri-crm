@@ -20,6 +20,7 @@ return [
     'negativeNet' => 'Gesamtbetrag unter 0 €',
     'sentVia' => ['mail' => 'per E-Mail', 'self' => 'selbst geschickt'],
     // Zeigt auf den Abschnitt, in dem die Quelle hinterlegt wird.
+    'stagePercentSum' => 'Die Zahlungsstufen ergeben :percent %, nicht 100 %.',
     'widerrufMissing' => 'Widerrufsbelehrung fehlt — unter Einstellungen · Impressum & AGB hinterlegen',
 
     'clientMailOff' => 'E-Mails an Kunden sind ausgeschaltet.',

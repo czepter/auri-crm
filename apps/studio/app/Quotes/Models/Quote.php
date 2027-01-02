@@ -214,6 +214,20 @@ class Quote extends Model
     }
 
     /** Q-11: the shares a plan is materialised from at booking. Empty on a classic quote. */
+    /**
+     * The percent the stages add up to where that has to be 100: not without
+     * stages, and not beside a fixed amount, whose rest the last stage takes.
+     */
+    public function wrongStageSum(): ?int
+    {
+        $stages = $this->paymentStages()->get();
+        $sum = (int) $stages->sum('percent');
+
+        return $stages->isEmpty() || $sum === 100 || $stages->contains(fn ($stage) => $stage->percent === 0 && $stage->minimum > 0)
+            ? null
+            : $sum;
+    }
+
     public function paymentStages(): HasMany
     {
         return $this->hasMany(QuotePaymentStage::class)->orderBy('sort_order');
