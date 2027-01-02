@@ -351,8 +351,8 @@ function saveDraft() {
           </p>
           <p v-if="stripeRefundAmount !== null" class="m-0 text-right text-small text-ink-2 tabular-nums">{{ $t('creditNoteBuilder.stripeRefundCap', { amount: formatEuros(stripeRefundAmount) }) }}</p>
 
-          <Field :label="$t('creditNoteBuilder.reason')" :error="errors.reason ?? errors.positions ?? errors.amount ?? errors.refund_amount">
-            <Textarea v-model="form.reason" rows="3" maxlength="1000" required />
+          <Field v-slot="{ id }" :label="$t('creditNoteBuilder.reason')" :error="errors.reason ?? errors.positions ?? errors.amount ?? errors.refund_amount">
+            <Textarea :id="id" v-model="form.reason" rows="3" maxlength="1000" required />
           </Field>
 
           <label class="flex items-center gap-2">

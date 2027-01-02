@@ -211,7 +211,7 @@ function noteClass(row: GalleryListRow): string {
                   :key="row.id"
                   class="grid grid-cols-[96px_minmax(0,320px)_minmax(0,1fr)_176px] items-center gap-4 border-b border-border py-3 max-[900px]:grid-cols-[80px_minmax(0,1fr)_auto] max-[640px]:grid-cols-[72px_minmax(0,1fr)]"
                 >
-                  <Link :href="`/galerien/${row.id}`" class="block aspect-3/2 w-full overflow-hidden rounded-lg bg-sunk">
+                  <Link :href="`/galerien/${row.id}`" :aria-label="row.title ?? $t('galleries.title')" class="block aspect-3/2 w-full overflow-hidden rounded-lg bg-sunk">
                     <img
                       v-if="row.cover"
                       :src="row.cover"

@@ -75,41 +75,41 @@ const imagesPerHourInvalid = computed(() => slider.value.imagesPerHour !== null 
 
     <div class="grid grid-cols-5 gap-4">
       <div class="flex min-w-0 flex-col gap-2">
-        <Label>{{ $t('quotes.hourlyRate') }}</Label>
+        <Label :for="`time-rate-${uid}`">{{ $t('quotes.hourlyRate') }}</Label>
         <InputGroup>
-          <InputGroupInput v-model="slider.hourlyRate" class="tabular-nums" type="text" inputmode="decimal" :aria-invalid="!!rateError || undefined" @blur="emit('change')" />
+          <InputGroupInput :id="`time-rate-${uid}`" v-model="slider.hourlyRate" class="tabular-nums" type="text" inputmode="decimal" :aria-invalid="!!rateError || undefined" @blur="emit('change')" />
           <InputGroupAddon align="inline-end">€</InputGroupAddon>
         </InputGroup>
         <p v-if="rateError" role="alert" class="text-small text-destructive">{{ rateError }}</p>
       </div>
       <div class="flex min-w-0 flex-col gap-2">
-        <Label>{{ $t('quotes.minHours') }}</Label>
+        <Label :for="`time-min-${uid}`">{{ $t('quotes.minHours') }}</Label>
         <InputGroup>
-          <InputGroupInput v-model="minHours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
+          <InputGroupInput :id="`time-min-${uid}`" v-model="minHours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
           <InputGroupAddon align="inline-end">{{ $t('quotes.hours') }}</InputGroupAddon>
         </InputGroup>
         <p v-if="minHoursInvalid" class="text-small text-destructive">{{ $t('quotes.minHoursInvalid') }}</p>
       </div>
       <div class="flex min-w-0 flex-col gap-2">
-        <Label>{{ $t('quotes.maxHours') }}</Label>
+        <Label :for="`time-max-${uid}`">{{ $t('quotes.maxHours') }}</Label>
         <InputGroup>
-          <InputGroupInput v-model="maxHours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
+          <InputGroupInput :id="`time-max-${uid}`" v-model="maxHours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
           <InputGroupAddon align="inline-end">{{ $t('quotes.hours') }}</InputGroupAddon>
         </InputGroup>
         <p v-if="maxBelowMin" class="text-small text-destructive">{{ $t('quotes.maxBelowMin') }}</p>
       </div>
       <div class="flex min-w-0 flex-col gap-2">
-        <Label>{{ $t('quotes.spanPreselected') }}</Label>
+        <Label :for="`time-hours-${uid}`">{{ $t('quotes.spanPreselected') }}</Label>
         <InputGroup>
-          <InputGroupInput v-model="hours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
+          <InputGroupInput :id="`time-hours-${uid}`" v-model="hours" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
           <InputGroupAddon align="inline-end">{{ $t('quotes.hours') }}</InputGroupAddon>
         </InputGroup>
         <p v-if="hoursOutOfRange" class="text-small text-destructive">{{ $t('quotes.hoursOutOfRange') }}</p>
       </div>
       <div class="flex min-w-0 flex-col gap-2">
-        <Label>{{ $t('quotes.imagesPerHour') }}</Label>
+        <Label :for="`time-images-${uid}`">{{ $t('quotes.imagesPerHour') }}</Label>
         <InputGroup>
-          <InputGroupInput v-model="imagesPerHour" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
+          <InputGroupInput :id="`time-images-${uid}`" v-model="imagesPerHour" class="tabular-nums" type="number" min="0" @blur="emit('change')" />
           <InputGroupAddon align="inline-end">{{ $t('quotes.imagesUnit') }}</InputGroupAddon>
         </InputGroup>
         <p v-if="imagesPerHourInvalid" class="text-small text-destructive">{{ $t('quotes.imagesPerHourInvalid') }}</p>

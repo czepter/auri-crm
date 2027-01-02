@@ -132,7 +132,7 @@ function assign(task: App.Crm.Data.TaskRowData, value: string) {
             >
               <Checkbox
                 :model-value="task.isDone"
-                :aria-label="$t('project.taskComplete')"
+                :aria-label="$t('dashboard.markTaskDone', { title: task.title })"
                 @update:model-value="complete(task)"
               />
 

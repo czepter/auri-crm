@@ -46,6 +46,7 @@ function setUnit(value: unknown) {
     <InputGroup>
       <InputGroupInput
         v-model="amount"
+        :aria-label="$t('quotes.discount')"
         class="text-right tabular-nums"
         type="text"
         inputmode="decimal"
@@ -55,7 +56,7 @@ function setUnit(value: unknown) {
         @blur="emit('change')"
       />
       <Select :model-value="unit" :disabled="disabled" @update:model-value="setUnit">
-        <SelectTrigger size="sm" class="w-auto gap-1 border-0 bg-transparent pr-3">
+        <SelectTrigger size="sm" :aria-label="$t('quotes.discountUnit')" class="w-auto gap-1 border-0 bg-transparent pr-3">
           <SelectValue />
         </SelectTrigger>
         <SelectContent align="end" class="w-auto min-w-16">

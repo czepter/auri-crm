@@ -764,7 +764,7 @@ const weekHint = (shoot: App.Crm.Data.ShootData) => {
                                         v-else
                                         class="-mx-2 grid size-10 flex-none cursor-pointer place-items-center"
                                         type="button"
-                                        :aria-label="$t('project.taskComplete')"
+                                        :aria-label="$t('dashboard.markTaskDone', { title: row.title })"
                                         @click="complete(row)"
                                     >
                                         <span class="size-6 rounded-full border-[1.5px] border-line-hover hover:border-ring hover:bg-[var(--accent-bg)]" />

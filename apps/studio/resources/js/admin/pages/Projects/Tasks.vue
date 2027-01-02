@@ -177,7 +177,7 @@ function reopen(row: App.Crm.Data.TaskRowData) {
             <div v-for="row in group.rows" :key="row.id" class="flex items-center gap-4 py-2 max-[640px]:flex-wrap max-[640px]:gap-x-2 max-[640px]:gap-y-1">
               <Checkbox
                 :model-value="false"
-                :aria-label="$t('project.taskComplete')"
+                :aria-label="$t('dashboard.markTaskDone', { title: row.title })"
                 @update:model-value="complete(row)"
               />
               <span class="min-w-0">
