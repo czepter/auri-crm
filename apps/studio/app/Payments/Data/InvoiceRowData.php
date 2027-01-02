@@ -73,7 +73,23 @@ class InvoiceRowData extends Data
         public int $refundable = 0,
         #[Optional]
         public bool $canIssueCreditNote = false,
+        public ?string $finalInvoiceNumber = null,
     ) {}
+
+    /** The standing Schlussrechnung that counts on this invoice; the storno asks first. */
+    private static function finalInvoiceNumber(Invoice $invoice): ?string
+    {
+        if ($invoice->isCancelled() || $invoice->paidAmount() > 0) {
+            return null;
+        }
+
+        return $invoice->installments
+            ->whereNotNull('payment_plan_id')
+            ->flatMap(fn (PaymentInstallment $row) => $row->groupRows())
+            ->first(fn (PaymentInstallment $row) => $row->isInvoiced() && $row->invoice_id !== $invoice->id
+                && $row->isFinal() && ! $row->invoice->isCancelled())
+            ?->invoice->number;
+    }
 
     /** Days since the earliest rate that is late; null while nothing is. */
     private static function overdueDays(Invoice $invoice): ?int
@@ -184,6 +200,7 @@ class InvoiceRowData extends Data
             refunded: $invoice->refundedAmount(),
             refundable: $invoice->refundableAmount(),
             canIssueCreditNote: $invoice->canIssueCreditNote(),
+            finalInvoiceNumber: self::finalInvoiceNumber($invoice),
         );
     }
 }

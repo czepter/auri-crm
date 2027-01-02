@@ -6,6 +6,7 @@
  */
 import { watch } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { Alert, AlertDescription } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { formatEuros } from '@/lib/money'
 import {
@@ -23,7 +24,7 @@ import { Field } from '@/ui/field'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/ui/select'
 import { Textarea } from '@/ui/textarea'
 
-const props = defineProps<{ invoiceId: string; number: string; recipient?: string | null; amount: number; bare?: boolean }>()
+const props = defineProps<{ invoiceId: string; number: string; recipient?: string | null; amount: number; finalNumber?: string | null; bare?: boolean }>()
 
 const open = defineModel<boolean>('open', { default: false })
 const form = useForm({ kind: '', reason: '' })
@@ -58,6 +59,10 @@ function submit() {
       </DialogHeader>
 
       <DialogBody>
+        <Alert v-if="finalNumber" variant="destructive" class="mb-4">
+          <AlertDescription>{{ $t('payments.stornoFinalWarning', { number: finalNumber }) }}</AlertDescription>
+        </Alert>
+
         <form id="installment-storno-form" class="grid gap-4" @submit.prevent="submit">
           <Field v-slot="{ id }" :label="$t('payments.stornoKind')" :error="form.errors.kind">
             <Select v-model="form.kind">

@@ -1930,6 +1930,7 @@
     "storno": "Storno",
     "stornoAction": "Rechnung stornieren",
     "stornoConsequence": "Die Rechnung wird ungültig und lässt sich nicht wiederherstellen.",
+    "stornoFinalWarning": "Die Schlussrechnung {number} rechnet diese Anzahlung an und stimmt nach dem Storno nicht mehr.",
     "stornoTitle": "{number} stornieren?",
     "stornoKind": "Art",
     "stornoKindCorrection": "Neu berechnen",

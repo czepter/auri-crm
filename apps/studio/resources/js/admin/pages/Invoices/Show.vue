@@ -292,7 +292,7 @@ const remindable = computed(() => live.value && unpaid.value && !row.value.impor
             </template>
 
             <template v-if="live && row.status !== 'paid' && row.paidAmount === 0 && !invoice.undatedTickId && !row.hasPaidInstallment" #danger>
-              <InstallmentStornoDialog :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" />
+              <InstallmentStornoDialog :invoice-id="row.id" :number="row.number" :recipient="invoice.recipient" :amount="row.amount" :final-number="row.finalInvoiceNumber" />
             </template>
           </DocumentLayout>
         </div>

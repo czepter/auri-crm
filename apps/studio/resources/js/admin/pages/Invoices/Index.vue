@@ -452,7 +452,7 @@ const shown = computed(() =>
                       :imported="invoice.imported"
                       :remaining="invoice.openAmount"
                     />
-                    <InstallmentStornoDialog v-if="cancellable(invoice)" bare v-bind="bind('storno', invoice.id)" :invoice-id="invoice.id" :number="invoice.number" :recipient="invoice.contact" :amount="invoice.amount" />
+                    <InstallmentStornoDialog v-if="cancellable(invoice)" bare v-bind="bind('storno', invoice.id)" :invoice-id="invoice.id" :number="invoice.number" :recipient="invoice.contact" :amount="invoice.amount" :final-number="invoice.finalInvoiceNumber" />
                   </TableCell>
                 </TableRow>
                 <TableRow v-for="note in invoice.creditNotes" :key="note.id">
