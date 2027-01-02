@@ -5,7 +5,10 @@ use App\Crm\Models\Shoot;
 use App\Enums\StaffRole;
 use App\Gallery\Models\Gallery;
 use App\Payments\Actions\IssueInvoice;
+use App\Payments\Enums\PaymentInstallmentStatus;
+use App\Payments\Models\CreditNote;
 use App\Payments\Models\Invoice;
+use App\Payments\Support\InvoiceDocument;
 use App\Payments\Support\InvoiceFigures;
 use App\Payments\Support\InvoiceMergeData;
 use App\Payments\Support\ServiceDate;
@@ -128,4 +131,44 @@ it('hands the form the date of service of a project picked in the search', funct
     $this->actingAs(staffMember(StaffRole::Admin), 'staff')
         ->get("/rechnungen/neu?projekt={$project->public_id}")
         ->assertInertia(fn ($page) => $page->where("serviceDates.{$project->public_id}", '2026-07-02'));
+});
+
+it('prints the payment day only on an invoice written ahead of the service', function (int $rate, string $serviceOn, ?string $paidOn, string $label, string $printed) {
+    $rates = taxedPlan(['standard' => 100_000], [55_000, 45_000]);
+    if ($paidOn !== null) {
+        $rates[$rate]->forceFill(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => $paidOn])->save();
+    }
+    if ($rate === 1) {
+        app(IssueInvoice::class)($rates[0], null, ['service_on' => $serviceOn]);
+    }
+    $invoice = app(IssueInvoice::class)($rates[$rate]->fresh(), null, ['service_on' => $serviceOn])
+        ->fresh(['items', 'installments', 'case', 'contact']);
+    $data = app(InvoiceMergeData::class)->forInvoice($invoice);
+    $rows = InvoiceDocument::forInvoice($invoice, $data)->metaRows;
+
+    expect($rows)->toContain([$label, $printed])
+        ->and(array_column($rows, 0))->not->toContain($label === 'Zahlungseingang' ? 'Leistungszeitraum' : 'Zahlungseingang');
+})->with([
+    'deposit paid before the service' => [0, '2026-09-12', '2026-08-10', 'Zahlungseingang', '10.08.2026'],
+    'deposit paid after the service' => [0, '2026-08-01', '2026-08-10', 'Leistungszeitraum', '01.08.2026'],
+    'final rate paid after the service' => [1, '2026-08-01', '2026-08-10', 'Leistungszeitraum', '01.08.2026'],
+    'paid on the day of the invoice' => [0, '2026-09-12', '2026-08-20', 'Leistungszeitraum', '12.09.2026'],
+    'unpaid' => [0, '2026-09-12', null, 'Leistungszeitraum', '12.09.2026'],
+]);
+
+it('keeps the label of a snapshot taken without one', function () {
+    $invoice = datedInvoice(anotherBookedProject(), ['service_on' => '2026-08-10']);
+    $data = app(InvoiceMergeData::class)->forInvoice($invoice);
+    unset($data['invoice']['serviceLabel']);
+
+    expect(InvoiceDocument::forInvoice($invoice, $data)->metaRows)->toContain(['Leistungszeitraum', '10.08.2026']);
+});
+
+it('dates a credit note by the date of service of its invoice', function () {
+    $project = anotherBookedProject();
+    $invoice = datedInvoice($project, ['service_on' => '2026-08-10']);
+    Shoot::query()->where('case_id', $project->id)->delete();
+    $note = CreditNote::create(['invoice_id' => $invoice->id, 'number' => 'GS-1', 'amount' => 100, 'reason' => 'x', 'issued_at' => now()]);
+
+    expect(app(InvoiceMergeData::class)->forInvoice($invoice, $note)['creditNote']['servicePeriod'])->toBe('10.08.2026');
 });

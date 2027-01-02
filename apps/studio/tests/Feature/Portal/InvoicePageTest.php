@@ -303,6 +303,7 @@ it('keeps Leistungszeitraum unchanged when paid_on_changed moves a post-issue da
     $this->travelTo('2026-08-20 10:00:00');
     [$project2, , $invoice2] = portalIssuedInvoice();
     Shoot::factory()->for($project2, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $invoice2->forceFill(['service_on' => '2026-09-15'])->save();
     $rate2 = $invoice2->installments()->sole();
     $rate2->update(['status' => PaymentInstallmentStatus::Paid, 'paid_on' => '2026-08-08', 'paid_amount' => $rate2->amount, 'settled_via' => null]);
 
@@ -336,6 +337,7 @@ it('keeps at-issue Leistungszeitraum when a pre-issue payment is undone after is
     $this->travelTo('2026-08-20 10:00:00');
     [$project, , $invoice] = portalIssuedInvoice();
     Shoot::factory()->for($project, 'case')->create(['date' => '2026-09-15', 'is_primary' => true]);
+    $invoice->forceFill(['service_on' => '2026-09-15'])->save();
     $rate = $invoice->installments()->sole();
 
     // Rate was paid BEFORE issue on 2026-08-08 -> at-issue Leistungszeitraum is 08.08.2026.

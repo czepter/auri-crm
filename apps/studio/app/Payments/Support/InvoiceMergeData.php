@@ -145,9 +145,8 @@ class InvoiceMergeData implements MergeDataProvider
      * yet leaves it empty rather than guessing. An invoice without a project
      * bills a supply made when it is issued, and says so.
      *
-     * An Anzahlung whose transfer arrived before the paperwork prints the
-     * day it arrived instead: § 14 Abs. 4 Nr. 6 UStG asks for the Zeitpunkt
-     * der Vereinnahmung in an Abs. 5 case, and the shoot is still ahead.
+     * An invoice written ahead of the service for money already received
+     * prints the day it arrived instead, and says so.
      *
      * @return array<string, string|list<array<string, string>>>
      */
@@ -158,7 +157,10 @@ class InvoiceMergeData implements MergeDataProvider
         $dueOn = $invoice->isPaid()
             ? ''
             : ($installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '');
-        $receivedOn = $this->receivedOn($invoice, $installments);
+        // § 14 Abs. 4 Nr. 6 UStG: the day of receipt only stands in for a supply still ahead of the invoice.
+        $receivedOn = $invoice->service_on === null || $invoice->issued_at->toDateString() < $invoice->service_on->toDateString()
+            ? $this->receivedOn($invoice, $installments)
+            : null;
         // An unsaved preview prints what the form holds: issuing refuses it without a date.
         $servicePeriod = match (true) {
             ! $invoice->exists => '',
@@ -170,6 +172,7 @@ class InvoiceMergeData implements MergeDataProvider
             'number' => $invoice->number,
             'date' => $invoice->issued_at->format('d.m.Y'),
             'servicePeriod' => $receivedOn?->format('d.m.Y') ?? $invoice->service_on?->format('d.m.Y') ?? $servicePeriod,
+            ...($receivedOn === null ? [] : ['serviceLabel' => 'Zahlungseingang']),
             'description' => $this->description($invoice),
             'net' => DocumentMergeData::money($figures->net),
             'vatRate' => $figures->ratePercentage(),
@@ -234,7 +237,7 @@ class InvoiceMergeData implements MergeDataProvider
             return is_string($from) && $from !== '' ? CarbonImmutable::parse($from) : null;
         });
 
-        if (! $atIssue->every(fn (?CarbonInterface $date) => $date !== null && $date->lt($invoice->issued_at))) {
+        if (! $atIssue->every(fn (?CarbonInterface $date) => $date !== null && $date->toDateString() < $invoice->issued_at->toDateString())) {
             return null;
         }
 
@@ -623,7 +626,8 @@ class InvoiceMergeData implements MergeDataProvider
         return [
             'number' => $creditNote->number,
             'date' => $creditNote->issued_at->format('d.m.Y'),
-            'servicePeriod' => $project?->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y')
+            'servicePeriod' => $invoice->service_on?->format('d.m.Y')
+                ?? $project?->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y')
                 ?? $invoice->issued_at->format('d.m.Y'),
             'description' => $description,
             'reason' => $creditNote->reason,
