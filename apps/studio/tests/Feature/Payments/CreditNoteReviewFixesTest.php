@@ -297,8 +297,8 @@ it('F-03: settles mixed-rate payment plans with partial refund (Einbehalt), mult
     $html480 = app(RenderInvoicePdf::class)->forCreditNote($cn480->fresh(['invoice.items.installment', 'invoice.installments.plan.case', 'invoice.contact']));
     expect($html480)->toContain('Anzahlung 19')
         ->and($html480)->not->toContain('Fotobuch 7')
-        ->and($html480)->toContain('19 %')
-        ->and($html480)->not->toContain('7 %');
+        ->and($html480)->toContain("19\u{00A0}%")
+        ->and($html480)->not->toContain("7\u{00A0}%");
 });
 
 it('F-03: pre-validates all SettlePaymentPlan credit notes before the first Stripe refund or credit note number is allocated', function () {
@@ -540,8 +540,8 @@ it('PO Nachtrag: allows partial scalar amount on single-position single-rate inv
     $cn7 = CreditNote::query()->where('public_id', $okResp->json('data.id'))->sole();
     $html7 = app(RenderInvoicePdf::class)->forCreditNote($cn7->fresh(['invoice.items', 'invoice.installments', 'invoice.contact']));
     expect($html7)->toContain('Fotobuch Deluxe')
-        ->and($html7)->toContain('7 %')
-        ->and($html7)->not->toContain('19 %');
+        ->and($html7)->toContain("7\u{00A0}%")
+        ->and($html7)->not->toContain("19\u{00A0}%");
 });
 
 it('N-02 part 1: reads pre-v0.27.2 credit note snapshots without vatLines or smallBusiness instead of falling back to live settings', function () {

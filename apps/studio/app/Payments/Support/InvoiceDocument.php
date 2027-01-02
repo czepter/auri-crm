@@ -255,10 +255,11 @@ final class InvoiceDocument
         }
 
         $label = $this->pricesIncludeVat ? 'enthaltene Umsatzsteuer ' : 'Umsatzsteuer ';
+        $rate = fn (string $percent) => str_replace(' %', "\u{00A0}%", $percent);
         $vat = $this->vatLines === []
-            ? [[$label.$this->vatRate, $this->sign.$this->vat, false]]
+            ? [[$label.$rate($this->vatRate), $this->sign.$this->vat, false]]
             : array_map(
-                fn (array $line) => [$label.$line['rate'], $this->sign.$line['vat'], false],
+                fn (array $line) => [$label.$rate($line['rate']), $this->sign.$line['vat'], false],
                 $this->vatLines,
             );
 

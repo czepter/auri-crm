@@ -45,18 +45,18 @@ it('shows net and vat rows when a 0 % position is the largest position on a stan
     expect($document->smallBusiness)->toBeFalse()
         ->and($document->summaryRows())->toBe([
             ['Netto', DocumentMergeData::money(130_000), false],
-            ['Umsatzsteuer 0 %', DocumentMergeData::money(0), false],
-            ['Umsatzsteuer 19 %', DocumentMergeData::money(3_800), false],
-            ['Umsatzsteuer 7 %', DocumentMergeData::money(700), false],
+            ["Umsatzsteuer 0\u{00A0}%", DocumentMergeData::money(0), false],
+            ["Umsatzsteuer 19\u{00A0}%", DocumentMergeData::money(3_800), false],
+            ["Umsatzsteuer 7\u{00A0}%", DocumentMergeData::money(700), false],
             ['Gesamtbetrag', DocumentMergeData::money(134_500), true],
         ]);
 
     $html = app(RenderInvoicePdf::class)->forInvoice($invoice);
     expect($html)
         ->toContain('Netto')
-        ->toContain('Umsatzsteuer 0 %')
-        ->toContain('Umsatzsteuer 19 %')
-        ->toContain('Umsatzsteuer 7 %');
+        ->toContain("Umsatzsteuer 0\u{00A0}%")
+        ->toContain("Umsatzsteuer 19\u{00A0}%")
+        ->toContain("Umsatzsteuer 7\u{00A0}%");
 
     app(MarkInstallmentPaid::class)($invoice->installments()->sole(), SettledVia::Transfer, now()->toDateString(), null);
     $creditNote = app(IssueCreditNote::class)($invoice->fresh(), 10_000, 'Korrektur');
@@ -67,9 +67,9 @@ it('shows net and vat rows when a 0 % position is the largest position on a stan
     expect($cnDocument->smallBusiness)->toBeFalse()
         ->and($cnDocument->summaryRows())->toBe([
             ['Netto', '−'.DocumentMergeData::money($cnFigures->net), false],
-            ['Umsatzsteuer 0 %', '−'.DocumentMergeData::money($cnFigures->rates[0]['vat']), false],
-            ['Umsatzsteuer 19 %', '−'.DocumentMergeData::money($cnFigures->rates[1]['vat']), false],
-            ['Umsatzsteuer 7 %', '−'.DocumentMergeData::money($cnFigures->rates[2]['vat']), false],
+            ["Umsatzsteuer 0\u{00A0}%", '−'.DocumentMergeData::money($cnFigures->rates[0]['vat']), false],
+            ["Umsatzsteuer 19\u{00A0}%", '−'.DocumentMergeData::money($cnFigures->rates[1]['vat']), false],
+            ["Umsatzsteuer 7\u{00A0}%", '−'.DocumentMergeData::money($cnFigures->rates[2]['vat']), false],
             ['Gesamtbetrag', '−'.DocumentMergeData::money(10_000), true],
         ]);
 });
@@ -91,7 +91,7 @@ it('does not treat a standard-vat invoice with only a 0 % position as small busi
         ->and($document->vatNote)->toBe('Steuerfrei nach Vorgabe.')
         ->and($document->summaryRows())->toBe([
             ['Netto', DocumentMergeData::money(50_000), false],
-            ['Umsatzsteuer 0 %', DocumentMergeData::money(0), false],
+            ["Umsatzsteuer 0\u{00A0}%", DocumentMergeData::money(0), false],
             ['Gesamtbetrag', DocumentMergeData::money(50_000), true],
         ]);
 });

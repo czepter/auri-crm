@@ -302,7 +302,7 @@ it('prints every position of an end price invoice gross', function () {
     $document = InvoiceDocument::forInvoice($invoice, app(InvoiceMergeData::class)->forInvoice($invoice));
 
     expect(array_column($document->lines, 'total'))->toBe([DocumentMergeData::money(11_900), DocumentMergeData::money(5_950)])
-        ->and(array_column($document->summaryRows(), 0))->toContain('Netto', 'enthaltene Umsatzsteuer 19 %');
+        ->and(array_column($document->summaryRows(), 0))->toContain('Netto', "enthaltene Umsatzsteuer 19\u{00A0}%");
 });
 
 /** @return array<string, mixed> a net quote line and a free position under a gross studio, no price mode stated */

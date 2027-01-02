@@ -89,8 +89,8 @@ it('taxes a 7 % quote rate combined with a 7 % free position at 7 % instead of 1
         ->and($merge['vatRate'])->toBe('7 %')
         ->and($merge['lines'][0]['unitPrice'])->toBe(DocumentMergeData::money(15_000))
         ->and($merge['lines'][0]['vatRate'])->toBe('7 %')
-        ->and($html)->toContain('Umsatzsteuer 7 %')
-        ->and($html)->not->toContain('19 %');
+        ->and($html)->toContain("Umsatzsteuer 7\u{00A0}%")
+        ->and($html)->not->toContain("19\u{00A0}%");
 });
 
 it('does not add a phantom 19 % row when a 7 % quote rate is combined with a 0 € free position', function () {

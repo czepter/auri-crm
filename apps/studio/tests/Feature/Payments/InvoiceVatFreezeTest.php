@@ -239,7 +239,7 @@ it('keeps smallBusiness from a legacy JSON snapshot when invoices.vat_mode is NU
     app(UpdateStudioSetting::class)('vat_rate', 1900, null);
     $smallBizHtml = app(RenderInvoicePdf::class)->forInvoice($smallBiz->fresh(['items.installment', 'installments', 'contact']), snapshotPath: $smallBizPath);
 
-    expect($smallBizHtml)->not->toContain('Umsatzsteuer 0 %')
+    expect($smallBizHtml)->not->toContain("Umsatzsteuer 0\u{00A0}%")
         ->and($smallBizHtml)->toContain($note);
 
     $standard = app(IssueInvoice::class)->positions(
@@ -258,7 +258,7 @@ it('keeps smallBusiness from a legacy JSON snapshot when invoices.vat_mode is NU
     $standardHtml = app(RenderInvoicePdf::class)->forInvoice($standard->fresh(['items.installment', 'installments', 'contact']), snapshotPath: $standardPath);
 
     expect($standardHtml)->toContain('Netto')
-        ->and($standardHtml)->toContain('Umsatzsteuer 19 %');
+        ->and($standardHtml)->toContain("Umsatzsteuer 19\u{00A0}%");
 });
 
 it('enforces database check constraints on invoices vat_mode and vat_rate', function () {
@@ -316,7 +316,7 @@ it('keeps smallBusiness true on a legacy § 19 Endrechnung snapshot without vat_
     expect($snap['invoice']['lines'][0]['vatRate'])->toBe('0 %')
         ->and($document->smallBusiness)->toBeTrue()
         ->and($document->summaryRows())->toBe([['Gesamtbetrag', DocumentMergeData::money(40_000), true]])
-        ->and($html)->not->toContain('Umsatzsteuer 0 %')
+        ->and($html)->not->toContain("Umsatzsteuer 0\u{00A0}%")
         ->and($html)->not->toContain('Netto');
 });
 

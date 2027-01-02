@@ -109,7 +109,7 @@ it('M-01: preview, issued credit note, snapshot and PDF show only the selected p
     expect($previewHtml)->toContain('Fotobuch 7')
         ->and($previewHtml)->not->toContain('Reportage 7')
         ->and($previewHtml)->toContain('100,00')
-        ->and($previewHtml)->toContain('7 %');
+        ->and($previewHtml)->toContain("7\u{00A0}%");
 
     // Issuing via UI route stores credited_item_ids and renders snapshot/PDF with exact 7 % figures only.
     $this->actingAs($admin, 'staff')
@@ -139,7 +139,7 @@ it('M-01: preview, issued credit note, snapshot and PDF show only the selected p
     $pdfHtml = app(RenderInvoicePdf::class)->forCreditNote($note->fresh(['invoice.items', 'invoice.installments', 'invoice.contact']));
     expect($pdfHtml)->toContain('Fotobuch 7')
         ->and($pdfHtml)->not->toContain('Reportage 7')
-        ->and($pdfHtml)->toContain('7 %');
+        ->and($pdfHtml)->toContain("7\u{00A0}%");
 });
 
 it('M-01: reconciles invoice discount and cent rounding across disjoint partial credit notes to the exact invoice totals', function () {
@@ -175,7 +175,7 @@ it('M-01: reconciles invoice discount and cent rounding across disjoint partial 
         ->and($htmlC)->toContain('99,67')
         ->and($htmlC)->toContain('18,94')
         ->and($htmlC)->toContain('118,61')
-        ->and($htmlC)->toContain('19 %');
+        ->and($htmlC)->toContain("19\u{00A0}%");
 
     $htmlAB = app(RenderInvoicePdf::class)->forCreditNote($noteAB->fresh(['invoice.items', 'invoice.installments', 'invoice.contact']));
     expect($htmlAB)->toContain('Kamera A, Kamera B')
@@ -183,7 +183,7 @@ it('M-01: reconciles invoice discount and cent rounding across disjoint partial 
         ->and($htmlAB)->toContain('199,36')
         ->and($htmlAB)->toContain('37,88')
         ->and($htmlAB)->toContain('237,24')
-        ->and($htmlAB)->toContain('19 %');
+        ->and($htmlAB)->toContain("19\u{00A0}%");
 });
 
 it('M-01: rejects invalid, duplicate, already-credited item_ids and amount mismatches before creating a note or calling Stripe', function () {

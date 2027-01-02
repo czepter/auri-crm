@@ -121,7 +121,7 @@ it('prints one Umsatzsteuer row per rate on the invoice', function () {
 
     $html = app(RenderInvoicePdf::class)->forInvoice($invoice->fresh());
 
-    expect($html)->toContain('Umsatzsteuer 19 %')
-        ->and($html)->toContain('Umsatzsteuer 7 %')
+    expect($html)->toContain("Umsatzsteuer 19\u{00A0}%")
+        ->and($html)->toContain("Umsatzsteuer 7\u{00A0}%")
         ->and($html)->not->toContain('{{');
 });
