@@ -21,7 +21,9 @@ import { Button } from '@/ui/button'
 const props = defineProps<{
   contact: { name: string }
   showSwitcher: boolean
-  project: { id: string; name: string }
+  /** Absent behind a mail link, which shows the invoice and nothing of the project. */
+  project?: { id: string; name: string } | null
+  paymentStatus?: 'success' | 'processing' | 'cancelled' | null
   invoice: InvoicePage & {
     id: string
     number: string | null
@@ -36,14 +38,14 @@ const props = defineProps<{
   linkedBase?: string
 }>()
 
-const documentBase = computed(() => props.linkedBase ?? `/projekte/${props.project.id}/zahlungen/${props.invoice.id}`)
+const documentBase = computed(() => props.linkedBase ?? `/projekte/${props.project?.id}/zahlungen/${props.invoice.id}`)
 const pdfUrl = computed(() => `${documentBase.value}/${props.linkedBase ? 'pdf' : 'rechnung'}`)
 
 const paying = ref(false)
 
 function payNow() {
   paying.value = true
-  router.post(`/projekte/${props.project.id}/zahlungen/${props.payInstallmentId}/jetzt-zahlen`, {}, {
+  router.post(`/projekte/${props.project?.id}/zahlungen/${props.payInstallmentId}/jetzt-zahlen`, {}, {
     onFinish: () => (paying.value = false),
   })
 }
@@ -51,16 +53,20 @@ function payNow() {
 
 <template>
   <PortalShell>
-    <PortalHeader :switcher="{ label: project.name, toAll: showSwitcher }" />
+    <PortalHeader :switcher="project ? { label: project.name, toAll: showSwitcher } : null" />
 
     <PortalWrap class="pb-12">
       <section class="pt-[var(--band)]">
-        <PortalBack v-if="!linkedBase" :href="`/projekte/${project.id}/zahlungen`" />
-        <p class="animate-rise motion-reduce:animate-none mb-4 text-small font-semibold uppercase break-words text-muted-foreground">{{ project.name }}</p>
+        <PortalBack v-if="project && !linkedBase" :href="`/projekte/${project.id}/zahlungen`" />
+        <p v-if="project" class="animate-rise motion-reduce:animate-none mb-4 text-small font-semibold uppercase break-words text-muted-foreground">{{ project.name }}</p>
         <h1 class="animate-rise [animation-delay:140ms] motion-reduce:animate-none font-serif text-display font-normal [overflow-wrap:anywhere]">
           {{ $t('portal.invoiceTitle', { number: invoice.number }) }}
         </h1>
       </section>
+
+      <p v-if="paymentStatus" class="mt-8 max-w-[680px] rounded-md bg-sunk p-6 text-body">
+        {{ paymentStatus === 'success' ? $t('portal.payNowSuccess') : paymentStatus === 'processing' ? $t('portal.paymentProcessing') : $t('portal.payNowCancelled') }}
+      </p>
 
       <div class="animate-rise [animation-delay:230ms] motion-reduce:animate-none mt-12 max-w-[680px] border-t border-border pt-8">
         <div class="flex flex-wrap items-baseline justify-between gap-4">

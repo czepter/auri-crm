@@ -224,20 +224,43 @@ final class InvoiceDocument
                 return (int) $deposit['vatAmount'];
             }
 
-            if (preg_match('/([-−]?\d[\d.]*),(\d{2})/u', (string) ($deposit['vat'] ?? ''), $matches) === 1) {
-                $negative = str_starts_with($matches[1], '-') || str_starts_with($matches[1], '−');
-                $euros = (int) str_replace(['.', '-', '−'], '', $matches[1]);
-                $cents = $euros * 100 + (int) $matches[2];
-
-                return $negative ? -$cents : $cents;
-            }
-
-            return 0;
+            return self::cents((string) ($deposit['vat'] ?? ''));
         }, $this->deposits));
 
         return $vat < 0
             ? Number::currency(abs($vat) / 100, in: 'EUR', locale: 'de')
             : '−'.Number::currency($vat / 100, in: 'EUR', locale: 'de');
+    }
+
+    /**
+     * The deducted deposits as one sum, naming none of their invoices.
+     *
+     * @return list<array<string, string|bool>>
+     */
+    public function depositsInOne(): array
+    {
+        if ($this->deposits === []) {
+            return [];
+        }
+
+        $gross = array_sum(array_map(fn (array $deposit) => self::cents((string) $deposit['gross']), $this->deposits));
+
+        return [[
+            'title' => 'Anzahlungen', 'number' => '', 'date' => '', 'net' => '', 'vat' => '',
+            'gross' => DocumentMergeData::money($gross),
+            'untaxed' => array_filter($this->deposits, fn (array $deposit) => ! ($deposit['untaxed'] ?? false)) === [],
+        ]];
+    }
+
+    private static function cents(string $money): int
+    {
+        if (preg_match('/([-−]?\d[\d.]*),(\d{2})/u', $money, $matches) !== 1) {
+            return 0;
+        }
+
+        $cents = (int) str_replace(['.', '-', '−'], '', $matches[1]) * 100 + (int) $matches[2];
+
+        return str_starts_with($matches[1], '-') || str_starts_with($matches[1], '−') ? -$cents : $cents;
     }
 
     /**

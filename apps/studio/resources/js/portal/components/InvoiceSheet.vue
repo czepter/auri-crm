@@ -41,7 +41,7 @@ function lineDetail(line: InvoicePage['lines'][number]): string {
 
 function depositDetail(deposit: InvoicePage['deposits'][number]): string {
   return [
-    t('portal.invoiceDeposit', { number: deposit.number, date: deposit.date }),
+    deposit.number ? t('portal.invoiceDeposit', { number: deposit.number, date: deposit.date }) : null,
     !props.invoice.smallBusiness && deposit.untaxed ? t('portal.invoiceDepositUntaxed') : null,
     !props.invoice.smallBusiness && !deposit.untaxed && deposit.net && deposit.vat
       ? t('portal.invoiceDepositTax', { net: deposit.net, vat: deposit.vat })

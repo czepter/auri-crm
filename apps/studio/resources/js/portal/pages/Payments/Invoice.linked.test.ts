@@ -12,7 +12,7 @@ describe('invoice behind a mail link', () => {
     const app = createSSRApp(Invoice, {
       contact: { name: 'Elena Weber' },
       showSwitcher: false,
-      project: { id: 'p-1', name: 'Hochzeit Weber' },
+      project: null,
       invoice: {
         id: 'i-1',
         number: 'RE-2026-1',
@@ -23,7 +23,8 @@ describe('invoice behind a mail link', () => {
         title: 'Rechnung',
         recipient: [],
         metaRows: [],
-        lines: [],
+        lines: [{ title: 'Reportage', quantity: '1', unitPrice: '', discount: '', total: '1.000,00 €', vatRate: '' }],
+        deposits: [{ title: 'Anzahlungen', number: '', date: '', net: '', vat: '', gross: '300,00 €' }],
         summaryRows: [],
         paymentLines: [],
       },
@@ -33,8 +34,10 @@ describe('invoice behind a mail link', () => {
     app.use(createI18n({ legacy: false, locale: 'de', messages: { de } }))
     const html = await renderToString(app)
 
+    expect(html).toContain('Abzüglich Anzahlungen')
+    expect(html).not.toContain('Rechnung  vom')
     expect(html).toContain('href="/link/l-1/rechnung/pdf"')
     expect(html).toContain('href="/link/l-1/rechnung/gutschrift/c-1"')
-    expect(html).not.toContain('/projekte/p-1')
+    expect(html).not.toContain('/projekte/')
   })
 })

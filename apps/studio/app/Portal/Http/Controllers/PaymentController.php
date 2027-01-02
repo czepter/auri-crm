@@ -21,9 +21,11 @@ use App\Payments\Support\PaymentSettings;
 use App\Payments\Support\PdfFilename;
 use App\Payments\Support\StoredPdf;
 use App\Portal\Support\LinkedCase;
+use App\Portal\Support\ReturnTo;
 use App\Quotes\Enums\QuoteStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -75,25 +77,13 @@ class PaymentController extends Controller
             ]);
         }
 
-        $sessionId = $request->query('session_id');
-        $confirmedInstallment = null;
-        if (is_string($sessionId) && (bool) StudioSettings::current()->payments_stripe_enabled) {
-            $installment = $plan->installments->first(fn (PaymentInstallment $row) => $row->ownsCheckoutSession($sessionId));
-
-            if ($installment !== null) {
-                $confirmedInstallment = $confirm($installment, $sessionId);
-                $plan = $plan->fresh();
-            }
+        $paymentStatus = $this->checkoutReturn($request, $plan->installments, $confirm);
+        if ($paymentStatus !== null) {
+            $plan = $plan->fresh();
         }
 
         $bank = StudioSettings::current()->profile();
         $data = PortalPaymentPlanData::forCase($found);
-        $status = $request->query('status');
-        $paymentStatus = match (true) {
-            $status === 'success' && $confirmedInstallment !== null && InvoicePaymentRule::hasPendingStripePayment($confirmedInstallment->fresh()) => 'processing',
-            in_array($status, ['success', 'cancelled'], true) => $status,
-            default => null,
-        };
 
         return Inertia::render('Payments/Show', [
             'contact' => ['name' => $contact->name],
@@ -124,14 +114,21 @@ class PaymentController extends Controller
         string $case,
         string $invoice,
         InvoiceMergeData $mergeData,
+        ConfirmInstallmentCheckoutSession $confirm,
     ): Response {
         [$found, $row] = $this->find($case, $invoice);
+
+        $paymentStatus = $this->checkoutReturn($request, $row->installments, $confirm);
+        if ($paymentStatus !== null) {
+            [$found, $row] = $this->find($case, $invoice);
+        }
 
         $record($request, $row, 'portal');
         $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true) && ! $one->isCancelled() && $one->remaining() > 0);
 
         return $this->page($found, $row, $mergeData, [
-            'showSwitcher' => auth('portal')->user()->visibleProjects()->count() > 1,
+            'showSwitcher' => ! $this->fromMailLink($row) && auth('portal')->user()->visibleProjects()->count() > 1,
+            'paymentStatus' => $paymentStatus,
             // #408 / AURIC-810: Stripe only for full unpaid single-rate invoices.
             'payInstallmentId' => (bool) StudioSettings::current()->payments_stripe_enabled
                 && $open !== null
@@ -147,7 +144,7 @@ class PaymentController extends Controller
 
         $record($request, $row, 'portal');
 
-        return $this->page($link->case, $row, $mergeData, [
+        return $this->page(null, $row, $mergeData, [
             'showSwitcher' => false,
             'payInstallmentId' => null,
             'linkedBase' => "/link/{$link->public_id}/rechnung",
@@ -155,17 +152,14 @@ class PaymentController extends Controller
     }
 
     /** @param array<string, mixed> $extra */
-    private function page(ClientCase $found, Invoice $row, InvoiceMergeData $mergeData, array $extra): Response
+    private function page(?ClientCase $found, Invoice $row, InvoiceMergeData $mergeData, array $extra): Response
     {
-
-        // The figures the client's PDF was rendered from; status, credit notes and the button stay live.
-        $frozen = $row->pdf_path === null ? null : MergeDataSnapshot::stored($row->pdf_path);
-        $document = InvoiceDocument::forInvoice($row, $frozen === null ? $mergeData->forInvoice($row) : InvoiceMergeData::forScreen($frozen, $row));
+        $document = $this->document($row, $mergeData);
         $open = $row->installments->first(fn (PaymentInstallment $one) => in_array($one->status, PaymentInstallmentStatus::open(), true) && ! $one->isCancelled() && $one->remaining() > 0);
 
         return Inertia::render('Payments/Invoice', [
             'contact' => ['name' => auth('portal')->user()->name],
-            'project' => ['id' => $found->public_id, 'name' => $found->name],
+            'project' => $found === null ? null : ['id' => $found->public_id, 'name' => $found->name],
             'invoice' => [
                 'id' => $row->public_id,
                 'number' => $row->number,
@@ -173,6 +167,7 @@ class PaymentController extends Controller
                 'statusLabel' => __("payments.invoiceStatus.{$row->status()}"),
                 'hasDocument' => $row->pdf_path !== null,
                 ...$document->page(),
+                ...($this->fromMailLink($row) ? ['deposits' => $document->depositsInOne()] : []),
                 'creditNotes' => $row->creditNotes
                     ->map(fn ($note) => [
                         'id' => $note->public_id,
@@ -190,11 +185,9 @@ class PaymentController extends Controller
         ]);
     }
 
-    public function invoiceLinked(ClientDeepLink $link): StreamedResponse
+    public function invoiceLinked(Request $request, ClientDeepLink $link, InvoiceMergeData $mergeData): StreamedResponse|RedirectResponse
     {
-        $row = $this->linked($link);
-
-        return StoredPdf::response($row, PdfFilename::for($row));
+        return $this->invoicePdf($request, $this->linked($link), $mergeData);
     }
 
     public function creditNoteLinked(ClientDeepLink $link, string $creditNote): StreamedResponse
@@ -208,11 +201,11 @@ class PaymentController extends Controller
      * project must 404 here exactly as the screen itself does, rather than
      * 403 and confirm the row exists.
      */
-    public function invoice(string $case, string $invoice): StreamedResponse
+    public function invoice(Request $request, string $case, string $invoice, InvoiceMergeData $mergeData): StreamedResponse|RedirectResponse
     {
         [, $row] = $this->find($case, $invoice);
 
-        return StoredPdf::response($row, PdfFilename::for($row));
+        return $this->invoicePdf($request, $row, $mergeData);
     }
 
     /** #409, scoped exactly as invoice() is — through the project, never by id alone. */
@@ -221,6 +214,57 @@ class PaymentController extends Controller
         [, $row] = $this->find($case, $invoice);
 
         return $this->creditNotePdf($row, $creditNote);
+    }
+
+    /** A Schlussrechnung's PDF names its deposit invoices, so a mail link alone does not open it. */
+    private function invoicePdf(Request $request, Invoice $row, InvoiceMergeData $mergeData): StreamedResponse|RedirectResponse
+    {
+        if ($this->fromMailLink($row) && $this->document($row, $mergeData)->deposits !== []) {
+            auth('portal')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect('/anmelden'.ReturnTo::query($request->getRequestUri()));
+        }
+
+        return StoredPdf::response($row, PdfFilename::for($row));
+    }
+
+    private function fromMailLink(Invoice $row): bool
+    {
+        return session('portal_scope_invoice') !== null || isset(session('portal_narrow_links', [])["invoice:{$row->public_id}"]);
+    }
+
+    /** The figures the client's PDF was rendered from; status, credit notes and the button stay live. */
+    private function document(Invoice $row, InvoiceMergeData $mergeData): InvoiceDocument
+    {
+        $frozen = $row->pdf_path === null ? null : MergeDataSnapshot::stored($row->pdf_path);
+
+        return InvoiceDocument::forInvoice($row, $frozen === null ? $mergeData->forInvoice($row) : InvoiceMergeData::forScreen($frozen, $row));
+    }
+
+    /**
+     * M-04: confirms the Stripe session the client comes back with.
+     *
+     * @param  Collection<int, PaymentInstallment>  $installments
+     */
+    private function checkoutReturn(Request $request, Collection $installments, ConfirmInstallmentCheckoutSession $confirm): ?string
+    {
+        $sessionId = $request->query('session_id');
+        $confirmed = null;
+
+        if (is_string($sessionId) && (bool) StudioSettings::current()->payments_stripe_enabled) {
+            $installment = $installments->first(fn (PaymentInstallment $row) => $row->ownsCheckoutSession($sessionId));
+            $confirmed = $installment === null ? null : $confirm($installment, $sessionId);
+        }
+
+        $status = $request->query('status');
+
+        return match (true) {
+            $status === 'success' && $confirmed !== null && InvoicePaymentRule::hasPendingStripePayment($confirmed->fresh()) => 'processing',
+            in_array($status, ['success', 'cancelled'], true) => $status,
+            default => null,
+        };
     }
 
     private function creditNotePdf(Invoice $row, string $creditNote): StreamedResponse

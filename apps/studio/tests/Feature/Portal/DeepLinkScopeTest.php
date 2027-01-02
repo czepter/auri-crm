@@ -134,9 +134,9 @@ it('opens an invoice link to the invoice and its payment only', function () {
         ->and(session('portal_scope_invoice'))->toBe($invoice->public_id);
 
     $this->get($path)->assertOk();
-    $this->get("/projekte/{$project->public_id}/zahlungen?status=success")->assertOk();
 
-    $this->get("/projekte/{$project->public_id}/angebot")->assertRedirect('/anmelden?ziel='.rawurlencode("/projekte/{$project->public_id}/angebot"));
+    $overview = "/projekte/{$project->public_id}/zahlungen";
+    $this->get($overview)->assertRedirect('/anmelden?ziel='.rawurlencode($overview));
     $this->assertGuest('portal');
 });
 
@@ -390,3 +390,94 @@ it('does not send an imported invoice to a page that is not there', function () 
 
     scopedRedeem($url)->assertHeader('X-Inertia-Location', "/projekte/{$project->public_id}");
 });
+
+/**
+ * A Schlussrechnung with its deposit invoice, and the link to it.
+ *
+ * @return array{0: ClientCase, 1: Invoice, 2: Invoice, 3: Contact, 4: string}
+ */
+function finalInvoiceLink(): array
+{
+    Storage::fake('documents');
+    Bus::fake();
+
+    [$first, $last] = taxedPlan(['standard' => 100_000], [30_000, 70_000]);
+    $project = $first->plan->case;
+    $project->update(['portal_visible' => true, 'name' => 'Geheimauftrag Weber']);
+    $contact = $project->primaryContact();
+    $contact->forceFill(['email' => fake()->unique()->safeEmail()])->save();
+    $deposit = app(IssueInvoice::class)($first)->fresh();
+    $invoice = app(IssueInvoice::class)($last->fresh())->fresh();
+
+    return [$project->fresh(), $invoice, $deposit, $contact, app(IssueClientDeepLink::class)($contact, $project, DeepLinkTarget::Invoice, $invoice->public_id)->url];
+}
+
+it('shows no other invoice behind the mail link until the client signs in', function (bool $hidden) {
+    [$project, $invoice, $deposit, $contact, $url] = finalInvoiceLink();
+    if ($hidden) {
+        lockPortal('hidden project', $project, $contact);
+    }
+    Storage::disk('documents')->put('invoices/final.pdf', '%PDF');
+    $invoice->update(['pdf_path' => 'invoices/final.pdf']);
+
+    $path = scopedRedeem($url)->headers->get('X-Inertia-Location');
+    $props = $this->get($path)->assertOk()->viewData('page')['props'];
+
+    expect(json_encode($props['invoice']))->not->toContain($deposit->number)
+        ->and($props['invoice']['deposits'])->toHaveCount(1)
+        ->and($props['invoice']['deposits'][0]['gross'])->toBe("300,00\u{00A0}€")
+        ->and($props['invoice']['deposits'][0]['number'])->toBe('')
+        ->and($props['invoice']['deposits'][0]['date'])->toBe('')
+        ->and($props['showSwitcher'])->toBeFalse();
+
+    $pdf = $hidden ? "{$path}/pdf" : "{$path}/rechnung";
+    $this->get($pdf)->assertRedirect('/anmelden?ziel='.rawurlencode($pdf));
+    $this->assertGuest('portal');
+
+    $this->actingAs($contact, 'portal');
+    session()->flush();
+    expect($this->get($path)->assertOk()->viewData('page')['props']['invoice']['deposits'][0]['number'])->toBe($deposit->number);
+    $this->get($pdf)->assertOk();
+})->with(['visible project' => false, 'hidden project' => true]);
+
+it('says how to pay without a button and nothing else about a hidden project', function () {
+    [$project, $invoice, $contact, $url] = invoiceLink();
+    StudioSettings::query()->first()->update(['bank_iban' => 'DE02120300000000202051', 'payments_stripe_enabled' => true]);
+    $project->update(['name' => 'Geheimauftrag Weber']);
+    lockPortal('hidden project', $project, $contact);
+
+    scopedRedeem($url);
+    $props = $this->get(linkedPath($invoice))->assertOk()->viewData('page')['props'];
+
+    expect($props['payInstallmentId'])->toBeNull()
+        ->and($props['invoice']['paymentLines'])->toContain('IBAN DE02120300000000202051', "Verwendungszweck {$invoice->number}")
+        ->and($props['project'])->toBeNull()
+        ->and(json_encode($props))->not->toContain('Geheimauftrag')
+        ->and(json_encode($props))->not->toContain($project->public_id);
+});
+
+it('returns from the checkout of a mail link to its invoice', function (string $status) {
+    [$project, $invoice, , $url] = invoiceLink();
+    StudioSettings::query()->first()->update([
+        'payments_stripe_enabled' => true,
+        'payments_stripe_mode' => 'test',
+        'payments_stripe_test_publishable_key' => 'pk_test_abc123',
+        'payments_stripe_test_secret_key' => 'sk_test_abc123',
+    ]);
+    Cache::store('redis')->flush();
+    $stripe = new FakeStripeHttpClient([[
+        'status' => 200,
+        'body' => ['id' => 'cs_test_1', 'object' => 'checkout.session', 'url' => 'https://checkout.stripe.com/c/pay/cs_test_1', 'status' => 'open', 'payment_status' => 'unpaid', 'amount_total' => 100000, 'mode' => 'payment'],
+    ]]);
+    ApiRequestor::setHttpClient($stripe);
+    $path = "/projekte/{$project->public_id}/zahlungen/{$invoice->public_id}";
+
+    scopedRedeem($url);
+    $this->post("/projekte/{$project->public_id}/zahlungen/{$invoice->installments->first()->public_id}/jetzt-zahlen")->assertRedirect();
+
+    $params = $stripe->requests[0]['params'];
+    expect($params['success_url'])->toEndWith("{$path}?status=success&session_id={CHECKOUT_SESSION_ID}")
+        ->and($params['cancel_url'])->toEndWith("{$path}?status=cancelled");
+
+    expect($this->get("{$path}?status={$status}")->assertOk()->viewData('page')['props']['paymentStatus'])->toBe($status);
+})->with(['success', 'cancelled']);

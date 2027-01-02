@@ -270,7 +270,6 @@ class EnsurePortalSessionLifecycle
         $route = $request->route();
 
         return match (true) {
-            $request->routeIs('portal.payments.show') => true,
             $request->routeIs('portal.payments.checkout') => PaymentInstallment::query()
                 ->where('public_id', $route->originalParameter('installment'))
                 ->whereHas('invoice', fn ($query) => $query->where('public_id', $invoice))
