@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, nextTick, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import de from '@/locales/de.json'
@@ -54,7 +54,12 @@ const sampleQuote = {
 describe('QuoteExtendSlideOver', () => {
   let app: ReturnType<typeof createApp> | undefined
 
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T12:00:00+01:00') })
+  })
+
   afterEach(() => {
+    vi.useRealTimers()
     app?.unmount()
     document.body.innerHTML = ''
     patchMock.mockReset()

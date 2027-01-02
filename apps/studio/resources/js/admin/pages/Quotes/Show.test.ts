@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createSSRApp } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createI18n } from 'vue-i18n'
@@ -36,6 +36,13 @@ async function render(over: object = {}) {
 }
 
 describe('Angebotsansicht (Board 08)', () => {
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T12:00:00+01:00') })
+  })
+  afterAll(() => {
+    vi.useRealTimers()
+  })
+
   it('renders Board 08 banner, client preview, portal link, timeline, and extend action for an open sent quote', async () => {
     const sent = {
       ...meta.args!.quotes![0],
