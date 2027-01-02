@@ -107,3 +107,25 @@ it('takes the rate of the date of service, not of the shoot', function () {
     expect(InvoiceFigures::forInvoice(datedInvoice($project))->rates[0]['rate'])->toBe(2100)
         ->and(InvoiceFigures::forInvoice(datedInvoice($project, ['service_on' => '2026-07-31']))->rates[0]['rate'])->toBe(1900);
 });
+
+it('prints no date of service in a preview while the field is empty', function () {
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff');
+
+    $html = $this->post('/rechnungen/vorschau', [
+        'issued_on' => '2026-08-20',
+        'contact' => ['name' => 'Lena Vogt'],
+        'items' => [['title' => 'Reportage', 'quantity' => 1, 'unit_price' => 10_000]],
+    ])->assertOk()->getContent();
+
+    expect(preg_match('/Leistungszeitraum.{0,200}20\.08\.2026/s', $html))->toBe(0);
+});
+
+it('hands the form the date of service of a project picked in the search', function () {
+    $project = anotherBookedProject();
+    withShoot($project, '2026-07-02');
+    $project->paymentPlan?->delete();
+
+    $this->actingAs(staffMember(StaffRole::Admin), 'staff')
+        ->get("/rechnungen/neu?projekt={$project->public_id}")
+        ->assertInertia(fn ($page) => $page->where("serviceDates.{$project->public_id}", '2026-07-02'));
+});

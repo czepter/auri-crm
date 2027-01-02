@@ -159,9 +159,12 @@ class InvoiceMergeData implements MergeDataProvider
             ? ''
             : ($installments->map(fn (PaymentInstallment $row) => $invoice->payableOn($row))->max()?->format('d.m.Y') ?? '');
         $receivedOn = $this->receivedOn($invoice, $installments);
-        $servicePeriod = $project === null
-            ? $invoice->issued_at->format('d.m.Y')
-            : $project->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y') ?? '';
+        // An unsaved preview prints what the form holds: issuing refuses it without a date.
+        $servicePeriod = match (true) {
+            ! $invoice->exists => '',
+            $project === null => $invoice->issued_at->format('d.m.Y'),
+            default => $project->shoots()->where('is_primary', true)->first()?->date?->format('d.m.Y') ?? '',
+        };
 
         return [
             'number' => $invoice->number,

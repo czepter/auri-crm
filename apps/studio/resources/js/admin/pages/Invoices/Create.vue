@@ -108,6 +108,10 @@ const shownServiceOn = computed({
   get: () => serviceOn.value || props.serviceDates?.[project.value?.id ?? ''] || '',
   set: (date: string) => { serviceOn.value = date },
 })
+// The server falls back to the delivery or shoot date, so the field has to hold it before anything is issued.
+watch(() => project.value?.id, (id) => {
+  if (id && !props.serviceDates?.[id]) router.reload({ data: { projekt: id }, only: ['serviceDates'] })
+})
 const inDays = (days: number, from = issuedOn.value) => {
   const date = new Date(`${from || isoDate(new Date())}T00:00`)
   date.setDate(date.getDate() + days)
