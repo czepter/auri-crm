@@ -89,7 +89,8 @@ function escapeHtml(text: string): string {
 const previewHtml = computed(() =>
   props.mailHtml.replace(new RegExp(`(<p[^>]*>)${MESSAGE}</p>`), (_, open: string) =>
     toPlainText(message.value)
-      .split('\n\n')
+      .trim()
+      .split(/\n{2,}/)
       .map((paragraph) => `${open}${escapeHtml(paragraph).replace(/\n/g, '<br>')}</p>`)
       .join(''),
   ),

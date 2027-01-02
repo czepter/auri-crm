@@ -31,7 +31,7 @@ $toPlain = static function (string $input): string {
         $text,
     ) ?? $text;
 
-    $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $text = strip_tags($text);
 
     $text = preg_replace('/^[ \t]*#{1,6}[ \t]+/m', '', $text) ?? $text;
     $text = preg_replace('/\*\*([^\n]+?)\*\*/', '$1', $text) ?? $text;
@@ -44,7 +44,8 @@ $toPlain = static function (string $input): string {
     $text = preg_replace('/^[ \t]+|[ \t]+$/m', '', $text) ?? $text;
     $text = preg_replace("/\n{3,}/", "\n\n", $text) ?? $text;
 
-    return trim($text);
+    // Decoded last, so a typed "#" written as an entity is not taken for a heading.
+    return trim(html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 };
 @endphp
 @if($showBrand ?? true)
