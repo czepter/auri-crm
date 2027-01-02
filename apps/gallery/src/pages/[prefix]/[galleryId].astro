@@ -5,7 +5,7 @@ import { draftImageBase, FORMATS, imageUrl, passGate, previewGate, srcSet, versi
 import { galleryRef, unlockedRedirect } from '../../lib/address'
 import { callApi } from '../../lib/apiClient'
 import { buyPass, passCookieName, PASS_MAX_AGE_SECONDS } from '../../lib/viewPass'
-import { isStudioHandoff, redeemStudioHandoff, STUDIO_PREVIEW_MAX_AGE_SECONDS, studioPreviewCookieName } from '../../lib/studioPreview'
+import { isStudioHandoff, redeemStudioHandoff, STUDIO_PREVIEW_MAX_AGE_SECONDS, studioPreviewCookieName, studioPreviewImageBase } from '../../lib/studioPreview'
 import { isPrerelease, signUpForPrerelease, type PrereleaseSignupResult } from '../../lib/prerelease'
 import { confirm as confirmGuest, guestCookieName, GUEST_MAX_AGE_SECONDS, requestCode, signinTitle, type GuestCodeResult } from '../../lib/guest'
 import { requestDownloadLink, throttleMessage, type DownloadLinkResult } from '../../lib/download'
@@ -369,7 +369,7 @@ const imageOrigin = isStudioDraft ? '' : publicApi
 const imageBase = gallery === null
   ? ''
   : isStudioDraft
-    ? `/_studio-preview/${encodeURIComponent(ref)}`
+    ? studioPreviewImageBase(encodeURIComponent(ref))
     : gallery.draft
       ? draftImageBase(gallery.public_id)
       : versionImageBase(gallery.version.public_id!)

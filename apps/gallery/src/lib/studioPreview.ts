@@ -8,6 +8,11 @@ export function studioPreviewCookieName(ref: string): string {
   return COOKIE_PREFIX + ref.replace(/[^a-zA-Z0-9_-]/g, '_')
 }
 
+/** `ref` arrives URL-encoded. */
+export function studioPreviewImageBase(ref: string): string {
+  return `/studio-preview/${ref}`
+}
+
 export function isStudioHandoff(token: string | null): token is string {
   return token !== null && token.startsWith('studio-once.')
 }

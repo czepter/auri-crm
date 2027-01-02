@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { isStudioHandoff, redeemStudioHandoff, studioPreviewCookieName } from './studioPreview'
+import { isStudioHandoff, redeemStudioHandoff, studioPreviewCookieName, studioPreviewImageBase } from './studioPreview'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -66,5 +67,15 @@ describe('studioPreview', () => {
     ])
     expect(versionImageBase(evilRef)).toBe(`/api/gallery-versions/${encoded}/images`)
     expect(draftImageBase(evilRef)).toBe(`/api/galleries/${encoded}/entwurf-bilder`)
+  })
+})
+
+describe('studio preview images', () => {
+  it('are served by a route Astro registers', () => {
+    const route = `../pages${studioPreviewImageBase('[ref]')}/[...key].ts`
+
+    expect(existsSync(new URL(route, import.meta.url))).toBe(true)
+    // Astro drops every file and folder whose name starts with "_".
+    expect(route.split('/').filter((part) => part.startsWith('_'))).toEqual([])
   })
 })
