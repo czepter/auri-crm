@@ -189,7 +189,7 @@ class ProfileController extends Controller
 
         AuditLogger::record('staff.profile.password_changed', $user);
 
-        return back();
+        return back()->with('status', __('auth.password_changed'));
     }
 
     /** Fresh codes, and the old set stops working the moment they are shown. */

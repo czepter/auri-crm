@@ -66,15 +66,18 @@ class PasswordResetController extends Controller
         ]);
         $this->limit($request, 'reset');
 
+        $passkeysRemoved = false;
+
         $status = Password::broker()->reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
-            function (User $user, string $password) use ($revoke) {
+            function (User $user, string $password) use ($revoke, &$passkeysRemoved) {
                 // mfa_secret and mfa_confirmed_at are untouched on purpose. A
                 // reset that cleared them would turn "I forgot my password"
                 // into a way around the second factor, which is the one thing
                 // this flow must never become.
                 $user->forceFill(['password' => $password])->save();
                 $revoke($user);
+                $passkeysRemoved = $user->passkeys()->delete() > 0;
                 LoginThrottle::forget($user);
                 LoginThrottle::trustDevice($user);
 
@@ -91,7 +94,7 @@ class PasswordResetController extends Controller
 
         // No login here. They go to the form and meet the challenge like any
         // other sign-in.
-        return redirect('/login')->with('status', __('auth.reset_done'));
+        return redirect('/login')->with('status', __($passkeysRemoved ? 'auth.reset_done_passkeys' : 'auth.reset_done'));
     }
 
     private function limit(Request $request, string $route): void

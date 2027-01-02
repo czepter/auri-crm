@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Eye, EyeOff } from 'lucide-vue-next'
 import { Field } from '@/ui/field'
 import AuthLayout from '@/admin/layouts/AuthLayout.vue'
-import { Link, router, useForm } from '@inertiajs/vue3'
+import { Link, router, useForm, usePage } from '@inertiajs/vue3'
 import { useI18n } from 'vue-i18n'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -24,6 +24,7 @@ const form = useForm({ email: '', password: '', remember: false })
 const revealed = ref(false)
 
 const { t } = useI18n()
+const status = computed(() => usePage().props.flash?.status)
 const passkeyForm = useForm({ credential: '' })
 const passkeys = ref(false)
 const busy = ref(false)
@@ -66,6 +67,8 @@ function submit() {
 <template>
   <!-- No sidebar: there is no navigation available to someone not signed in. -->
   <AuthLayout :title="$t('auth.signInTitle')">
+    <p v-if="status" role="status" class="mb-4 text-small">{{ status }}</p>
+
     <form @submit.prevent="submit">
       <p v-if="form.errors.email || passkeyForm.errors.credential" class="mb-4 mt-2 flex items-center rounded-[7px] bg-late-bg bg-icon-alert bg-[length:13px_13px] bg-[position:9px_center] bg-no-repeat py-2 pr-2 pl-6 text-small  font-semibold text-destructive">
         {{ form.errors.email || passkeyForm.errors.credential }}
